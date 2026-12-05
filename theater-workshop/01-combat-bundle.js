@@ -1578,9 +1578,9 @@ function drawSkyDropWeapon(vCtx, targetX, targetY, dir, prog, sc, mat, seed, pal
 
   // 光/暗系：高空垂直贯落的实体像素巨剑（十字护手+双刃宽剑身）
   if (mat === 'holy_light' || mat === 'shadow_void') {
-    const bladeH = Math.round((isHeavy ? 26 : 22) * sc);
-    const tipY = Math.round(lerp(6, targetY - 2, easeOutExpo(clamp(prog / 0.36, 0, 1))));
-    const hiltY = tipY - bladeH;
+    const bladeH = Math.min(Math.round((isHeavy ? 26 : 22) * sc), Math.max(12, Math.round(targetY - 6)));
+    const tipY = Math.round(lerp(Math.min(6, targetY - 12), targetY - 2, easeOutExpo(clamp(prog / 0.36, 0, 1))));
+    const hiltY = Math.max(4, tipY - bladeH);
     const fade = prog > 0.68 ? (1 - (prog - 0.68) / 0.32) : 1;
     if (fade > 0.15) {
       // 精致巨剑剪影（外层 1px 亮边由 drawWith1pxRim 自动贴合）
@@ -1694,14 +1694,16 @@ function drawSpellBarrage(vCtx, fromX, fromY, targetX, targetY, dir, prog, sc, m
   const cnt = clamp(count, 3, 4);
   const sx = Math.round(fromX + dir * 11), sy = Math.round(fromY - 4);
   const ex = Math.round(targetX), ey = Math.round(targetY - 2);
+  const arcCap = clamp((Math.min(sy, ey) - 4) / 22, 0.45, 1.0);
+  const cvH = (vCtx && vCtx.canvas && vCtx.canvas.height) ? vCtx.canvas.height : 56;
 
   if (prog < 0.48) drawCqMagicCircle(vCtx, sx - dir * 2, sy, dir, prog / 0.48, pal, tone);
 
   const lanes = [
-    { syOff: -9, eyOff: -6, arc: 15,  d: 0.00 },
-    { syOff: 6,  eyOff: 4,  arc: -10, d: 0.09 },
-    { syOff: -2, eyOff: 0,  arc: 5,   d: 0.17 },
-    { syOff: -11,eyOff: 2,  arc: 19,  d: 0.25 }
+    { syOff: Math.round(-9 * arcCap), eyOff: Math.round(-6 * arcCap), arc: Math.round(15 * arcCap),  d: 0.00 },
+    { syOff: Math.round(6 * arcCap),  eyOff: Math.round(4 * arcCap),  arc: Math.round(-10 * arcCap), d: 0.09 },
+    { syOff: -2,                      eyOff: 0,                       arc: Math.round(5 * arcCap),   d: 0.17 },
+    { syOff: Math.round(-11 * arcCap),eyOff: 2,                       arc: Math.round(19 * arcCap),  d: 0.25 }
   ];
   for (let i = 0; i < cnt; i++) {
     const ln = lanes[i];
@@ -1712,7 +1714,7 @@ function drawSpellBarrage(vCtx, fromX, fromY, targetX, targetY, dir, prog, sc, m
       const ep = easeOutCubic(t);
       return {
         x: Math.round(lerp(sx, ex, ep)),
-        y: Math.round(lerp(sy + ln.syOff, ey + ln.eyOff, ep) - Math.sin(t * Math.PI) * ln.arc)
+        y: clamp(Math.round(lerp(sy + ln.syOff, ey + ln.eyOff, ep) - Math.sin(t * Math.PI) * ln.arc), 3, cvH - 4)
       };
     };
 
@@ -3667,11 +3669,12 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
   }
 
   function drawHeavyCarvedToken(vCtx, unit, cx, groundY, curHp, curShield, curVehicle, pal, opts) {
+    const narrow = Boolean(opts && opts.compact);
     const isColossal = !unit.isSwarm && unit.sizeClass === 'colossal';
     const isCompact = !unit.isSwarm && unit.sizeClass === 'compact';
-    const tw = isColossal ? 36 : (isCompact ? 26 : 30);
-    const th = isColossal ? 46 : (isCompact ? 34 : 40);
-    const baseThick = isColossal ? 5 : 4, sideThick = isColossal ? 4 : 3;
+    const tw = narrow ? (isColossal ? 30 : (isCompact ? 24 : 26)) : (isColossal ? 36 : (isCompact ? 26 : 30));
+    const th = narrow ? (isColossal ? 40 : (isCompact ? 34 : 36)) : (isColossal ? 46 : (isCompact ? 34 : 40));
+    const baseThick = narrow ? (isColossal ? 4 : 3) : (isColossal ? 5 : 4), sideThick = narrow ? 2 : (isColossal ? 4 : 3);
     const hitFlash = Boolean(opts.hitFlash), isActive = Boolean(opts.isActive);
     const isDowned = Boolean(opts.isDowned) || (curHp <= 0 && unit.zeroHpBehavior === 'downed');
     let ditherLv = typeof opts.ditherLv === 'number' ? opts.ditherLv : 16;
@@ -3686,12 +3689,12 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     if (ditherLv >= 8) K.fillBayer(vCtx, sx, Math.round(groundY) - 1, sw, 4, liftY < -4 ? 5 : 12, pal.K0);
 
     const x = Math.round(cx - tw / 2), y = Math.round(groundY - th - baseThick + liftY + (isDowned ? 3 : 0));
-    const slotW = 22, slotH = 22, slotX = Math.round(cx - slotW / 2), slotY = y + (isColossal ? 5 : 3);
+    const slotW = 22, slotH = 22, slotX = Math.round(cx - slotW / 2), slotY = y + (narrow ? (isColossal ? 3 : 2) : (isColossal ? 5 : 3));
 
     if (ditherLv < 16) {
       if (isDowned) {
-        // 清晰断裂倒伏立牌：明显错位裂开（3px 暗缝 + 4px 侧移塌落 + 缺角碎石 + 暗化残像 + 血印 DOWN 铭牌）
-        const shiftX = isFoe ? 4 : -4;
+        // 清晰断裂倒伏立牌：明显错位裂开（3px 暗缝 + 侧移塌落 + 缺角碎石 + 暗化残像 + 血印 DOWN 铭牌）
+        const shiftX = narrow ? (isFoe ? 2 : -2) : (isFoe ? 4 : -4);
         const baseBot = Math.round(groundY);
         const splitY = y + Math.round(th * 0.54);
         // 1) 下半截残座（崩角短座）
@@ -3750,7 +3753,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const liveCount = Math.max(1, Math.ceil(hpPct * Math.max(3, unit.countMax)));
       const stackLayers = liveCount >= 4 ? 3 : (liveCount === 3 ? 2 : (liveCount === 2 ? 1 : 0));
       const sDir = isFoe ? 1 : -1, isOrdered = unit.stackStyle === 'ordered', isCollapsed = unit.swarmState === 'collapsed' || hpPct <= 0.35;
-      const spreadX = isCollapsed ? 5 : (isOrdered ? 3 : 4), spreadY = isOrdered ? 2 : 1;
+      const spreadX = narrow ? (isCollapsed ? 3 : 2) : (isCollapsed ? 5 : (isOrdered ? 3 : 4)), spreadY = isOrdered ? 2 : 1;
 
       if (opts.casualtyAnimP > 0 && opts.casualtyAnimP < 1 && (opts.casualtyCount || 0) > 0) {
         const cp = opts.casualtyAnimP, dropX = Math.round(x + sDir * ((stackLayers + 1) * spreadX + 3 + cp * 10)), dropY = Math.round(y - 2 + cp * cp * 14);
@@ -4038,9 +4041,11 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       }
       if (windP > 0.76) K.drawPixelSpark(vCtx, gx, gy, 3, pal.K3, pal.K0);
     } else if (kind === 'pulse_charge') {
-      // 弦力/魔压：紧贴人物卡后侧竖立的木刻刻度蓄力导柱（自下而上顺滑充能，零电池违和感）
+      // 弦力/魔压：紧贴人物卡后侧竖立的木刻刻度蓄力导柱（自下而上顺滑充能，窄屏自动内收/夹紧防切边）
       const dir = beat.side === 'ally' ? 1 : -1;
-      const bx = Math.round(fx.fromX - dir * 19), botY = Math.round(fx.fromY - 7), barH = 24;
+      const rawBx = Math.round(fx.fromX - dir * 19);
+      const bx = (rawBx < 6 || rawBx > vw - 6) ? K.clamp(Math.round(fx.fromX + dir * 17), 6, vw - 6) : rawBx;
+      const botY = Math.round(fx.fromY - 7), barH = 24;
       const topY = botY - barH;
       const fillH = Math.max(2, Math.round(barH * K.easeOutCubic(windP)));
       const isFull = windP > 0.78;
@@ -4689,7 +4694,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     }
   }
 
-  function drawArtifactCutIn(ctx, beat, beatT, atkScreenX, atkScreenY, w, pal, minTopY = 18) {
+  function drawArtifactCutIn(ctx, beat, beatT, atkScreenX, atkScreenY, w, pal, minTopY = 18, h = 112) {
     const art = beat.artifact; if (!art || beatT < 0.03 || beatT > 0.58) return;
     const inP = beatT < 0.13 ? K.easeOutCubic((beatT - 0.03) / 0.10) : 1, outP = beatT > 0.48 ? (1 - (beatT - 0.48) / 0.10) : 1, alpha = K.clamp(inP * outP, 0, 1);
     if (alpha <= 0.05) return;
@@ -4702,14 +4707,17 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const label = `${shortName}${art.charges ? ` [${art.charges}]` : ''}`;
     const tw = Math.ceil(ctx.measureText(label).width);
     const subLine = art.fieldHazard ? `${art.modeLabel}·${art.fieldHazard.label}` : (beat.weaponLabel || art.modeLabel);
-    const boxW = Math.min(w - 14, 26 + Math.max(tw, Math.ceil(ctx.measureText(subLine).width)) + 10), boxH = 22;
-    const bx = K.clamp(Math.round(atkScreenX - boxW / 2), 6, w - boxW - 6), by = Math.max(minTopY, Math.round(atkScreenY - 102 - (1 - inP) * 6));
+    const boxW = Math.min(Math.max(88, w - 12), 26 + Math.max(tw, Math.ceil(ctx.measureText(subLine).width)) + 10), boxH = 22;
+    const bx = K.clamp(Math.round(atkScreenX - boxW / 2), 6, Math.max(6, w - boxW - 6));
+    const maxTopY = Math.max(minTopY, h - boxH - 4);
+    const by = K.clamp(Math.round(atkScreenY - 102 - (1 - inP) * 6), minTopY, maxTopY);
+    const textMaxW = Math.max(32, boxW - 28);
     ctx.fillStyle = pal.K0; ctx.fillRect(bx, by, boxW, boxH);
     ctx.strokeStyle = borderCol; ctx.lineWidth = 1.5; ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
     ctx.fillStyle = pal.K1; ctx.fillRect(bx + 2, by + 2, 18, 18);
     ctx.imageSmoothingEnabled = false; if (!(art.customIconRig && drawCqRigAssetOnMain(ctx, art.customIconRig, bx + 11, by + 11, 16, 16))) { K.drawMatrix16(ctx, art.iconKey, bx + 3, by + 3, pal, iconTone, 1); }
-    ctx.fillStyle = hiCol; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(label, bx + 24, by + 7.5);
-    ctx.font = '800 7.5px "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K2; ctx.fillText(subLine, bx + 24, by + 16);
+    ctx.fillStyle = hiCol; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(label, bx + 24, by + 7.5, textMaxW);
+    ctx.font = '800 7.5px "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K2; ctx.fillText(subLine, bx + 24, by + 16, textMaxW);
     ctx.restore();
   }
 
@@ -4720,14 +4728,17 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const outP = beatT > 0.64 ? (1 - K.easeInQuad(K.clamp((beatT - 0.64) / 0.14, 0, 1))) : 1;
     const openAmt = Math.min(inP, outP); if (openAmt <= 0.03) return;
     ctx.save();
+    const isCompactW = w < 340;
     const arrow = beat.isDotTick ? '*' : (beat.isAssist ? '+' : (isFoeTurn ? '<' : '>'));
-    ctx.font = '700 8.5px "JetBrains Mono","PingFang SC",monospace'; const actorW = actorShort ? Math.ceil(ctx.measureText(actorShort).width) + 9 : 0;
-    ctx.font = '900 9.5px "JetBrains Mono","PingFang SC",monospace'; const moveW = Math.min(138, Math.ceil(ctx.measureText(moveShort).width));
-    ctx.font = '900 7.5px "JetBrains Mono",monospace'; const pillW = pillTxt ? (Math.ceil(ctx.measureText(pillTxt).width) + 13) : 0;
-    const showPips = totalBeats > 1 && totalBeats <= 8;
+    const actorTxt = isCompactW ? actorShort.slice(0, 4) : actorShort;
+    const moveCap = Math.max(66, Math.min(138, Math.round(w * (isCompactW ? 0.36 : 0.42))));
+    ctx.font = (isCompactW ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace'; const actorW = actorTxt ? Math.ceil(ctx.measureText(actorTxt).width) + 7 : 0;
+    ctx.font = (isCompactW ? '900 8.5px' : '900 9.5px') + ' "JetBrains Mono","PingFang SC",monospace'; const moveW = Math.min(moveCap, Math.ceil(ctx.measureText(moveShort).width));
+    ctx.font = '900 7.5px "JetBrains Mono",monospace'; const pillW = pillTxt ? (Math.ceil(ctx.measureText(pillTxt).width) + 11) : 0;
+    const showPips = !isCompactW && totalBeats > 1 && totalBeats <= 8;
     const pipsW = showPips ? (totalBeats * 5 + 6) : 0, contentW = 12 + actorW + moveW + pillW + pipsW;
-    const fullW = K.clamp(contentW + 18, 128, w - 20), barH = 20, curW = Math.max(22, Math.round(K.lerp(22, fullW, openAmt)));
-    const cx = Math.round(w * 0.5), bx = cx - Math.round(curW / 2), barY = Math.round(K.lerp(3, 18, openAmt));
+    const fullW = K.clamp(contentW + 14, Math.min(110, w - 12), Math.max(110, w - 12)), barH = isCompactW ? 18 : 20, curW = Math.max(22, Math.round(K.lerp(22, fullW, openAmt)));
+    const cx = Math.round(w * 0.5), bx = cx - Math.round(curW / 2), barY = Math.round(K.lerp(3, isCompactW ? 17 : 18, openAmt));
     const accent = isFoeTurn ? pal.RED : (beat.isAssist ? pal.GREEN : tone);
     ctx.globalAlpha = K.clamp(openAmt * 1.4, 0, 1);
     ctx.fillStyle = 'rgba(0,0,0,0.62)'; ctx.fillRect(bx + 2, barY + 2, curW, barH);
@@ -4741,27 +4752,59 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     ctx.fillStyle = accent.mid; ctx.fillRect(bx + 4, barY + barH - 3, progW, 1);
     if (curW > 42) {
       ctx.save(); ctx.beginPath(); ctx.rect(bx + 4, barY + 1, curW - 8, barH - 4); ctx.clip();
-      const textY = barY + 9; let cursorX = bx + Math.max(7, Math.round((curW - contentW) * 0.5));
+      const textY = barY + Math.round((barH - 2) * 0.5); let cursorX = bx + Math.max(6, Math.round((curW - contentW) * 0.5));
       ctx.font = '900 8.5px "JetBrains Mono","PingFang SC",monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = accent.hi; ctx.fillText(arrow, cursorX, textY); cursorX += 11;
-      if (actorShort) { ctx.font = '700 8.5px "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K2; ctx.fillText(actorShort, cursorX, textY); cursorX += Math.ceil(ctx.measureText(actorShort).width) + 8; }
-      ctx.font = '900 9.5px "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K3; ctx.fillText(moveShort, cursorX, textY, 138); cursorX += moveW + 5;
-      if (pillTxt) { ctx.font = '900 7.5px "JetBrains Mono",monospace'; const pw = Math.ceil(ctx.measureText(pillTxt).width) + 7; ctx.fillStyle = pal.K1; ctx.fillRect(cursorX, barY + 4, pw, 10); ctx.strokeStyle = accent.mid; ctx.lineWidth = 1; ctx.strokeRect(cursorX + 0.5, barY + 4.5, pw - 1, 9); ctx.fillStyle = accent.hi; ctx.fillText(pillTxt, cursorX + 3.5, barY + 9.5); cursorX += pw + 5; }
+      ctx.fillStyle = accent.hi; ctx.fillText(arrow, cursorX, textY); cursorX += 10;
+      if (actorTxt) { ctx.font = (isCompactW ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K2; ctx.fillText(actorTxt, cursorX, textY); cursorX += Math.ceil(ctx.measureText(actorTxt).width) + 6; }
+      ctx.font = (isCompactW ? '900 8.5px' : '900 9.5px') + ' "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K3; ctx.fillText(moveShort, cursorX, textY, moveCap); cursorX += moveW + 5;
+      if (pillTxt) { ctx.font = '900 7.5px "JetBrains Mono",monospace'; const pw = Math.ceil(ctx.measureText(pillTxt).width) + 7; ctx.fillStyle = pal.K1; ctx.fillRect(cursorX, barY + Math.round((barH - 10) * 0.5), pw, 10); ctx.strokeStyle = accent.mid; ctx.lineWidth = 1; ctx.strokeRect(cursorX + 0.5, barY + Math.round((barH - 10) * 0.5) + 0.5, pw - 1, 9); ctx.fillStyle = accent.hi; ctx.fillText(pillTxt, cursorX + 3.5, textY); cursorX += pw + 5; }
       if (showPips) { for (let bi = 0; bi < totalBeats; bi++) { ctx.fillStyle = bi === beatIdx ? accent.hi : (bi < beatIdx ? pal.K2 : pal.K1); ctx.fillRect(cursorX + bi * 5, barY + 7.5, 3, 3); } }
       ctx.restore();
     }
     ctx.restore();
   }
 
-  function computePositions(vw, vh, allies, foes) {
-    const frontY = vh - 11, backHighY = vh - 17, backMidY = vh - 14;
-    const mapSide = (list, isFoe) => list.map((_, i) => {
-      let rx = 0.28, y = frontY;
-      if (list.length === 2) { rx = i === 0 ? 0.33 : 0.15; y = i === 0 ? frontY : backHighY; }
-      else if (list.length >= 3) { rx = i === 0 ? 0.35 : (i === 1 ? 0.21 : 0.11); y = i === 0 ? frontY : (i === 1 ? backHighY : backMidY); }
-      return { x: K.clamp(isFoe ? Math.round(vw * (1 - rx)) : Math.round(vw * rx), 22, vw - 22), y };
-    });
-    return { horizonY: Math.round(vh * 0.40), allyPos: mapSide(allies, false), foePos: mapSide(foes, true) };
+  function getUnitHalfWidth(unit, narrow) {
+    const isColossal = !unit?.isSwarm && unit?.sizeClass === 'colossal';
+    const isCompact = !unit?.isSwarm && unit?.sizeClass === 'compact';
+    const tw = narrow ? (isColossal ? 30 : (isCompact ? 24 : 26)) : (isColossal ? 36 : (isCompact ? 26 : 30));
+    const sideThick = narrow ? 2 : (isColossal ? 4 : 3);
+    const swarmExtra = unit?.isSwarm ? (narrow ? 6 : 10) : 0;
+    return Math.ceil(tw * 0.5) + sideThick + swarmExtra;
+  }
+
+  function computePositions(vw, vh, allies, foes, metrics) {
+    const narrow = Boolean(metrics && metrics.isCompact) || vw < 170;
+    const safeBox = (metrics && metrics.safeBox) ? metrics.safeBox : { x0: 8, x1: vw - 8, y0: 4, y1: vh - 4 };
+    const horizonY = Math.round(vh * 0.40);
+    const frontY = Math.min(vh - (narrow ? 8 : 11), safeBox.y1);
+    const backHighY = Math.max(horizonY + 5, frontY - (narrow ? 5 : 6));
+    const backMidY = Math.round((frontY + backHighY) * 0.5);
+    const mapSide = (list, isFoe) => {
+      const count = list.length;
+      const outerMargin = Math.max(15, ...list.map(u => getUnitHalfWidth(u, narrow)));
+      const outerEdge = isFoe ? Math.max(Math.round(vw * 0.58), safeBox.x1 - outerMargin) : Math.min(Math.round(vw * 0.42), safeBox.x0 + outerMargin);
+      const innerEdge = isFoe ? Math.round(vw * (narrow ? 0.62 : 0.65)) : Math.round(vw * (narrow ? 0.38 : 0.35));
+      return list.map((u, i) => {
+        const halfW = getUnitHalfWidth(u, narrow);
+        let x, y = frontY;
+        if (count <= 1) {
+          const rx = narrow ? 0.27 : 0.28;
+          x = isFoe ? Math.round(vw * (1 - rx)) : Math.round(vw * rx);
+        } else if (count === 2) {
+          x = i === 0 ? innerEdge : outerEdge;
+          y = i === 0 ? frontY : backHighY;
+        } else {
+          const t = i / Math.max(1, count - 1);
+          x = Math.round(K.lerp(innerEdge, outerEdge, t));
+          y = i === 0 ? frontY : (i === 1 ? backHighY : backMidY);
+        }
+        const lo = Math.min(safeBox.x0 + halfW, Math.round(vw * 0.44));
+        const hi = Math.max(safeBox.x1 - halfW, Math.round(vw * 0.56));
+        return { x: K.clamp(x, isFoe ? Math.round(vw * 0.54) : lo, isFoe ? hi : Math.round(vw * 0.46)), y, halfW };
+      });
+    };
+    return { horizonY, allyPos: mapSide(allies, false), foePos: mapSide(foes, true) };
   }
 
   function renderFrame(ctx, vCanvas, rect, simMs, durMs, data, fxState) {
@@ -4769,6 +4812,13 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const vw = vCanvas.width, vh = vCanvas.height, vCtx = vCanvas.getContext('2d', { alpha: false });
     if (!vCtx) return null;
     vCtx.imageSmoothingEnabled = false;
+
+    const metrics = fxState?.metrics || (typeof K.computeStageMetrics === 'function'
+      ? K.computeStageMetrics(rect.w, rect.h, vw, vh)
+      : { w: rect.w, h: rect.h, vw, vh, scale: K.clamp(vw / 240, 0.56, 1), scaleX: K.clamp(vw / 240, 0.56, 1), scaleY: K.clamp(vh / 56, 0.76, 1), isNarrow: rect.w < 430, isCompact: rect.w < 340, safeBox: { x0: 8, x1: vw - 8, y0: 4, y1: vh - 4, w: vw - 16, h: vh - 8 } });
+    const safeBox = metrics.safeBox;
+    const isCompactStage = metrics.isCompact || vw < 170;
+    const moveScale = metrics.scale;
 
     const ctx5 = data.context, ros5 = data.roster, tl5 = data.timeline, ctl5 = data.control;
     const bankOverlays = [];
@@ -4783,7 +4833,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const activeHazards = postImpact ? beat.hazardsAfter : beat.hazardsBefore;
     const I = beat.intensity;
 
-    const { horizonY, allyPos, foePos } = computePositions(vw, vh, ros5.allies, ros5.foes);
+    const { horizonY, allyPos, foePos } = computePositions(vw, vh, ros5.allies, ros5.foes, metrics);
     const isFumble = beat.outcome === 'fumble', isMiss = beat.outcome === 'miss', isNoHit = isMiss || isFumble, isCrit = beat.outcome === 'crit';
     const atkPos = beat.side === 'ally' ? allyPos[beat.atkIdx] : foePos[beat.atkIdx];
     const defPosList = beat.targetSide === 'foe' ? foePos : allyPos;
@@ -4795,7 +4845,12 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const dec = 1 - (beatT - hitCut) / 0.24;
       let amp = I.shake;
       if (isNoHit) amp = (isMiss && beat.missKind === 'deflect') ? 1 : 0; else if (beat.fullAbsorb) amp = 1;
-      if (amp > 0) { shakeX = Math.round(Math.sin(simMs * 0.46) * amp * dec); shakeY = amp >= 3 ? Math.round(-Math.min(2, amp * 0.5) * dec) : 0; }
+      if (amp > 0) {
+        const maxShakeX = isCompactStage ? 2 : 4;
+        const maxShakeY = isCompactStage ? 1 : 2;
+        shakeX = K.clamp(Math.round(Math.sin(simMs * 0.46) * amp * moveScale * dec), -maxShakeX, maxShakeX);
+        shakeY = amp >= 3 ? K.clamp(Math.round(-Math.min(2, amp * 0.5) * moveScale * dec), -maxShakeY, maxShakeY) : 0;
+      }
     }
 
     const bgCv = K.getBakedBg(vw, vh, ctx5.biome, ctx5.atmo, ctx5.indoor, ctl5.seed, pal, fxState?.paletteId || K.prefs.paletteId);
@@ -4886,16 +4941,18 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         if (beat.isSelf && beat.defenseEvent === 'support_heal') { p.healSweepP = K.clamp((beatT - 0.16) / 0.60, 0, 1); return p; }
         const isMelee = ['close_slash', 'cross_slash', 'linear_thrust', 'rapier_thrust', 'point_burst', 'hammer_smash', 'shadow_rend'].includes(rec.trajectory);
         const isHighDrop = rec.modifier === 'high_drop', isLowSweep = rec.modifier === 'low_sweep';
-        const lunge = (beat.isSelf || beat.isAssist) ? 3 : ((isMelee ? (unit.isSwarm ? 9 : 14) : 4) + (isLowSweep ? 4 : 0));
+        const rawLunge = (beat.isSelf || beat.isAssist) ? 3 : ((isMelee ? (unit.isSwarm ? 9 : 14) : 4) + (isLowSweep ? 4 : 0));
+        const lunge = Math.max(2, Math.round(rawLunge * moveScale));
+        const backStep = Math.max(1, Math.round(4 * moveScale));
         if (beatT < cad.windEnd) {
           const k = K.easeInQuad(beatT / Math.max(0.05, cad.windEnd));
-          p.dx = -Math.round(k * 4) * uDir;
-          if (isHighDrop) p.liftY = -Math.round(k * 10);
+          p.dx = -Math.round(k * backStep) * uDir;
+          if (isHighDrop) p.liftY = -Math.round(k * 9 * moveScale);
           else if (isLowSweep) p.liftY = Math.round(k * 2);
         } else if (beatT < hitCut + 0.24) {
           const k = K.easeOutExpo(K.clamp((beatT - cad.windEnd) / 0.16, 0, 1));
-          p.dx = Math.round(K.lerp(-4, lunge, k)) * uDir;
-          p.liftY = isHighDrop ? -Math.round(K.lerp(13, 0, k)) : (isLowSweep ? 2 : -Math.round(Math.sin(k * Math.PI * 0.65) * 4));
+          p.dx = Math.round(K.lerp(-backStep, lunge, k)) * uDir;
+          p.liftY = isHighDrop ? -Math.round(K.lerp(11 * moveScale, 0, k)) : (isLowSweep ? 2 : -Math.round(Math.sin(k * Math.PI * 0.65) * 4 * moveScale));
           p.afterDx = Math.round(p.dx * 0.45);
         } else if (beatT < 0.88) {
           const k = K.easeOutCubic(K.clamp((beatT - (hitCut + 0.24)) / 0.20, 0, 1));
@@ -4908,17 +4965,26 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         if (isNoHit) {
           if (isFumble) p.dx = 0;
           else if (beat.missKind === 'deflect') p.dx = hp < 0.35 ? uDir : 0;
-          else { const sl = Math.round(10 * Math.sin(hp * Math.PI)); p.dx = -sl * uDir; p.liftY = -2; p.afterDx = Math.round(-sl * 0.4 * uDir); }
+          else { const sl = Math.round(Math.max(4, 10 * moveScale) * Math.sin(hp * Math.PI)); p.dx = -sl * uDir; p.liftY = -2; p.afterDx = Math.round(-sl * 0.4 * uDir); }
         } else if (beat.fullAbsorb || beat.isControl) {
-          p.dx = -Math.round(3 * Math.sin(hp * Math.PI)) * uDir;
+          p.dx = -Math.round(Math.max(2, 3 * moveScale) * Math.sin(hp * Math.PI)) * uDir;
         } else {
           const wKnock = beat.artifact?.weaponWeight === 'heavy' ? 2 : (beat.artifact?.weaponWeight === 'light' ? -1 : 0);
-          const knock = Math.max(1, Math.round((I.knock + wKnock) * K.easeOutCubic(Math.min(1, hp * 1.6)) * (1 - Math.max(0, (hp - 0.58) / 0.42))));
-          p.dx = -knock * uDir; p.liftY = (I.lift > 0 && hp < 0.34) ? -I.lift : 0;
+          const knock = Math.max(1, Math.round((I.knock + wKnock) * moveScale * K.easeOutCubic(Math.min(1, hp * 1.6)) * (1 - Math.max(0, (hp - 0.58) / 0.42))));
+          p.dx = -knock * uDir; p.liftY = (I.lift > 0 && hp < 0.34) ? -Math.max(1, Math.round(I.lift * moveScale)) : 0;
           p.hitFlash = (I.tier >= 1 || beat.trueDmg) && beatT <= hitCut + 0.08;
         }
       }
       return p;
+    };
+
+    const clampUnitX = (rawX, halfW) => {
+      if (typeof K.clampToSafeBox === 'function') {
+        return Math.round(K.clampToSafeBox(rawX, safeBox.y1, halfW, 0, safeBox).x);
+      }
+      const lo = Math.min(safeBox.x0 + halfW, vw * 0.5);
+      const hi = Math.max(safeBox.x1 - halfW, vw * 0.5);
+      return K.clamp(Math.round(rawX), lo, hi);
     };
 
     const drawQueue = [];
@@ -4934,12 +5000,17 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         else if (inActive && item.killedHere && beatT >= hitCut) { ditherLv = Math.round((1 - K.clamp((beatT - hitCut) / 0.36, 0, 1)) * 14); }
         else ditherLv = 0;
       }
+      const uHalfW = item.pos.halfW || getUnitHalfWidth(item.u, isCompactStage);
+      const drawX = clampUnitX(item.pos.x + item.pose.dx, uHalfW);
       const isDefSwarm = (item.u.isSwarm && !beat.isSelf && !beat.isAssist && beat.targetSide === item.u.side && beat.defIdx === item.idx);
       const casualtyAnimP = (inActive && isDefSwarm && beat.swarmLoss > 0 && beatT >= hitCut) ? K.clamp((beatT - hitCut) / 0.38, 0, 1) : 0;
-      if (item.pose.afterDx !== null && ditherLv >= 16) drawHeavyCarvedToken(vCtx, item.u, item.pos.x + item.pose.afterDx, item.pos.y, item.hp, item.sh, item.vh, pal, { ditherLv: 6, liftY: item.pose.liftY, tSec });
+      if (item.pose.afterDx !== null && ditherLv >= 16) {
+        const afterX = clampUnitX(item.pos.x + item.pose.afterDx, uHalfW);
+        drawHeavyCarvedToken(vCtx, item.u, afterX, item.pos.y, item.hp, item.sh, item.vh, pal, { ditherLv: 6, liftY: item.pose.liftY, tSec, compact: isCompactStage });
+      }
       const _atkKick = (item.pose.isActive && inActive && beatT >= cad.windEnd && beatT <= hitCut + 0.28) ? Math.sin(K.clamp((beatT - cad.windEnd) / Math.max(0.1, hitCut + 0.28 - cad.windEnd), 0, 1) * Math.PI) : 0;
-      drawHeavyCarvedToken(vCtx, item.u, item.pos.x + item.pose.dx, item.pos.y, item.hp, item.sh, item.vh, pal, {
-        bankOverlays, strikeKick: _atkKick,
+      drawHeavyCarvedToken(vCtx, item.u, drawX, item.pos.y, item.hp, item.sh, item.vh, pal, {
+        bankOverlays, strikeKick: _atkKick, compact: isCompactStage,
         ditherLv, isDowned, tSec, hitFlash: item.pose.hitFlash, isActive: item.pose.isActive,
         liftY: item.pose.liftY, breath: item.pose.breath, glintPulse: item.pose.glintPulse,
         healSweepP: item.pose.healSweepP, healTone: tone, casualtyAnimP, casualtyCount: beat.swarmLoss
@@ -4947,14 +5018,14 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       if (item.pose.isActive && ditherLv >= 16 && !isDowned) {
         // CQ 当前行动单位头顶跳动像素指针对（▼）+ 脚下高亮踏盘
         const bob = Math.floor(tSec * 7) % 2;
-        const ax = Math.round(item.pos.x + item.pose.dx), ay = Math.max(10, Math.round(item.pos.y - 49 + item.pose.liftY + bob));
+        const ax = drawX, ay = Math.max(6, Math.round(item.pos.y - (isCompactStage ? 44 : 49) + item.pose.liftY + bob));
         const aCol = item.u.side === 'foe' ? pal.RED : tone;
         vCtx.fillStyle = pal.K0; vCtx.fillRect(ax - 3, ay - 1, 7, 3); vCtx.fillRect(ax - 2, ay + 2, 5, 2); vCtx.fillRect(ax - 1, ay + 4, 3, 1);
         vCtx.fillStyle = aCol.hi; vCtx.fillRect(ax - 2, ay, 5, 1); vCtx.fillRect(ax - 1, ay + 1, 3, 1);
         vCtx.fillStyle = pal.K3; vCtx.fillRect(ax, ay + 2, 1, 1);
-        K.fillBayer(vCtx, ax - 14, Math.round(item.pos.y) - 1, 28, 2, 10, aCol.mid);
+        K.fillBayer(vCtx, Math.max(2, ax - 14), Math.round(item.pos.y) - 1, 28, 2, 10, aCol.mid);
       }
-      if (ditherLv >= 16) WA.invoke('drawUnitOverlay', vCtx, { unit: item.u, cx: item.pos.x + item.pose.dx, groundY: item.pos.y + item.pose.liftY, hp: item.hp, isActive: item.pose.isActive, tSec, pal, K });
+      if (ditherLv >= 16) WA.invoke('drawUnitOverlay', vCtx, { unit: item.u, cx: drawX, groundY: item.pos.y + item.pose.liftY, hp: item.hp, isActive: item.pose.isActive, tSec, pal, K });
     }
 
     drawFieldHazards(vCtx, activeHazards, allyPos, foePos, tSec, pal, 'front');
@@ -4964,12 +5035,13 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const customHandled = WA.invoke('drawCustomFx', vCtx, { vw, vh, beat, beatT, fx: fxCoord, pal, tone, tSec, K }) === true;
       if (!customHandled) {
         const wMul = beat.artifact?.weaponWeight === 'heavy' ? 1.12 : (beat.artifact?.weaponWeight === 'light' ? 0.90 : 1.0);
-        const sc = ((isNoHit || beat.fullAbsorb) ? 0.80 : I.scale) * wMul;
+        const stageFxScale = K.clamp(0.72 + 0.28 * moveScale, 0.72, 1.0);
+        const sc = ((isNoHit || beat.fullAbsorb) ? 0.80 : I.scale) * wMul * stageFxScale;
         const isHeavy = !isNoHit && !beat.fullAbsorb && I.tier >= 2;
         const windP = beatT < cad.windEnd ? K.clamp(beatT / Math.max(0.05, cad.windEnd), 0, 1) : -1;
         const preP = beatT < hitCut ? K.clamp((beatT - 0.08) / Math.max(0.08, hitCut - 0.08), 0, 1) : 1;
 
-        // 全屏强调特效（正交动态配色 × 中间破碎缺漏破窗斩杀 × 穿盾相位压框 × 破盾/重创压边，无全屏刺眼闪光）
+        // 全屏强调特效（正交动态配色 × 中间破碎缺漏破窗斩杀 × 穿盾相位压框 × 破盾/重创压边，移动端自动夹紧不溢屏）
         const isExecuteEmph = beat.killed || I.tier >= 3;
         const isTrueEmph = beat.trueDmg;
         const isBreakEmph = beat.shieldBroken || beat.vehicleBroken;
@@ -4999,12 +5071,16 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
           if (isExecuteEmph || isBreakEmph) {
             // === 斩杀 & 破盾/爆甲共用：锋利向心破窗边角瞬间定格 + 细碎尖锐玻璃碎屑向后暴力飞溅 ===
             const snapDir = defPos.x >= atkPos.x ? 1 : -1; // 攻击穿透方向（即受击者背后方向）
-            const epicX = K.clamp(Math.round(defPos.x), 28, vw - 28);
-            const epicY = K.clamp(Math.round(cy), 18, vh - 18);
             const isFullBreak = isExecuteEmph;
-            const scaleF = isFullBreak ? 1.0 : 0.76;
+            const holeRx = K.clamp(Math.round(vw * (isFullBreak ? 0.11 : 0.13)), 11, isFullBreak ? 20 : 24);
+            const holeRy = K.clamp(Math.round(vh * (isFullBreak ? 0.28 : 0.32)), 10, isFullBreak ? 18 : 21);
+            const epicClamp = typeof K.clampToSafeBox === 'function'
+              ? K.clampToSafeBox(defPos.x, cy, Math.round(holeRx * 0.9), Math.round(holeRy * 0.8), safeBox)
+              : { x: K.clamp(Math.round(defPos.x), Math.min(28, holeRx + 6), Math.max(28, vw - holeRx - 6)), y: K.clamp(Math.round(cy), Math.min(18, holeRy + 4), Math.max(18, vh - holeRy - 4)) };
+            const epicX = Math.round(epicClamp.x);
+            const epicY = Math.round(epicClamp.y);
             const frameFade = ep > 0.68 ? (1 - (ep - 0.68) / 0.32) : 1;
-            const snapKick = ep < 0.10 ? Math.round((1 - ep / 0.10) * 2) : 0;
+            const snapKick = ep < 0.10 ? Math.round((1 - ep / 0.10) * Math.max(1, Math.round(2 * moveScale))) : 0;
 
             // 整数扫描线锐利三角形光栅器
             const fillPixelTri = (x0, y0, x1, y1, x2, y2, fillCol, ditherLv = 16) => {
@@ -5037,8 +5113,6 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
                 [Math.round(vw * 0.72), vh], [Math.round(vw * 0.48), vh], [Math.round(vw * 0.18), vh], [0, vh],
                 [0, Math.round(vh * 0.56)]
               ];
-              const holeRx = isFullBreak ? 20 : 24;
-              const holeRy = isFullBreak ? 18 : 21;
               // 参差长短向心玻璃尖牙：极深尖刺(0.70) 与 退缩凹口(1.24) 强烈错落
               const toothProfile = [0.74, 1.18, 0.70, 1.24, 0.78, 1.14, 0.72, 1.22, 0.76, 1.16, 0.70, 1.20, 0.82];
               const innerPts = outerPts.map(([ox, oy], idx) => {
@@ -5107,7 +5181,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
               }
             }
 
-            // 2) 纯冷白/单色细碎尖锐玻璃碎屑向后暴力飞溅（零杂色，针状玻璃刺 + 微型反光晶碴）
+            // 2) 纯冷白/单色细碎尖锐玻璃碎屑向后暴力飞溅（按视口比例缩放速度，窄屏完整可见不丢帧）
             const sprayP = K.easeOutExpo(K.clamp(ep / 0.72, 0, 1));
             const gravP = ep * ep;
             const spRng = K.makeRng((beat.beatSeed ^ 0x5f3759df) >>> 0);
@@ -5115,17 +5189,17 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
             for (let s = 0; s < spCount; s++) {
               const cone = (spRng() - 0.5) * 1.50;
               const ang = (snapDir > 0 ? 0 : Math.PI) + cone;
-              const spd = (isFullBreak ? 36 : 26) + spRng() * 64;
-              const startX = epicX + snapDir * (2 + Math.floor(spRng() * 6));
-              const startY = epicY + Math.round((spRng() - 0.5) * 18);
+              const spd = ((isFullBreak ? 34 : 24) + spRng() * 54) * moveScale;
+              const startX = epicX + snapDir * (2 + Math.floor(spRng() * 5));
+              const startY = epicY + Math.round((spRng() - 0.5) * 14 * moveScale);
               const px = Math.round(startX + Math.cos(ang) * spd * sprayP);
-              const py = Math.round(startY + Math.sin(ang) * spd * 0.56 * sprayP + gravP * 18);
-              if (px < -4 || px > vw + 4 || py < -4 || py > vh + 4) continue;
+              const py = Math.round(startY + Math.sin(ang) * spd * 0.56 * sprayP + gravP * 14 * moveScale);
+              if (px < 1 || px > vw - 2 || py < 1 || py > vh - 2) continue;
               const isNeedle = (s % 3 !== 0);
               if (isNeedle) {
                 const len = (s % 2 === 0) ? 4 : 3;
-                const tx = Math.round(px + Math.cos(ang) * len);
-                const ty = Math.round(py + Math.sin(ang) * len);
+                const tx = K.clamp(Math.round(px + Math.cos(ang) * len), 1, vw - 2);
+                const ty = K.clamp(Math.round(py + Math.sin(ang) * len), 1, vh - 2);
                 K.drawPxLine(vCtx, px, py + 1, tx, ty + 1, pal.K0, 1);
                 K.drawPxLine(vCtx, px, py, tx, ty, (s % 2 === 0) ? pal.K3 : pal.K2, 1);
               } else {
@@ -5136,14 +5210,15 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
             }
           } else {
             // === 非斩杀强调（穿盾真伤 / 破盾爆甲 / 重创暴击）：正交套色压边 + 电影遮幅 + 四角压框 ===
-            const vBand = isTrueEmph ? 9 : 7, hBand = 10;
+            const vBand = Math.max(3, Math.round((isTrueEmph ? 9 : 7) * (metrics.scaleY || moveScale)));
+            const hBand = Math.max(4, Math.round(10 * (metrics.scaleX || moveScale)));
             const dLv = Math.max(2, Math.round(fp * 9));
             K.fillBayer(vCtx, 0, 0, vw, vBand, dLv, eTone.dark);
             K.fillBayer(vCtx, 0, vh - vBand, vw, vBand, dLv, eTone.dark);
             K.fillBayer(vCtx, 0, vBand, hBand, vh - vBand * 2, dLv, eTone.dark);
             K.fillBayer(vCtx, vw - hBand, vBand, hBand, vh - vBand * 2, dLv, eTone.dark);
 
-            const barH = Math.max(2, Math.round((isTrueEmph ? 6 : 5) * K.easeOutCubic(Math.min(1, fp * 1.8))));
+            const barH = Math.max(2, Math.round((isTrueEmph ? 6 : 5) * (metrics.scaleY || 1) * K.easeOutCubic(Math.min(1, fp * 1.8))));
             if (isTrueEmph || isHeavyEmph) {
               vCtx.fillStyle = pal.K0;
               vCtx.fillRect(0, 0, vw, barH);
@@ -5165,10 +5240,13 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
             }
           }
 
-          // 目标局部 K0 描边四角冲击括弧（采用正交主色 eTone）
-          const br = Math.round(15 + ep * (isExecuteEmph ? 11 : 8));
-          const bLen = isExecuteEmph ? 6 : 5;
-          const drawCornerBracket = (bx, by, sx, sy) => {
+          // 目标局部 K0 描边四角冲击括弧（按安全区夹紧，杜绝边缘切角）
+          const maxBr = Math.min(Math.round(vw * 0.14), Math.round(vh * 0.32), 22);
+          const br = Math.min(maxBr, Math.round((13 + ep * (isExecuteEmph ? 10 : 7)) * moveScale));
+          const bLen = isCompactStage ? 4 : (isExecuteEmph ? 6 : 5);
+          const drawCornerBracket = (rawBx, rawBy, sx, sy) => {
+            const bx = K.clamp(Math.round(rawBx), bLen + 1, vw - bLen - 2);
+            const by = K.clamp(Math.round(rawBy), bLen + 1, vh - bLen - 2);
             vCtx.fillStyle = pal.K0;
             vCtx.fillRect(bx - (sx > 0 ? 1 : bLen), by - 1, bLen + 2, 3);
             vCtx.fillRect(bx - 1, by - (sy > 0 ? 1 : bLen), 3, bLen + 2);
@@ -5223,8 +5301,10 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const isCol = item.u.swarmState === 'collapsed' || (item.hp / Math.max(1, item.u.maxHp)) <= 0.35;
       const tag = `X${liveCnt}`;
       const tw = K.measurePixelText(tag, 1) + 4;
-      const bx = K.clamp(Math.round(item.pos.x + item.pose.dx + (item.u.side === 'foe' ? 8 : -16)), 2, vw - tw - 2);
-      const by = Math.max(10, Math.round(item.pos.y - 47 + item.pose.liftY));
+      const uHalfW = item.pos.halfW || getUnitHalfWidth(item.u, isCompactStage);
+      const drawX = clampUnitX(item.pos.x + item.pose.dx, uHalfW);
+      const bx = K.clamp(Math.round(drawX + (item.u.side === 'foe' ? 6 : -14)), 2, vw - tw - 2);
+      const by = Math.max(6, Math.round(item.pos.y - (isCompactStage ? 42 : 47) + item.pose.liftY));
       vCtx.fillStyle = pal.K0; vCtx.fillRect(bx - 1, by - 1, tw + 2, 9);
       vCtx.fillStyle = isCol ? pal.RED.mid : pal.GOLD.mid; vCtx.fillRect(bx, by, tw, 1); vCtx.fillRect(bx, by + 6, tw, 1);
       vCtx.fillStyle = pal.K0; vCtx.fillRect(bx, by + 1, tw, 5);
@@ -5235,16 +5315,16 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const popT = K.clamp((beatT - hitCut) / 0.48, 0, 1);
       // CQ 弹性上冲滞空飘字曲线（速升、滞空易读、微回落，避免生硬抛物掉回立牌）
       const lift = Math.round(popT < 0.24 ? K.easeOutExpo(popT / 0.24) * 10 : (10 - K.easeInQuad((popT - 0.24) / 0.76) * 3));
-      const px = K.clamp(Math.round(defPos.x), 24, vw - 24);
-      const py = K.clamp(Math.round(defPos.y - 44 - lift), 16, vh - 16);
+      const px = K.clamp(Math.round(defPos.x), Math.min(22, safeBox.x0 + 12), Math.max(22, vw - 22));
+      const py = K.clamp(Math.round(defPos.y - (isCompactStage ? 38 : 44) - lift), 12, vh - 14);
 
       if (beat.isMultiHit && !isNoHit && !beat.fullAbsorb && !beat.isSelf && !beat.isAssist && beat.multiParts.length > 1) {
         const marks = [hitCut - 0.08, hitCut + 0.08, hitCut + 0.24].map(v => K.clamp(v, 0.16, 0.78));
         marks.forEach((mk, k) => {
           if (beatT < mk || beatT > mk + 0.34) return;
           const pt = K.clamp((beatT - mk) / 0.34, 0, 1);
-          const mx = K.clamp(Math.round(defPos.x + (k - 1) * 10), 18, vw - 18);
-          const my = K.clamp(Math.round(defPos.y - 40 - k * 5 - Math.sin(pt * Math.PI) * 5), 14, vh - 14);
+          const mx = K.clamp(Math.round(defPos.x + (k - 1) * Math.round(10 * moveScale)), 16, vw - 16);
+          const my = K.clamp(Math.round(defPos.y - 36 - k * 4 - Math.sin(pt * Math.PI) * 5), 12, vh - 12);
           K.drawPixelText(vCtx, `-${beat.multiParts[k]}`, mx, my, pal.K3, k === marks.length - 1 ? tone.hi : tone.mid, pal.K0, 1, 'center');
         });
       } else if (beat.spawnedHazard && beat.dmg === 0) {
@@ -5272,9 +5352,9 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         K.drawPixelText(vCtx, `-${beat.shieldAbsorb || beat.vehicleAbsorb}`, px + 4, py, pal.CYAN.hi, pal.CYAN.mid, pal.K0, 1, 'center');
       } else if (beat.dmg > 0) {
         const numStr = `-${beat.dmg}`;
-        const bigScale = (isCrit || I.tier >= 3) ? 2 : 1;
+        const bigScale = (!isCompactStage && (isCrit || I.tier >= 3)) ? 2 : 1;
         if (isCrit && popT < 0.45) {
-          K.drawPixelSpark(vCtx, px, py, Math.round(10 * (1 - popT)), pal.GOLD.hi, pal.K0);
+          K.drawPixelSpark(vCtx, px, py, Math.round(9 * moveScale * (1 - popT)), pal.GOLD.hi, pal.K0);
         }
         if (beat.trueDmg) K.drawPixelIcon5(vCtx, 'true_d', px - Math.round(K.measurePixelText(numStr, bigScale) / 2) - 8, py - 2, pal.K3, pal.VIOLET.hi, pal.K0);
         else if (isCrit) K.drawPixelIcon5(vCtx, 'crit', px - Math.round(K.measurePixelText(numStr, bigScale) / 2) - 8, py - 2, pal.K3, tone.hi, pal.K0);
@@ -5285,15 +5365,17 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
 
       if (beatT >= hitCut + 0.16) {
         const sp = K.clamp((beatT - (hitCut + 0.16)) / 0.24, 0, 1);
-        if (beat.killed) K.drawPixelSeal(vCtx, beat.zeroHpBehavior === 'downed' ? 'DOWN' : 'KO', vw * 0.5, 29, sp, pal, tone);
-        else if (beat.vehicleBroken) K.drawPixelSeal(vCtx, 'ARMOR', vw * 0.5, 29, sp, pal, pal.GOLD);
-        else if (beat.shieldBroken) K.drawPixelSeal(vCtx, 'BREAK', vw * 0.5, 29, sp, pal, pal.CYAN);
-        else if (beat.trueDmg) K.drawPixelSeal(vCtx, isCrit ? 'TRUE CRIT' : 'TRUE', vw * 0.5, 29, sp, pal, pal.VIOLET);
-        else if (isCrit) K.drawPixelSeal(vCtx, 'CRIT', vw * 0.5, 29, sp, pal, tone);
+        const sealY = Math.round(vh * 0.50);
+        if (beat.killed) K.drawPixelSeal(vCtx, beat.zeroHpBehavior === 'downed' ? 'DOWN' : 'KO', vw * 0.5, sealY, sp, pal, tone);
+        else if (beat.vehicleBroken) K.drawPixelSeal(vCtx, 'ARMOR', vw * 0.5, sealY, sp, pal, pal.GOLD);
+        else if (beat.shieldBroken) K.drawPixelSeal(vCtx, 'BREAK', vw * 0.5, sealY, sp, pal, pal.CYAN);
+        else if (beat.trueDmg) K.drawPixelSeal(vCtx, isCrit ? 'TRUE CRIT' : 'TRUE', vw * 0.5, sealY, sp, pal, pal.VIOLET);
+        else if (isCrit) K.drawPixelSeal(vCtx, 'CRIT', vw * 0.5, sealY, sp, pal, tone);
       }
     }
 
     const { w, h } = rect, dw = vw * 2, dh = vh * 2, ox = Math.floor((w - dw) / 2), oy = Math.floor((h - dh) / 2);
+    const mainSafeRect = { x0: ox + 2, y0: oy + 2, x1: ox + dw - 2, y1: oy + dh - 2 };
     ctx.fillStyle = pal.K0; ctx.fillRect(0, 0, w, h);
     ctx.save(); ctx.translate(shakeX * 2, shakeY * 2); ctx.imageSmoothingEnabled = false;
     ctx.drawImage(vCanvas, 0, 0, vw, vh, ox, oy, dw, dh);
@@ -5310,10 +5392,11 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
           }
           const _sprPhase = ov.downed ? 'downed' : (ov.hitFlash ? 'hit' : (ov.strikeKick > 0.05 ? 'attack' : 'idle'));
           const _sprProg = ov.downed ? 1 : (ov.hitFlash ? 0.25 : K.clamp(ov.strikeKick || 0, 0, 1));
+          const maxBox = allowOverflow ? (isCompactStage ? 44 : 54) : 38;
           ov.entry.drawSprite(ctx, sx + 20, sy + 39, pal, ov.tone, {
             tSec, phase: _sprPhase, progress: _sprProg,
             breath: ov.breath || 0, strikeKick: ov.strikeKick || 0
-          }, { maxDrawW: allowOverflow ? 54 : 38, maxDrawH: allowOverflow ? 54 : 38, hitFlash: ov.hitFlash, flipX: ov.isFoe });
+          }, { maxDrawW: maxBox, maxDrawH: maxBox, hitFlash: ov.hitFlash, flipX: ov.isFoe, integerSnap: true, safeRect: allowOverflow ? mainSafeRect : null });
           ctx.restore();
         } catch (_) {}
       }
@@ -5330,14 +5413,19 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
 
     ctx.save(); ctx.translate(shakeX, shakeY);
     const initTag = ctx5.round.initiativeLabel ? ` · ${ctx5.round.initiativeLabel}` : '';
-    K.drawCornerBadge(ctx, `${ctx5.round.roundTag} // ${ros5.allies.length}V${ros5.foes.length} · ${ctx5.worldDomainLabel}${initTag}`, pal, tone);
-    K.drawComicText(ctx, `${ctx5.biomeLabel}·${ctx5.indoor ? '室内' : ctx5.atmoLabel}·${ctx5.weatherLabel}`, w - 6, 10, pal.K2, pal.K0, 'right', '700 8.5px "JetBrains Mono","PingFang SC",monospace', 2.0);
+    const cornerTxt = isCompactStage
+      ? `${ctx5.round.roundTag} // ${ros5.allies.length}V${ros5.foes.length}${initTag}`
+      : `${ctx5.round.roundTag} // ${ros5.allies.length}V${ros5.foes.length} · ${ctx5.worldDomainLabel}${initTag}`;
+    const leftBadgeMaxW = Math.max(84, Math.floor(w * (isCompactStage ? 0.56 : 0.62)));
+    const rightMetaMaxW = Math.max(54, Math.floor(w * (isCompactStage ? 0.36 : 0.34)));
+    K.drawCornerBadge(ctx, cornerTxt, pal, tone, leftBadgeMaxW);
+    K.drawComicText(ctx, `${ctx5.biomeLabel}·${ctx5.indoor ? '室内' : ctx5.atmoLabel}·${ctx5.weatherLabel}`, w - 6, 10, pal.K2, pal.K0, 'right', (isCompactStage ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace', 2.0, rightMetaMaxW);
 
     const tickerStyle = fxState?.tickerStyle || 'tactical';
-    if (inActive && beat.artifact) drawArtifactCutIn(ctx, beat, beatT, ox + atkPos.x * 2, oy + atkPos.y * 2, w, pal, tickerStyle === 'tactical' ? 42 : 18);
+    if (inActive && beat.artifact) drawArtifactCutIn(ctx, beat, beatT, ox + atkPos.x * 2, oy + atkPos.y * 2, w, pal, tickerStyle === 'tactical' ? (isCompactStage ? 38 : 42) : 18, h);
 
     const actorShort = (beat.isDotTick ? beat.defName : beat.atkName || '').slice(0, 6);
-    const moveShort = String(beat.move || '').slice(0, 12);
+    const moveShort = String(beat.move || '').slice(0, isCompactStage ? 10 : 12);
     let pillTxt = '';
     if (beat.killed) pillTxt = beat.zeroHpBehavior === 'downed' ? 'DOWN' : 'KO';
     else if (beat.isAssist) pillTxt = 'ASSIST';
@@ -5353,9 +5441,10 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
 
     if (tickerStyle === 'tactical') drawUpperPopoutSkillSlot(ctx, w, beat, beatIdx, totalBeats, beatT, inActive, pal, tone, actorShort, moveShort, pillTxt);
     else if (tickerStyle === 'float' && inActive && beatT >= 0.06 && beatT <= 0.78) {
-      const bx = K.clamp(Math.round(ox + atkPos.x * 2 - 42), 6, w - 90), by = Math.max(24, oy + atkPos.y * 2 - 96);
-      ctx.fillStyle = pal.K0; ctx.fillRect(bx, by - 8, 84, 15); ctx.strokeStyle = tone.mid; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by - 7.5, 83, 14);
-      K.drawComicText(ctx, moveShort, bx + 42, by, tone.hi, pal.K0, 'center', '900 8.5px "JetBrains Mono","PingFang SC",monospace', 1.5);
+      const floatW = Math.min(84, w - 12);
+      const bx = K.clamp(Math.round(ox + atkPos.x * 2 - floatW * 0.5), 6, Math.max(6, w - floatW - 6)), by = Math.max(24, oy + atkPos.y * 2 - 96);
+      ctx.fillStyle = pal.K0; ctx.fillRect(bx, by - 8, floatW, 15); ctx.strokeStyle = tone.mid; ctx.lineWidth = 1; ctx.strokeRect(bx + 0.5, by - 7.5, floatW - 1, 14);
+      K.drawComicText(ctx, moveShort, bx + floatW * 0.5, by, tone.hi, pal.K0, 'center', '900 8.5px "JetBrains Mono","PingFang SC",monospace', 1.5, floatW - 6);
     } else {
       const progW = Math.max(2, Math.round((w - 28) * beatT));
       ctx.fillStyle = pal.K1; ctx.fillRect(0, h - 2, w - 26, 2); ctx.fillStyle = tone.mid; ctx.fillRect(0, h - 2, progW, 2);

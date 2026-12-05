@@ -5243,6 +5243,7 @@
         poseState: sl.pose || 'stand',
         blushMode: col.blush === 'none' ? 'none' : 'auto'
       }, null, null, 'NEUTRAL', {
+        fallbackSilhouette: false,
         customColors: {
           hair: col.hair, eye: col.eye, skin: col.skin, blush: col.blush,
           garbMain: col.garb || col.garbMain, garbTrim: col.trim || col.garbTrim, accent: col.accent, metal: col.metal
@@ -6523,7 +6524,25 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
     hair: '#94a3b8', eye: '#5c7cfa', skin: '#f8d8ba',
     garb: '#6c757d', trim: '#cbd5e1', accent: '#4dabf7', metal: '#adb5bd'
   });
-  const CQ_COLOR_THEMES = Object.freeze({ NEUTRAL: NEUTRAL_THEME });
+  // 阵营/色阶语义兜底主题（柔和版画高对比配色，无题材职业偏见）
+  const TONE_PALETTE_PROFILES = Object.freeze({
+    NEUTRAL: NEUTRAL_THEME,
+    GOLD:    Object.freeze({ hair: '#d8b46a', eye: '#4f7de8', skin: '#f7d8b8', garb: '#4b5568', trim: '#d9a441', accent: '#f3cf7a', metal: '#d2d8e0' }),
+    RED:     Object.freeze({ hair: '#4a3a42', eye: '#d94854', skin: '#f4d3b8', garb: '#5b3038', trim: '#c94c54', accent: '#f28b82', metal: '#b8bec8' }),
+    CYAN:    Object.freeze({ hair: '#8fb4c9', eye: '#3ab4d6', skin: '#f8dcc4', garb: '#394f63', trim: '#5ec3dc', accent: '#9ae6f5', metal: '#cbd5e1' }),
+    GREEN:   Object.freeze({ hair: '#6b8568', eye: '#3fb378', skin: '#f5d6b6', garb: '#375447', trim: '#6bc48e', accent: '#b7f0c8', metal: '#c2cac4' }),
+    VIOLET:  Object.freeze({ hair: '#7c6b9c', eye: '#a67ae8', skin: '#f2d5c4', garb: '#42365c', trim: '#9b74d6', accent: '#d8b8ff', metal: '#c4bed4' })
+  });
+  const SEED_HAIR_SWATCHES = Object.freeze(['#474252', '#7c624c', '#a89682', '#52627a', '#8c5652', '#647568', '#c8b68e', '#6f5c82']);
+  const SEED_SKIN_SWATCHES = Object.freeze(['#f8d8ba', '#f3cfa8', '#fae0c8', '#e8be96']);
+  const CQ_COLOR_THEMES = Object.freeze({
+    NEUTRAL: NEUTRAL_THEME,
+    GOLD: TONE_PALETTE_PROFILES.GOLD,
+    RED: TONE_PALETTE_PROFILES.RED,
+    CYAN: TONE_PALETTE_PROFILES.CYAN,
+    GREEN: TONE_PALETTE_PROFILES.GREEN,
+    VIOLET: TONE_PALETTE_PROFILES.VIOLET
+  });
 
   function createGridCanvas(w, h) {
     const rows = Array.from({ length: h }, () => new Array(w).fill('.'));
@@ -6539,21 +6558,30 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
   }
 
   // 全语义 4 阶调色板派生器（浅色/白发自动走冷灰蓝柔边，绝不脏褐或死黑）
-  function buildProceduralPalettes(pal, tone, themeKey, isDowned, customColors = null) {
+  function buildProceduralPalettes(pal, tone, themeKey, isDowned, customColors = null, seed = 0) {
     pal = pal || K.getPal();
     const t = tone || (pal && pal.GOLD) || { hi: '#fff3c4', mid: '#d9a441', dark: '#734c18' };
-    const base = CQ_COLOR_THEMES[themeKey] || NEUTRAL_THEME;
+    const normTheme = String(themeKey || 'NEUTRAL').toUpperCase();
+    const base = TONE_PALETTE_PROFILES[normTheme] || CQ_COLOR_THEMES[normTheme] || NEUTRAL_THEME;
     const cc = customColors || {};
+    const hSeed = (Number(seed) || 0) >>> 0;
+    const hasSeed = hSeed > 0;
     const dim = (hex) => (isDowned ? K.mixHex(hex, '#18141c', 0.45) : hex);
 
-    const hairR = Engine.deriveCQRamp(cc.hair || base.hair, { hueShiftHi: 12, hueShiftLo: 16 });
-    const garbR = Engine.deriveCQRamp(cc.garbMain || base.garb, { hueShiftHi: 10, hueShiftLo: 14 });
-    const trimR = Engine.deriveCQRamp(cc.garbTrim || base.trim, { hueShiftHi: 8, hueShiftLo: 14 });
-    const accR  = Engine.deriveCQRamp(cc.accent || base.accent, { hueShiftHi: 10, hueShiftLo: 16 });
+    const seedHair = hasSeed ? SEED_HAIR_SWATCHES[hSeed % SEED_HAIR_SWATCHES.length] : base.hair;
+    const seedSkin = hasSeed ? SEED_SKIN_SWATCHES[(hSeed >>> 4) % SEED_SKIN_SWATCHES.length] : base.skin;
+    const toneTrim = (normTheme !== 'NEUTRAL' && t && t.mid) ? K.mixHex(base.trim, t.mid, 0.45) : base.trim;
+    const toneAcc  = (normTheme !== 'NEUTRAL' && t && t.hi)  ? K.mixHex(base.accent, t.hi, 0.35) : base.accent;
+    const toneGarb = (normTheme !== 'NEUTRAL' && t && t.dark) ? K.mixHex(base.garb, t.dark, 0.32) : base.garb;
+
+    const hairR = Engine.deriveCQRamp(cc.hair || (normTheme === 'NEUTRAL' && !hasSeed ? base.hair : K.mixHex(base.hair, seedHair, hasSeed ? 0.55 : 0)), { hueShiftHi: 12, hueShiftLo: 16 });
+    const garbR = Engine.deriveCQRamp(cc.garbMain || toneGarb, { hueShiftHi: 10, hueShiftLo: 14 });
+    const trimR = Engine.deriveCQRamp(cc.garbTrim || toneTrim, { hueShiftHi: 8, hueShiftLo: 14 });
+    const accR  = Engine.deriveCQRamp(cc.accent || toneAcc, { hueShiftHi: 10, hueShiftLo: 16 });
     const metR  = Engine.deriveCQRamp(cc.metal || base.metal, { hueShiftHi: 6, hueShiftLo: 12 });
     const eyeR  = Engine.deriveCQRamp(cc.eye || base.eye, { hueShiftHi: 8, hueShiftLo: 14 });
 
-    const skinBase = cc.skin || base.skin || '#f8d8ba';
+    const skinBase = cc.skin || seedSkin || base.skin || '#f8d8ba';
     const skinMid  = K.mixHex(skinBase, '#ff9955', 0.40);
     const skinOut  = K.mixHex(skinBase, '#cc5555', 0.48);
     const skinDeep = K.mixHex(skinBase, '#4c3244', 0.70);
@@ -6674,26 +6702,264 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
   }
 
   /* 极简中性解剖素体躯干 (ox=31, oy=42, 14x11，无题材/职业偏见，仅作为默认兜底锚点载体) */
-  function buildNeutralMannequinBody(isDowned) {
+  function buildNeutralMannequinBody(isDowned, bodyVariant = -1) {
     const g = createGridCanvas(14, 11);
-    g.stamp(2, 0, [
-      '.bGIIWIGb.',
-      'bGGgIIgGGb',
-      'bGggTTggGb',
-      'bggcTTcggb',
-      'bgccTTccgb',
-      'bGgccccgGb',
-      'bGccccccGb',
-      '.bccccccb.',
-      '..fF..fF..',
-      '..KK..KK..',
-      '..KK..KK..'
-    ]);
+    const v = Number(bodyVariant);
+    if (v === 0) {
+      // 翻领修身短装 + 阵营腰扣
+      g.stamp(1, 0, [
+        '..bGIWWIGb..',
+        '.bGGgIIgGGb.',
+        '.bGggTTggGb.',
+        '.bggcAAcggb.',
+        '.bgccSSccgb.',
+        '.bGgccccgGb.',
+        '..bGcTTcGb..',
+        '..bccccccb..',
+        '...fF..fF...',
+        '...KK..KK...',
+        '...KK..KK...'
+      ]);
+    } else if (v === 1) {
+      // 披肩短斗篷 + 对称胸扣
+      g.stamp(1, 0, [
+        '.xtTIWWITtx.',
+        'xtTTtAAtTTtx',
+        'xrttGGGGttrx',
+        '.xbGggggGbx.',
+        '.bGggccggGb.',
+        '.bggccccggb.',
+        '..bGcTTcGb..',
+        '..bccccccb..',
+        '...fF..fF...',
+        '...KK..KK...',
+        '...KK..KK...'
+      ]);
+    } else if (v === 2) {
+      // 厚实护肩战服 + 斜跨带
+      g.stamp(1, 0, [
+        'bSSGIWWIGSSb',
+        'bMMggTTggMMb',
+        '.bGGgTTgGGb.',
+        '.bggcAAcggb.',
+        '.bgccTTccgb.',
+        '.bGgcMMcgGb.',
+        '..bccccccb..',
+        '..bGc..cGb..',
+        '...fF..fF...',
+        '...KK..KK...',
+        '...KK..KK...'
+      ]);
+    } else if (v === 3) {
+      // 长摆风衣/长袍轮廓 + 亮边滚条
+      g.stamp(1, 0, [
+        '..bTIWWITb..',
+        '.bTGgAAgGTb.',
+        '.bGggTTggGb.',
+        '.bggcTTcggb.',
+        '.bgccTTccgb.',
+        '.bGgcTTcgGb.',
+        'bGGccTTccGGb',
+        'bGcccTTcccGb',
+        '..bfF..fFb..',
+        '...KK..KK...',
+        '...KK..KK...'
+      ]);
+    } else {
+      g.stamp(2, 0, [
+        '.bGIIWIGb.',
+        'bGGgIIgGGb',
+        'bGggTTggGb',
+        'bggcTTcggb',
+        'bgccTTccgb',
+        'bGgccccgGb',
+        'bGccccccGb',
+        '.bccccccb.',
+        '..fF..fF..',
+        '..KK..KK..',
+        '..KK..KK..'
+      ]);
+    }
     if (isDowned) {
       g.fill(0, 9, 14, 2, '.');
       g.stamp(3, 8, ['KKK..KKK', 'KKK..KKK']);
     }
     return { ox: 31, oy: 42, grid: g.toStrings() };
+  }
+
+  /* 无副API资产时的中性程序化 3/4 像素剪影部件（零题材服饰偏见，严格避让 12×8 眼部区域 y:36..38） */
+  function buildProceduralFallbackParts(headBase = 'female', seed = 0, arch = 'human') {
+    const h = (Number(seed) || 1) >>> 0;
+    const hairPool = headBase === 'male' ? [0, 3, 0, 1] : (headBase === 'universal' ? [0, 1, 2, 3] : [1, 2, 3, 1]);
+    const hairIdx = hairPool[h % hairPool.length];
+    const bodyVariant = arch === 'armored' || arch === 'boss' ? 2 : (arch === 'agile' ? 1 : ((h >>> 3) % 4));
+    const hasMantle = arch === 'boss' || arch === 'armored' || arch === 'agile' || ((h >>> 6) % 3 === 0);
+
+    // 1) 前发冠与偏分刘海（严格位于 y=30..35 及左耳鬓 x=30..32，绝不遮挡眼部 x=33..35 / 41..42, y=36..38）
+    const hf = createGridCanvas(15, 11);
+    if (hairIdx === 0) {
+      // 利落短发
+      hf.stamp(0, 0, [
+        '....uHHHHHu....',
+        '..uHHhhhhhHHu..',
+        '.uhhHhhhhhhHhu.',
+        '.uhhhdhhhhdhhu.',
+        '.uhh..hhhh..du.',
+        '.uhd........du.',
+        '.udd.........u.',
+        '..u............',
+        '...............',
+        '...............',
+        '...............'
+      ]);
+    } else if (hairIdx === 1) {
+      // 柔顺齐耳波波
+      hf.stamp(0, 0, [
+        '...uHHHHHHu....',
+        '.uHHhhhhhhHHu..',
+        'uhhHhhhhhhhHhu.',
+        'uhhhdhhhhhdhhu.',
+        'uhh...hhhh..hu.',
+        'uhh.........du.',
+        'uhd..........u.',
+        'uhd............',
+        '.ud............',
+        '...............',
+        '...............'
+      ]);
+    } else if (hairIdx === 2) {
+      // 3/4 长偏分护颊刘海
+      hf.stamp(0, 0, [
+        '...uHHHHHHu....',
+        '.uHHhhhhhhHHu..',
+        'uhhHhhhhhhhHhu.',
+        'uhhdhhhhhhdhhu.',
+        'uhh..hhhhh..hu.',
+        'uhh.........du.',
+        'uhd..........u.',
+        'uhd............',
+        'udd............',
+        '.ud............',
+        '...............'
+      ]);
+    } else {
+      // 束发顶冠 + 偏分刘海
+      hf.stamp(0, 0, [
+        '.....uHHHu.....',
+        '...uHHhhhHHu...',
+        '.uHHhhhhhhhHHu.',
+        '.uhhHhhhhhhHhu.',
+        '.uhhd..hhhh.du.',
+        '.uhd........du.',
+        '.udd.........u.',
+        '..ud...........',
+        '...............',
+        '...............',
+        '...............'
+      ]);
+    }
+
+    // 2) 后发体积层（Z15，位于头与躯干之后，构成饱满 3/4 头部剪影）
+    const hb = createGridCanvas(16, 15);
+    if (hairIdx === 0) {
+      hb.stamp(0, 0, [
+        '....uddddddu....',
+        '..udhhhhhhhhdu..',
+        '.udhhhhhhhhhhdu.',
+        '.udhhhhhhhhhhdu.',
+        '.uddhhhhhhhhddu.',
+        '.udddhhhhhhdddu.',
+        '..uddddddddddu..',
+        '...uudddddduu...',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................'
+      ]);
+    } else if (hairIdx === 1) {
+      hb.stamp(0, 0, [
+        '...uddddddddu...',
+        '.udhhhhhhhhhhdu.',
+        'udhhhhhhhhhhhhdu',
+        'udhhhhhhhhhhhhdu',
+        'uddhhhhhhhhhhddu',
+        'udddhhhhhhhhdddu',
+        'uddddhhhhhhddddu',
+        '.udddhhhhhhdddu.',
+        '..udddhhhhdddu..',
+        '...uudddddduu...',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................'
+      ]);
+    } else if (hairIdx === 2) {
+      hb.stamp(0, 0, [
+        '...uddddddddu...',
+        '.udhhhhhhhhhhdu.',
+        'udhhhhhhhhhhhhdu',
+        'udhhhhhhhhhhhhdu',
+        'uddhhhhhhhhhhddu',
+        'udddhhhhhhhhdddu',
+        'udddhhhhhhhhdddu',
+        'udddhhhhhhhddddu',
+        'udddhhhhhhdddddu',
+        'uddddhhhhddddddu',
+        '.udddhhhhdddddu.',
+        '..uddddddddddu..',
+        '...uudddddduu...',
+        '................',
+        '................'
+      ]);
+    } else {
+      hb.stamp(0, 0, [
+        '....uddddddu....',
+        '..udhhhhhhhhdu..',
+        '.udhhhhhhhhhhdu.',
+        'uudhhhhhhhhhhdu.',
+        'udddhhhhhhhhddu.',
+        'udddhhhhhhhdddu.',
+        'uddd.uddddddu...',
+        'udd.............',
+        '.ud.............',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................'
+      ]);
+    }
+
+    // 3) 可选斜后披肩/围巾剪影（Z12，挂躯干后方，随呼吸律动增强层次）
+    let backGrid = null;
+    if (hasMantle) {
+      const mb = createGridCanvas(10, 9);
+      mb.stamp(0, 0, [
+        '....xTTtx.',
+        '...xtTTtrx',
+        '..xttTtrrx',
+        '.xtttrrrrx',
+        'xtttrrrrx.',
+        'xtrrrrrx..',
+        '.xrrrrx...',
+        '..xxxx....',
+        '..........'
+      ]);
+      backGrid = mb.toStrings();
+    }
+
+    return {
+      variantTag: `sil_h${hairIdx}_b${bodyVariant}${hasMantle ? '_m' : ''}`,
+      bodyVariant,
+      hairFront: { ox: 30, oy: 30, grid: hf.toStrings() },
+      hairBack:  { ox: 28, oy: 31, grid: hb.toStrings() },
+      mantleBack: backGrid ? { ox: 26, oy: 42, grid: backGrid } : null
+    };
   }
 
   function buildHumanRig(dna, pal, tone, toneKey, opts = {}) {
@@ -6705,10 +6971,15 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
     const backSlot = d.backSlot || 'none';
     const poseState = d.poseState || 'stand';
     const isDowned = poseState === 'downed';
+    const seed = Number(d.seed || opts.seed || 0) >>> 0;
+    const arch = String(d.arch || d.archetype || 'human');
 
+    const resolvedThemeKey = (toneKey && TONE_PALETTE_PROFILES[String(toneKey).toUpperCase()])
+      ? String(toneKey).toUpperCase()
+      : ((d.colorTheme && TONE_PALETTE_PROFILES[String(d.colorTheme).toUpperCase()]) ? String(d.colorTheme).toUpperCase() : 'NEUTRAL');
     const effColors = Object.assign({}, opts.customColors || {});
     if (headBase === 'male' || d.blushMode === 'none') effColors.blush = 'none';
-    const { cqPalette, mvuPalette } = buildProceduralPalettes(pal, tone, 'NEUTRAL', isDowned, effColors);
+    const { cqPalette, mvuPalette } = buildProceduralPalettes(pal, tone, resolvedThemeKey, isDowned, effColors, seed);
 
     const builtinOff = typeof MVU_PART_LIB !== 'undefined' && MVU_PART_LIB.isBuiltinDisabled();
     const resolveCustom = (slotType, key) => {
@@ -6722,7 +6993,12 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
     const customHead  = resolveCustom('head',  headwearSlot);
     const customBack  = resolveCustom('back',  backSlot);
 
-    const bodyPart = (!builtinOff && !customTorso) ? buildNeutralMannequinBody(isDowned) : null;
+    const useFallbackSilhouette = opts.fallbackSilhouette !== false && !builtinOff;
+    const silParts = useFallbackSilhouette ? buildProceduralFallbackParts(headBase, seed || K.hash32(`${headBase}|${faceSlot}|${resolvedThemeKey}|${arch}`), arch) : null;
+
+    const bodyPart = (!builtinOff && !customTorso)
+      ? buildNeutralMannequinBody(isDowned, silParts ? silParts.bodyVariant : -1)
+      : null;
     const bodyOX = bodyPart ? bodyPart.ox : 31;
     const bodyOY = bodyPart ? bodyPart.oy : 42;
     const bodyGrid = customTorso ? customTorso.grid : (bodyPart ? bodyPart.grid : [['.']]);
@@ -6738,7 +7014,7 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
 
     // 躯干层 (Root, Z20)
     layers.push({
-      id: 'torso', name: customTorso ? (customTorso.name || '躯干·自定') : '中性素体躯干', boneRole: 'body', parentId: null, zIndex: 20,
+      id: 'torso', name: customTorso ? (customTorso.name || '躯干·自定') : (silParts ? '中性程序剪影躯干' : '中性素体躯干'), boneRole: 'body', parentId: null, zIndex: 20,
       x: 0, y: 0, angle: 0, scaleX: 1, scaleY: 1,
       pivotX: customTorso ? (customTorso.pivotX ?? 0.5) : 0,
       pivotY: customTorso ? (customTorso.pivotY ?? 0.9) : 0,
@@ -6749,7 +7025,7 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
       grid: bodyGrid
     });
 
-    // 自定义背饰 (仅 cpart:)
+    // 自定义背饰 (优先 cpart:) 或 中性程序化后披肩剪影 (Z12)
     if (customBack) {
       layers.push({
         id: 'acc_back', name: customBack.name || '背饰·自定', boneRole: 'cape', parentId: 'torso', attachSocket: 'back', zIndex: 10,
@@ -6758,6 +7034,13 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
         pivotX: customBack.pivotX ?? 0.72, pivotY: customBack.pivotY ?? 0.40,
         blendMode: customBack.blendMode || 'normal', skipOutline: Boolean(customBack.skipOutline),
         flipX: false, flipY: false, opacity: 1, visible: true, locked: false, grid: customBack.grid
+      });
+    } else if (silParts && silParts.mantleBack) {
+      layers.push({
+        id: 'acc_back', name: '程序剪影·披肩', boneRole: 'cape', parentId: 'torso', attachSocket: 'origin70', zIndex: 12,
+        x: silParts.mantleBack.ox, y: silParts.mantleBack.oy, angle: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0,
+        blendMode: 'normal', skipOutline: false, flipX: false, flipY: false, opacity: 1, visible: true, locked: false,
+        grid: silParts.mantleBack.grid
       });
     }
 
@@ -6779,13 +7062,27 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
         sockets: { origin70: { x: -32, y: -34 } },
         blendMode: 'normal', skipOutline: false, flipX: false, flipY: false, opacity: 1, visible: true, locked: false, grid: headGrid
       });
+      if (silParts) {
+        layers.push({
+          id: 'hair_back', name: '程序剪影·后发', boneRole: 'hair', parentId: 'head_base', attachSocket: 'origin70', zIndex: 15,
+          x: silParts.hairBack.ox, y: silParts.hairBack.oy, angle: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0,
+          blendMode: 'normal', skipOutline: false, flipX: false, flipY: false, opacity: 1, visible: true, locked: false,
+          grid: silParts.hairBack.grid
+        });
+        layers.push({
+          id: 'hair_front', name: '程序剪影·前发', boneRole: 'hair', parentId: 'head_base', attachSocket: 'origin70', zIndex: 35,
+          x: silParts.hairFront.ox, y: silParts.hairFront.oy, angle: 0, scaleX: 1, scaleY: 1, pivotX: 0, pivotY: 0,
+          blendMode: 'normal', skipOutline: false, flipX: false, flipY: false, opacity: 1, visible: true, locked: false,
+          grid: silParts.hairFront.grid
+        });
+      }
     }
 
     layers.sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
     const draft = {
-      id: 'neutral_chassis_' + headBase + '_' + faceSlot,
-      name: '中性通用素体',
-      stageW: 32, stageH: 32, outlineMode: 'none', outlineRatio: 0.20,
+      id: (silParts ? ('sil_chassis_' + silParts.variantTag + '_') : 'neutral_chassis_') + headBase + '_' + faceSlot,
+      name: silParts ? '程序化中性剪影' : '中性通用素体',
+      stageW: 32, stageH: 32, outlineMode: silParts ? 'cq02' : 'none', outlineRatio: 0.20,
       palette: cqPalette, mvuPalette, layers
     };
     const fitted = Engine.autoFitRigStage(draft, { minW: 32, minH: 32, padX: 2, padTop: 2, padBottom: 2 });
@@ -6793,7 +7090,15 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
       L.x = Math.round(Number(L.x) || 0);
       L.y = Math.round(Number(L.y) || 0);
     }
-    return Engine.normalizeRig(fitted);
+    const normRig = Engine.normalizeRig(fitted);
+    if (silParts) {
+      normRig.meta = Object.assign({}, normRig.meta || {}, {
+        isProceduralFallback: true,
+        silhouetteVariant: silParts.variantTag,
+        toneKey: resolvedThemeKey
+      });
+    }
+    return normRig;
   }
 
   function assemblePartsToRig() { return buildHumanRig({}, K.getPal(), K.getPal().GOLD, 'NEUTRAL', {}); }
@@ -6831,10 +7136,15 @@ const MVU_CHARACTER_RIG_LIB = ((K, Engine) => {
       let paletteOverride = null;
       if (cqColorMode === 'mvu') paletteOverride = adaptMvuPalette(rig.mvuPalette || rig.palette, pal, tone, isDowned);
       else if (isDowned) paletteOverride = Object.fromEntries(Object.entries(rig.palette || {}).map(([k, v]) => [k, K.mixHex(typeof v === 'string' ? v : v.hex, '#14161c', 0.45)]));
-      return { rig, paletteOverride, source: 'custom' };
+      return { rig, paletteOverride, source: 'custom', isProceduralFallback: false };
     }
-    const rig = buildHumanRig(dna || {}, pal, tone, 'NEUTRAL', opts);
-    return { rig, paletteOverride: cqColorMode === 'mvu' ? rig.mvuPalette : null, source: 'procedural' };
+    const rig = buildHumanRig(dna || {}, pal, tone, toneKey || 'NEUTRAL', opts);
+    return {
+      rig,
+      paletteOverride: cqColorMode === 'mvu' ? rig.mvuPalette : null,
+      source: 'procedural',
+      isProceduralFallback: Boolean(rig?.meta?.isProceduralFallback)
+    };
   }
 
   /* 刚体头部组零分裂呼吸：head_base + hair_back + hair_front + headwear 相对位移恒为 0，仅 +1px 向下沉肩 */

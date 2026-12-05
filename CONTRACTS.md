@@ -93,10 +93,10 @@
 ### 2.1 `00-shared-atomic-kernel.js`（L1 共享原子内核 · Zero UI）
 | 导出符号 | 层级 | 核心职责与关键接口 |
 | --- | --- | --- |
-| `MONO_KERNEL` | L1 | 离屏像素栅格、拜耳抖动、线条/火花/冲击环/卡牌/血条/像素字体与舞台控制器（`acquireGrid`, `renderGridRLE`, `drawPxLine`, `drawShockRing`, `drawBeveledCard`, `drawSegmentedBar`, `drawPortrait20`, `WEAPON_ICONS_16`, `PX_GLYPH_5`, `createStageController` 等） |
+| `MONO_KERNEL` | L1 | 离屏像素栅格、拜耳抖动、线条/火花/冲击环/卡牌/血条/像素字体、多视口安全区度量与舞台控制器（`acquireGrid`, `renderGridRLE`, `drawPxLine`, `drawShockRing`, `drawBeveledCard`, `drawSegmentedBar`, `drawPortrait20`, `drawCornerBadge(ctx, text, pal, tone, maxW?)`, `WEAPON_ICONS_16`, `PX_GLYPH_5`, `computeStageMetrics`, `clampToSafeBox`, `createStageController` 等；`createStageController` 内置 `ResizeObserver` 防抖重绘并在 `fxState.metrics` 中可选透传视口度量） |
 | `ATOMIC_UTILS` | L1 | 纯函数解析与语义工具（`ORTHO_AXES`, `extractOrthoTags`, `QUALITY_RULES`, `parseQualityTier`, `classifyWeaponWeight`, `parseRollFormula`, `parseDamageBreakdown`, `parseBuffPool`, `parseUnitStatusString`, `classifyArchetype`, `inferBiomeAndAtmo`, `parseTimebarText`, `stripCampSuffix`, `normalizeWorldDomain`, `detectSettlement`, `normalizeTurnDelta`, `detectVignetteDiff`, `normalizeCharacterProfile`, `readFloorVarsSync`, `findPrevAiFloorVars`, `resolveHostWin`） |
 | `WORLD_ADAPTERS` | L1 | v2.2 可拼装世界包注册表（`register`, `unregister`, `setEnabledPacks`, `enablePack`, `disablePack`, `togglePack`, `getEnabledPackIds`, `getEnabledPacks`, `composeEnvelope`, `setActive`, `getActive`, `list`, `getEffectivePalette`, `invoke`, `registerTrajectory`, `registerMaterial`, `getActiveWeaponVariants`, `findActiveWeaponVariant`, `getActiveItems`, `getActiveVfx`, `findActiveVfx`） |
-| `MVU_ASSET_BRIDGE` | L1 | v1.1.0 木牌与世界观资产包持久化/编译/广播桥（`STORAGE_KEY_PACKS`, `STORAGE_KEY_SPRITES`, `EVENT_PACK_CHANGED`, `EVENT_SPRITE_CHANGED`, `createWorldPack`, `upsertPackEntry`, `removePackEntry`, `deleteWorldPack`, `setWorldPackEnabled`, `listWorldPacks`, `getWorldPack`, `exportWorldPack`, `importWorldPack`, `saveSpriteToken`, `removeSpriteToken`, `listSpriteTokens`, `resolveSpriteToken`, `onPackChanged`, `onSpriteChanged`, `hydrate`, `destroy`） |
+| `MVU_ASSET_BRIDGE` | L1 | v1.1.0 木牌与世界观资产包持久化/编译/广播桥（`STORAGE_KEY_PACKS`, `STORAGE_KEY_SPRITES`, `EVENT_PACK_CHANGED`, `EVENT_SPRITE_CHANGED`, `createWorldPack`, `upsertPackEntry`, `removePackEntry`, `deleteWorldPack`, `setWorldPackEnabled`, `listWorldPacks`, `getWorldPack`, `exportWorldPack`, `importWorldPack`, `saveSpriteToken`, `removeSpriteToken`, `listSpriteTokens`, `resolveSpriteToken`, `onPackChanged`, `onSpriteChanged`, `hydrate`, `destroy`；运行时 `drawSprite` 支持可选 `opts.integerSnap` / `opts.safeRect`） |
 
 > **统一宿主窗口读取约定（`ATOMIC_UTILS.resolveHostWin`）**：`window.top` 的读取统一经由 `00` 的 `resolveHostWin()`——`try/catch` 包裹（跨域 `SecurityError` 不外抛），仅当 `top.localStorage` 可访问时采用 `top`，否则依次回退 `window` / `globalThis`。`01`~`04` 优先调用它；`00` 缺失时各文件保留本地极简兜底（同语义），**不得**因此新增对 `00` 的硬依赖。
 
@@ -107,7 +107,7 @@
 | `CQPixelEngine` | `01-l15-cq-pixel-engine.js` | `root.CQPixelEngine` | 骨骼 Rig v2.1+ 光栅化、动画采样（`samplePose` / `sampleAnimation` / `stepSpringPose`）、色彩与 4 阶 Ramp 派生（`deriveCQRamp` / `classifyPaletteSemantics`）、矢量图元光栅化、Selout 描边与帧缓存 |
 | `MVU_SEMANTIC_CODEC` | `02-l2-semantic-codec.js` | `root.MVU_SEMANTIC_CODEC` | v3.5.1 像素语义正/逆向编解码（`parseIsolatedText`, `decompileIsolatedTextToRig`, `translateRigToIsolatedText`, `lintCqRig`, `renderRigToAsciiViewport`, `buildHybridDecompilePrompt`, `buildSlotRepairPrompt`, `mergeSlotRepair`） |
 | `MVU_PART_LIB` | `03-l2-rig-lib.js` | `globalThis.MVU_PART_LIB` | v2.1.0 纯净自定义部件插槽协议（`cpart:`、`VALID_SLOTS`、`addPart` / `importRigLayersAsParts` / `removePart` / `listParts`） |
-| `MVU_CHARACTER_RIG_LIB` | `03-l2-rig-lib.js` | `globalThis.MVU_CHARACTER_RIG_LIB` | v7.0.0 中性素体底模（12×8 `head_base` + `torso`）与语义 4 阶调色板派生（`buildHumanRig`, `assemblePartsToRig`, `resolveRigAndPalette`, `sampleTheaterRigPose`） |
+| `MVU_CHARACTER_RIG_LIB` | `03-l2-rig-lib.js` | `globalThis.MVU_CHARACTER_RIG_LIB` | v7.0.0 中性素体底模（12×8 `head_base` + `torso`）、无副 API 中性程序化 3/4 剪影兜底（`fallbackSilhouette !== false`，1D 蓝图反编译自动关闭以保纯净底盘）与阵营/种子语义 4 阶调色板派生（`CQ_COLOR_THEMES`, `buildProceduralPalettes`, `buildHumanRig`, `assemblePartsToRig`, `resolveRigAndPalette`, `sampleTheaterRigPose`） |
 | `MVU_CHAR_COMPILER` | `04-l2-char-compiler.js` | `root.MVU_CHAR_COMPILER` | 角色蓝图校验与编译器（`extractStoryAppearance`, `validateBlueprintSemantics`, `normalizeBlueprint`, `compileBlueprint`） |
 | `MVU_CARD_ADAPTER` | `05-l2a-card-adapter.js` | 顶层 `const` | SillyTavern PNG/JSON 角色卡与 MVU 角色文本适配器（`extractCharaFromPngBytes`, `parseMvuCharacterText`, `adaptSillyTavernCard`, `parseImportedPayload`） |
 | `MVU_IMAGE_TO_RIG` | `06-l2a-image-to-rig.js` | 顶层 `const` | v2.3.0 图片量化去背拆层转 CQPixelEngine 2.1 Rig（`detectPixelGridScale`, `quantizeAndSplitRgba`, `convertImageFile`, `translateImageFileToText`） |
@@ -135,9 +135,9 @@
 内含 3 个 `/* ===== MODULE: ... ===== */` 分段：
 | 导出符号 | 模块标记 | 核心职责 |
 | --- | --- | --- |
-| `MVU_WORKSHOP_TEMPLATE` | `01-ui-workshop-template.js` | 工坊静态 DOM 模板、样式表与 `ROOT_ID` 常量 |
-| `MVU_DIALOG` / `CQ_FREE_DRAW_STUDIO` | `02-ui-free-draw.js` | 工坊内模态对话框与多帧/发光混合/镜像自由精修画布（仅依赖 `CQPixelEngine`） |
-| `MVU_WORKSHOP_FRONTEND` | `03-ui-workshop-shell.js` | `v10.0.0-unified-frontend` 可挂载工作台总控制器（`FRONTEND_VER`, `mount`, `unmount`, `isMounted()`） |
+| `MVU_WORKSHOP_TEMPLATE` | `01-ui-workshop-template.js` | 工坊静态 DOM 模板、作用域隔离样式表（限定在 `#mvu-workshop-frontend-root`，含窄屏断点与移动端 Bottom-Sheet 弹窗）与 `ROOT_ID` 常量 |
+| `MVU_DIALOG` / `CQ_FREE_DRAW_STUDIO` | `02-ui-free-draw.js` | 工坊内模态对话框与多帧/发光混合/镜像/自适应 `fit` 缩放自由精修画布（仅依赖 `CQPixelEngine`） |
+| `MVU_WORKSHOP_FRONTEND` | `03-ui-workshop-shell.js` | `v10.0.0-unified-frontend` 可挂载工作台总控制器（`FRONTEND_VER`, `mount(targetContainer?, opts?)`, `unmount`, `isMounted()`；`mount` 可选 `opts.embedded` 启用嵌入式单顶栏样式、`opts.onClose` 启用顶栏内置关闭按钮 `#mvu-ws-close-btn`、`opts.title` 自定义标题，100% 向后兼容） |
 
 ### 2.6 `05-assembly-wire.js`（L3 A/B 区总装接线层）
 内含 1 个 `/* ===== MODULE: 01-l3-assembly-wire.js ===== */` 分段：
@@ -150,6 +150,7 @@
   | `check` | `NONCOMBAT_THEATER_PACK.CHECK_MODULE`（`03`） | `96px` |
   | `loot` / `lvup` / `settlement` | `NONCOMBAT_THEATER_PACK.LOOT_MODULE`（`03`） | `96px` |
   | `vignette` / `arrival` / `rest` / `quest` / `crisis` | `NONCOMBAT_THEATER_PACK.VIGNETTE_MODULE`（`03`） | `96px` |
+- **工坊浮层单顶栏整合契约（`openStudio`）**：默认以 `{ embedded: true, onClose: closeStudio }` 挂载 `04` 工坊至浮层滚动容器，由 `04` 统一承载唯一顶部栏与关闭按钮以消除移动端双顶栏重叠；若检测到外部/旧版前端未渲染内置 `#mvu-ws-close-btn`，自动补挂轻量悬浮关闭兜底按钮，并保留 `Escape` 键与宽屏外侧遮罩点击关闭。
 - **接管与降级契约**：仅在 `MONO_KERNEL.createStageController` 与至少一个 B 区剧场模块可用且 `prefs.enabled !== false` 时调用 `__MVU_RENDER__.setPixelTheater(mountFn)`；任一端缺失或异常时自动降级，A 区保持内置 12×12 像素剧场；`destroy()` 时自动调用 `setPixelTheater(null)`、解绑所有事件并清空缓存。
 
 ---

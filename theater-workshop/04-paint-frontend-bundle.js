@@ -13,7 +13,7 @@
 const MVU_WORKSHOP_TEMPLATE = Object.freeze({
   STYLE_ID: 'mvu-workshop-frontend-style',
   ROOT_ID: 'mvu-workshop-frontend-root',
-  CSS: `:root {
+  CSS: `#mvu-workshop-frontend-root {
       --k0:#0a080a;--k1:#181418;--k2:#6b5434;--k3:#f3ebd8;--panel:#141114;--panel-2:#1d181a;--sub:#a99982;
       --red-hi:#ffe0dc;--red-mid:#c44545;--gold-hi:#fff3c8;--gold-mid:#d2a34c;--gold-dark:#6e4f1c;
       --cyan-hi:#d6f2f6;--cyan-mid:#449eb0;--green-hi:#d8fae2;--green-mid:#449e68;--violet-mid:#9668cc;
@@ -23,99 +23,110 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
       --octo-frame:inset 0 0 0 1px #070507, inset 0 0 0 2px #7c6137, inset 0 0 0 4px #100d0f, 0 4px 0 #070507;
       --px-bevel:inset 2px 2px 0 rgba(255,244,210,0.14), inset -2px -2px 0 rgba(0,0,0,0.68);
       --px-shadow:0 3px 0 #070507;
-    }
-    * { box-sizing:border-box;-webkit-tap-highlight-color:transparent;border-radius:0 !important; }
-    *::-webkit-scrollbar { width:6px;height:6px; }
-    *::-webkit-scrollbar-track { background:#0b090b; }
-    *::-webkit-scrollbar-thumb { background:#4c3b24;border:1px solid #0b090b; }
-    *::-webkit-scrollbar-thumb:hover { background:#7c6137; }
-    html,body {
-      margin:0;padding:0;min-height:100dvh;color:var(--k3);
-      font-family:var(--font-sans);overflow-x:hidden;line-height:1.45;
+      position:relative;width:100%;min-height:100%;color:var(--k3);
+      font-family:var(--font-sans);overflow-x:clip;line-height:1.45;
       background:
         radial-gradient(ellipse 90% 38% at 50% 0%, rgba(210,163,76,0.14), transparent 64%),
         repeating-linear-gradient(0deg, rgba(255,244,214,0.012) 0px, rgba(255,244,214,0.012) 2px, transparent 2px, transparent 4px),
         #0b090b;
     }
-    .shell {
-      position:relative;width:100%;max-width:480px;margin:0 auto;min-height:100dvh;
-      background:#100d10;
+    #mvu-workshop-frontend-root.mvu-ws-embedded { background:transparent; }
+    #mvu-workshop-frontend-root, #mvu-workshop-frontend-root * { box-sizing:border-box;-webkit-tap-highlight-color:transparent;border-radius:0 !important; }
+    #mvu-workshop-frontend-root *::-webkit-scrollbar { width:6px;height:6px; }
+    #mvu-workshop-frontend-root *::-webkit-scrollbar-track { background:#0b090b; }
+    #mvu-workshop-frontend-root *::-webkit-scrollbar-thumb { background:#4c3b24;border:1px solid #0b090b; }
+    #mvu-workshop-frontend-root *::-webkit-scrollbar-thumb:hover { background:#7c6137; }
+    #mvu-workshop-frontend-root .shell {
+      position:relative;width:100%;max-width:520px;margin:0 auto;min-height:100dvh;
+      background:#100d10;min-width:0;
       border-left:2px solid #3c2f1f;border-right:2px solid #3c2f1f;
       box-shadow:inset 1px 0 0 rgba(255,242,204,0.06), inset -1px 0 0 rgba(0,0,0,0.6), 0 0 44px rgba(0,0,0,0.88);
-      padding-bottom:max(40px,env(safe-area-inset-bottom,0px));
+      padding-bottom:max(32px,env(safe-area-inset-bottom,0px));
     }
-    .topbar {
+    #mvu-workshop-frontend-root.mvu-ws-embedded .shell {
+      min-height:100%;
+      box-shadow:inset 1px 0 0 rgba(255,242,204,0.06), inset -1px 0 0 rgba(0,0,0,0.6), 0 0 28px rgba(0,0,0,0.72);
+    }
+    #mvu-workshop-frontend-root .topbar {
       position:sticky;top:0;z-index:50;
       background:linear-gradient(180deg, #1d1719 0%, #120e10 100%);
       border-bottom:2px solid #7c6137;
       box-shadow:inset 0 -1px 0 #070507, 0 5px 16px rgba(0,0,0,0.72);
-      padding:max(10px,env(safe-area-inset-top,0px)) 12px 10px;
-      display:flex;flex-direction:column;gap:8px;
+      padding:max(8px,env(safe-area-inset-top,0px)) 10px 8px;
+      display:flex;flex-direction:column;gap:7px;
     }
-    .brand-wrap { display:flex;align-items:center;gap:8px;min-width:0; }
-    .brand-diamond {
+    #mvu-workshop-frontend-root .topbar-head { display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;flex-wrap:nowrap; }
+    #mvu-workshop-frontend-root .topbar-actions { display:flex;align-items:center;gap:6px;flex-shrink:0; }
+    #mvu-workshop-frontend-root .brand-wrap { display:flex;align-items:center;gap:7px;min-width:0;flex:1; }
+    #mvu-workshop-frontend-root .brand-diamond {
       width:10px;height:10px;flex-shrink:0;
       background:var(--gold-mid);border:2px solid #090608;
       box-shadow:inset 2px 2px 0 var(--gold-hi), inset -2px -2px 0 var(--gold-dark);
     }
-    .title {
-      font-family:var(--font-serif);font-size:14.5px;font-weight:900;letter-spacing:0.06em;
+    #mvu-workshop-frontend-root .title {
+      font-family:var(--font-serif);font-size:14px;font-weight:900;letter-spacing:0.05em;
       color:var(--gold-hi);text-shadow:2px 2px 0 #070507;
-      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
     }
-    .page-switch {
+    #mvu-workshop-frontend-root .ws-close-btn {
+      min-height:28px;padding:3px 9px;font-size:11px;flex-shrink:0;
+    }
+    #mvu-workshop-frontend-root .page-switch {
       display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
       background:#090709;padding:4px;border:2px solid #4d3c25;
       box-shadow:inset 2px 2px 0 rgba(0,0,0,0.8);
     }
-    .page-btn {
-      min-height:34px;padding:5px 4px;font-size:11px;font-weight:800;
+    #mvu-workshop-frontend-root .page-btn {
+      min-height:33px;min-width:0;padding:4px 3px;font-size:11px;font-weight:800;
       border:2px solid #261e16;background:#171214;
-      color:var(--sub);cursor:pointer;font-family:var(--font-serif);letter-spacing:0.03em;
+      color:var(--sub);cursor:pointer;font-family:var(--font-serif);letter-spacing:0.02em;
       white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
       box-shadow:inset 1px 1px 0 rgba(255,242,204,0.08), inset -1px -1px 0 rgba(0,0,0,0.6);
       transition:transform .07s, background .12s, color .12s;
     }
-    .page-btn:hover:not(.active) { color:var(--gold-hi);background:#241c18;border-color:#7c6137; }
-    .page-btn.active {
+    #mvu-workshop-frontend-root .page-btn:hover:not(.active) { color:var(--gold-hi);background:#241c18;border-color:#7c6137; }
+    #mvu-workshop-frontend-root .page-btn.active {
       background:linear-gradient(180deg, #e5ba62 0%, #b5802a 100%);
       color:#160e06;border-color:#fff2c2;
       box-shadow:inset 2px 2px 0 #fff7dc, inset -2px -2px 0 #6b4812;
     }
-    .tab-bar {
-      display:grid;grid-template-columns:repeat(3,1fr);gap:4px;
+    #mvu-workshop-frontend-root .tab-bar {
+      display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
       background:#090709;padding:4px;border:2px solid #4d3c25;
     }
-    .tab-btn {
-      min-height:33px;font-size:11.5px;font-weight:800;border:2px solid #221b15;
+    #mvu-workshop-frontend-root .tab-btn {
+      min-height:33px;min-width:0;padding:4px 3px;font-size:11.5px;font-weight:800;border:2px solid #221b15;
       background:#151113;color:var(--sub);cursor:pointer;
-      font-family:var(--font-serif);letter-spacing:0.04em;
+      font-family:var(--font-serif);letter-spacing:0.03em;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     }
-    .tab-btn.active {
+    #mvu-workshop-frontend-root .tab-btn.active {
       background:#28201b;color:var(--gold-hi);border-color:var(--gold-mid);
       box-shadow:inset 2px 2px 0 rgba(255,242,204,0.18), inset -2px -2px 0 rgba(0,0,0,0.65);
     }
-    .tab-panel { display:flex;flex-direction:column;gap:12px; }
-    .row { display:flex;align-items:center;gap:6px;flex-wrap:wrap; }
-    .row-between { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap; }
-    .action-grid-2 { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px; }
-    .action-grid-3 { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px; }
-    .action-grid-4 { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px; }
-    .action-grid-5 { display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px; }
-    .action-grid-6 { display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px; }
-    .action-grid-2 > *, .action-grid-3 > *, .action-grid-4 > * { min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-    .section-div { border-top:2px dashed rgba(210,163,76,0.28);padding-top:10px;margin-top:2px;display:flex;flex-direction:column;gap:8px; }
-    .sub-label { font-size:11px;font-weight:800;color:var(--sub);letter-spacing:0.02em; }
-    .part-thumb { width:28px;height:28px;border:2px solid #5c482e;background:#0a080a;image-rendering:pixelated;flex-shrink:0; }
-    .badge {
+    #mvu-workshop-frontend-root .tab-panel { display:flex;flex-direction:column;gap:12px;min-width:0; }
+    #mvu-workshop-frontend-root .row { display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0; }
+    #mvu-workshop-frontend-root .row-between { display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0; }
+    #mvu-workshop-frontend-root .mvu-wrap-row { display:flex;align-items:center;gap:6px;flex-wrap:nowrap;min-width:0; }
+    #mvu-workshop-frontend-root .action-grid-2 { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0; }
+    #mvu-workshop-frontend-root .action-grid-3 { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:0; }
+    #mvu-workshop-frontend-root .action-grid-4 { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-width:0; }
+    #mvu-workshop-frontend-root .action-grid-5 { display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;min-width:0; }
+    #mvu-workshop-frontend-root .action-grid-6 { display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;min-width:0; }
+    #mvu-workshop-frontend-root .mvu-img2rig-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:0; }
+    #mvu-workshop-frontend-root .action-grid-2 > *, #mvu-workshop-frontend-root .action-grid-3 > *, #mvu-workshop-frontend-root .action-grid-4 > *, #mvu-workshop-frontend-root .action-grid-5 > *, #mvu-workshop-frontend-root .action-grid-6 > *, #mvu-workshop-frontend-root .mvu-img2rig-grid > * { min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+    #mvu-workshop-frontend-root .section-div { border-top:2px dashed rgba(210,163,76,0.28);padding-top:10px;margin-top:2px;display:flex;flex-direction:column;gap:8px;min-width:0; }
+    #mvu-workshop-frontend-root .sub-label { font-size:11px;font-weight:800;color:var(--sub);letter-spacing:0.02em; }
+    #mvu-workshop-frontend-root .part-thumb { width:28px;height:28px;border:2px solid #5c482e;background:#0a080a;image-rendering:pixelated;flex-shrink:0; }
+    #mvu-workshop-frontend-root .badge {
       font-size:10px;font-weight:800;padding:2px 7px;font-family:var(--font-mono);
       border:1px solid #3c8699;color:var(--cyan-hi);background:#10242a;flex-shrink:0;
       box-shadow:inset 1px 1px 0 rgba(255,255,255,0.14);
     }
-    .badge.gold { border-color:#9e7736;color:var(--gold-hi);background:#281e0d; }
-    .badge.green { border-color:#3a8a59;color:var(--green-hi);background:#11281b; }
-    .btn {
-      appearance:none;min-height:35px;padding:6px 10px;
+    #mvu-workshop-frontend-root .badge.gold { border-color:#9e7736;color:var(--gold-hi);background:#281e0d; }
+    #mvu-workshop-frontend-root .badge.green { border-color:#3a8a59;color:var(--green-hi);background:#11281b; }
+    #mvu-workshop-frontend-root .btn {
+      appearance:none;min-height:35px;padding:6px 10px;max-width:100%;
       background:linear-gradient(180deg, #29211b 0%, #191412 100%);
       color:var(--k3);border:2px solid #59462f;
       font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;
@@ -124,74 +135,74 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
       text-shadow:1px 1px 0 #070507;
       transition:transform .07s, box-shadow .07s, border-color .12s;
     }
-    .btn:hover:not(:disabled) { border-color:var(--gold-mid);color:var(--gold-hi); }
-    .btn:active:not(:disabled) { transform:translateY(2px);box-shadow:inset 2px 2px 0 rgba(0,0,0,0.5), 0 0 0 #070507; }
-    .btn.sm { min-height:29px;padding:4px 8px;font-size:11px; }
-    .btn.lg { min-height:41px;padding:8px 12px;font-size:12.5px;font-weight:900;font-family:var(--font-serif);letter-spacing:0.05em; }
-    .btn:disabled { opacity:0.35;cursor:not-allowed;box-shadow:none; }
-    .btn.active {
+    #mvu-workshop-frontend-root .btn:hover:not(:disabled) { border-color:var(--gold-mid);color:var(--gold-hi); }
+    #mvu-workshop-frontend-root .btn:active:not(:disabled) { transform:translateY(2px);box-shadow:inset 2px 2px 0 rgba(0,0,0,0.5), 0 0 0 #070507; }
+    #mvu-workshop-frontend-root .btn.sm { min-height:29px;padding:4px 8px;font-size:11px; }
+    #mvu-workshop-frontend-root .btn.lg { min-height:41px;padding:8px 12px;font-size:12.5px;font-weight:900;font-family:var(--font-serif);letter-spacing:0.05em; }
+    #mvu-workshop-frontend-root .btn:disabled { opacity:0.35;cursor:not-allowed;box-shadow:none; }
+    #mvu-workshop-frontend-root .btn.active {
       background:linear-gradient(180deg, #f3e6cb 0%, #cfc09f 100%);
       color:#140d06;border-color:#fff8e6;text-shadow:none;
       box-shadow:inset 2px 2px 0 #ffffff, inset -2px -2px 0 #8a7856, 0 2px 0 #070507;
     }
-    .btn.gold {
+    #mvu-workshop-frontend-root .btn.gold {
       background:linear-gradient(180deg, #e8bc63 0%, #b88229 100%);
       color:#160e05;border-color:#fff0bc;text-shadow:0 1px 0 rgba(255,255,255,0.35);
       box-shadow:inset 2px 2px 0 #fff7d8, inset -2px -2px 0 #6e4a12, 0 2px 0 #070507;
     }
-    .btn.cyan {
+    #mvu-workshop-frontend-root .btn.cyan {
       border-color:#5ebbd4;color:var(--cyan-hi);
       background:linear-gradient(180deg, #255362 0%, #15313a 100%);
       box-shadow:inset 2px 2px 0 rgba(186,242,255,0.22), inset -2px -2px 0 #0b1c22, 0 2px 0 #070507;
     }
-    .btn.green {
+    #mvu-workshop-frontend-root .btn.green {
       border-color:#5ec484;color:var(--green-hi);
       background:linear-gradient(180deg, #26603e 0%, #153823 100%);
       box-shadow:inset 2px 2px 0 rgba(200,255,224,0.22), inset -2px -2px 0 #0a2114, 0 2px 0 #070507;
     }
-    .btn.danger {
+    #mvu-workshop-frontend-root .btn.danger {
       border-color:#dc6666;color:var(--red-hi);
       background:linear-gradient(180deg, #682323 0%, #401313 100%);
       box-shadow:inset 2px 2px 0 rgba(255,208,208,0.2), inset -2px -2px 0 #240909, 0 2px 0 #070507;
     }
-    .main { padding:12px;display:flex;flex-direction:column;gap:12px; }
-    .page-view { display:flex;flex-direction:column;gap:12px;animation:mvuFadeIn .15s steps(4); }
+    #mvu-workshop-frontend-root .main { padding:12px;display:flex;flex-direction:column;gap:12px;min-width:0; }
+    #mvu-workshop-frontend-root .page-view { display:flex;flex-direction:column;gap:12px;min-width:0;animation:mvuFadeIn .15s steps(4); }
     @keyframes mvuFadeIn { from { opacity:.65;transform:translateY(2px); } to { opacity:1;transform:translateY(0); } }
-    .guide-banner {
+    #mvu-workshop-frontend-root .guide-banner {
       background:linear-gradient(180deg, #241b17 0%, #171211 100%);
-      border:1px solid #96733b;padding:12px;
+      border:1px solid #96733b;padding:12px;min-width:0;
       display:flex;flex-direction:column;gap:8px;
       box-shadow:var(--octo-frame);
     }
-    .guide-title {
+    #mvu-workshop-frontend-root .guide-title {
       font-family:var(--font-serif);font-size:13px;font-weight:900;letter-spacing:0.04em;
-      color:var(--gold-hi);display:flex;align-items:center;justify-content:space-between;gap:6px;
+      color:var(--gold-hi);display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
       text-shadow:1px 1px 0 #070507;
     }
-    .guide-steps { display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#eadec8;line-height:1.5; }
-    .guide-steps b { color:var(--gold-hi); }
-    .step-card, .panel-box {
+    #mvu-workshop-frontend-root .guide-steps { display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:#eadec8;line-height:1.5; }
+    #mvu-workshop-frontend-root .guide-steps b { color:var(--gold-hi); }
+    #mvu-workshop-frontend-root .step-card, #mvu-workshop-frontend-root .panel-box {
       background:linear-gradient(180deg, #1a1516 0%, #120e10 100%);
-      border:1px solid #6b5332;padding:12px;
+      border:1px solid #6b5332;padding:12px;min-width:0;max-width:100%;
       display:flex;flex-direction:column;gap:10px;
       box-shadow:var(--octo-frame);
     }
-    .step-head, .panel-title {
+    #mvu-workshop-frontend-root .step-head, #mvu-workshop-frontend-root .panel-title {
       font-family:var(--font-serif);font-size:12.5px;font-weight:900;letter-spacing:0.04em;
-      color:var(--gold-hi);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+      color:var(--gold-hi);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0;
       text-shadow:1px 1px 0 #070507;
     }
-    .step-head-l { display:flex;align-items:center;gap:8px; }
-    .step-num {
+    #mvu-workshop-frontend-root .step-head-l { display:flex;align-items:center;gap:8px;min-width:0; }
+    #mvu-workshop-frontend-root .step-num {
       display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;
       flex-shrink:0;background:var(--gold-mid);border:2px solid #fff2c2;
       box-shadow:inset -2px -2px 0 #6e4a12, 2px 2px 0 #070507;
     }
-    .step-num > i { font-style:normal;color:#170f05;font-size:10.5px;font-weight:900;font-family:var(--font-mono); }
-    .panel-sub { font-size:11px;color:var(--sub);margin-top:-4px;line-height:1.5; }
-    .chip-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px; }
-    .idea-chip {
-      display:flex;align-items:center;gap:7px;
+    #mvu-workshop-frontend-root .step-num > i { font-style:normal;color:#170f05;font-size:10.5px;font-weight:900;font-family:var(--font-mono); }
+    #mvu-workshop-frontend-root .panel-sub { font-size:11px;color:var(--sub);margin-top:-4px;line-height:1.5; }
+    #mvu-workshop-frontend-root .chip-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px; }
+    #mvu-workshop-frontend-root .idea-chip {
+      display:flex;align-items:center;gap:7px;min-width:0;
       background:linear-gradient(180deg, #241c18 0%, #181210 100%);
       border:2px solid #4d3b27;color:#f3e7d0;padding:6px 8px;
       font-size:11.5px;font-weight:700;font-family:var(--font-serif);cursor:pointer;
@@ -199,42 +210,42 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
       box-shadow:inset 1px 1px 0 rgba(255,242,204,0.12), inset -1px -1px 0 rgba(0,0,0,0.6), 0 2px 0 #070507;
       transition:border-color .1s, background .1s;
     }
-    .idea-chip:hover { border-color:var(--gold-hi);color:#fff9e6;background:linear-gradient(180deg, #43311b 0%, #2b1f11 100%); }
-    .idea-chip:active { transform:translateY(2px);box-shadow:none; }
-    .job-badge {
+    #mvu-workshop-frontend-root .idea-chip:hover { border-color:var(--gold-hi);color:#fff9e6;background:linear-gradient(180deg, #43311b 0%, #2b1f11 100%); }
+    #mvu-workshop-frontend-root .idea-chip:active { transform:translateY(2px);box-shadow:none; }
+    #mvu-workshop-frontend-root .job-badge {
       display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex-shrink:0;
       font-size:10px;font-weight:900;font-family:var(--font-serif);color:#140e06;
       background:var(--gold-mid);border:1px solid var(--gold-hi);box-shadow:inset -1px -1px 0 #6b4a16;
     }
-    .job-badge.c-red { background:#d45b55;border-color:#ffd0cc;color:#1f0707; }
-    .job-badge.c-cyan { background:#59b8cf;border-color:#d6f5ff;color:#071b22; }
-    .job-badge.c-green { background:#59b87a;border-color:#d6ffe4;color:#071f10; }
-    .job-badge.c-violet { background:#9b70d4;border-color:#edd9ff;color:#180b26; }
-    .ref-pill {
-      display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;
+    #mvu-workshop-frontend-root .job-badge.c-red { background:#d45b55;border-color:#ffd0cc;color:#1f0707; }
+    #mvu-workshop-frontend-root .job-badge.c-cyan { background:#59b8cf;border-color:#d6f5ff;color:#071b22; }
+    #mvu-workshop-frontend-root .job-badge.c-green { background:#59b87a;border-color:#d6ffe4;color:#071f10; }
+    #mvu-workshop-frontend-root .job-badge.c-violet { background:#9b70d4;border-color:#edd9ff;color:#180b26; }
+    #mvu-workshop-frontend-root .ref-pill {
+      display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;flex-wrap:wrap;min-width:0;
       background:#12252b;border:2px solid #3c9cb5;font-size:11px;color:var(--cyan-hi);
       box-shadow:inset 2px 2px 0 rgba(255,255,255,0.1);
     }
-    .ref-pill.empty { background:#0e0b0d;border-color:#3a2f24;color:var(--sub); }
-    .ref-gallery { display:flex;flex-direction:column;gap:6px;max-height:176px;overflow-y:auto; }
-    .ref-card {
-      display:flex;align-items:center;gap:8px;padding:7px 9px;background:#0e0b0d;
+    #mvu-workshop-frontend-root .ref-pill.empty { background:#0e0b0d;border-color:#3a2f24;color:var(--sub); }
+    #mvu-workshop-frontend-root .ref-gallery { display:flex;flex-direction:column;gap:6px;max-height:176px;overflow-y:auto; }
+    #mvu-workshop-frontend-root .ref-card {
+      display:flex;align-items:center;gap:8px;padding:7px 9px;background:#0e0b0d;min-width:0;
       border:2px solid #3a2f24;transition:border-color .12s;
     }
-    .ref-card.active { border-color:var(--gold-mid);background:#251c13; }
-    .ref-thumb { width:38px;height:38px;border:2px solid #5c482e;background:#14100f;image-rendering:pixelated;flex-shrink:0; }
-    .part-anno-list { display:flex;flex-direction:column;gap:7px;max-height:240px;overflow-y:auto;padding-right:2px; }
-    .part-anno-row { display:flex;align-items:center;gap:8px;padding:7px 8px;background:var(--k0);border:2px solid #3a2f24; }
-    .part-anno-row.off { opacity:0.45; }
-    .part-anno-thumb { width:36px;height:36px;border:2px solid #5c482e;background:#14100f;image-rendering:pixelated;flex-shrink:0; }
-    .preview-showcase {
-      display:flex;align-items:center;gap:12px;
+    #mvu-workshop-frontend-root .ref-card.active { border-color:var(--gold-mid);background:#251c13; }
+    #mvu-workshop-frontend-root .ref-thumb { width:38px;height:38px;border:2px solid #5c482e;background:#14100f;image-rendering:pixelated;flex-shrink:0; }
+    #mvu-workshop-frontend-root .part-anno-list { display:flex;flex-direction:column;gap:7px;max-height:240px;overflow-y:auto;padding-right:2px; }
+    #mvu-workshop-frontend-root .part-anno-row { display:flex;align-items:center;gap:8px;padding:7px 8px;background:var(--k0);border:2px solid #3a2f24;min-width:0; }
+    #mvu-workshop-frontend-root .part-anno-row.off { opacity:0.45; }
+    #mvu-workshop-frontend-root .part-anno-thumb { width:36px;height:36px;border:2px solid #5c482e;background:#14100f;image-rendering:pixelated;flex-shrink:0; }
+    #mvu-workshop-frontend-root .preview-showcase {
+      display:flex;align-items:center;gap:12px;min-width:0;
       background:radial-gradient(circle at 22% 50%, rgba(210,163,76,0.12), transparent 56%), #0c090b;
       border:2px solid #59462f;padding:10px;
       box-shadow:inset 2px 2px 0 rgba(0,0,0,0.75);
     }
-    .preview-well {
-      position:relative;width:112px;height:112px;border:2px solid var(--gold-mid);
+    #mvu-workshop-frontend-root .preview-well {
+      position:relative;width:108px;height:108px;border:2px solid var(--gold-mid);
       display:flex;align-items:center;justify-content:center;flex-shrink:0;
       background:
         radial-gradient(ellipse 68% 22% at 50% 88%, rgba(0,0,0,0.75), transparent 70%),
@@ -243,157 +254,205 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
       box-shadow:inset 0 0 14px rgba(0,0,0,0.8), 0 0 0 2px #070507;
       overflow:hidden;
     }
-    .swatch-row { display:flex;align-items:center;gap:4px;margin-top:6px;flex-wrap:wrap; }
-    .swatch-dot { width:11px;height:11px;border:1px solid rgba(255,243,201,0.65);display:inline-block; }
-    .frame {
-      position:relative;padding:3px;
+    #mvu-workshop-frontend-root .swatch-row { display:flex;align-items:center;gap:4px;margin-top:6px;flex-wrap:wrap; }
+    #mvu-workshop-frontend-root .swatch-dot { width:11px;height:11px;border:1px solid rgba(255,243,201,0.65);display:inline-block; }
+    #mvu-workshop-frontend-root .frame {
+      position:relative;padding:3px;min-width:0;max-width:100%;
       background:linear-gradient(180deg, #d2a34c 0%, #6e4f1c 100%);
       border:2px solid #070507;
       box-shadow:0 5px 0 #070507, 0 10px 26px rgba(0,0,0,0.75);
       overflow:hidden;
     }
-    .frame.change { background:linear-gradient(180deg, #fff1c0 0%, #b57f24 100%); }
-    .frame-inner { background:var(--k0);overflow:hidden;border:2px solid #2b2117; }
-    .frame-head {
+    #mvu-workshop-frontend-root .frame.change { background:linear-gradient(180deg, #fff1c0 0%, #b57f24 100%); }
+    #mvu-workshop-frontend-root .frame-inner { background:var(--k0);overflow:hidden;border:2px solid #2b2117;min-width:0; }
+    #mvu-workshop-frontend-root .frame-head {
       background:linear-gradient(180deg, #231b18 0%, #151011 100%);
-      border-bottom:2px solid #4d3c25;padding:8px 12px;
+      border-bottom:2px solid #4d3c25;padding:7px 10px;min-width:0;
       display:flex;align-items:center;justify-content:space-between;gap:8px;
     }
-    .gem {
+    #mvu-workshop-frontend-root .gem {
       width:10px;height:10px;background:var(--gold-mid);border:2px solid #090608;
       box-shadow:inset 1px 1px 0 var(--gold-hi);flex-shrink:0;
     }
-    .gem.red{background:var(--red-mid);}.gem.cyan{background:var(--cyan-mid);}.gem.green{background:var(--green-mid);}.gem.violet{background:var(--violet-mid);}
-    .stage-slot {
-      position:relative;width:100%;height:136px;background:var(--k0);
+    #mvu-workshop-frontend-root .gem.red{background:var(--red-mid);}#mvu-workshop-frontend-root .gem.cyan{background:var(--cyan-mid);}#mvu-workshop-frontend-root .gem.green{background:var(--green-mid);}#mvu-workshop-frontend-root .gem.violet{background:var(--violet-mid);}
+    #mvu-workshop-frontend-root .stage-slot {
+      position:relative;width:100%;height:128px;background:var(--k0);
       border-bottom:2px solid #4d3c25;overflow:hidden;cursor:pointer;
     }
-    .stage-slot::before {
+    #mvu-workshop-frontend-root .stage-slot::before {
       content:'';position:absolute;inset:0;z-index:2;pointer-events:none;
       background:
         radial-gradient(ellipse 75% 45% at 50% 0%, rgba(255,214,132,0.12), transparent 65%),
         radial-gradient(ellipse 100% 100% at 50% 50%, transparent 60%, rgba(8,5,7,0.45) 100%);
     }
-    .pixel-stage-canvas { display:block;width:100%;height:100%;image-rendering:pixelated; }
-    .pixel-stage-badge {
+    #mvu-workshop-frontend-root .pixel-stage-canvas { display:block;width:100%;height:100%;image-rendering:pixelated; }
+    #mvu-workshop-frontend-root .pixel-stage-badge {
       position:absolute;right:8px;bottom:6px;z-index:3;padding:2px 8px;
       background:#120d10;border:2px solid var(--gold-mid);
       color:var(--gold-hi);font-family:var(--font-mono);font-size:10px;font-weight:800;pointer-events:none;
     }
-    .tele-bar {
-      padding:8px 12px;background:#171213;
+    #mvu-workshop-frontend-root .tele-bar {
+      padding:7px 10px;background:#171213;min-width:0;
       font-size:11px;line-height:1.45;color:var(--gold-hi);
       border-bottom:2px solid #3c2f1f;
       display:flex;align-items:center;justify-content:space-between;gap:8px;
     }
-    .tele-bar span { color:var(--sub); }
-    .quick-rail { padding:8px 10px;background:#0f0c0e;display:flex;flex-direction:column;gap:6px; }
-    .item-list { display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;padding-right:2px; }
-    .item-row {
-      display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;
+    #mvu-workshop-frontend-root .tele-bar span { color:var(--sub); }
+    #mvu-workshop-frontend-root .quick-rail { padding:8px 10px;background:#0f0c0e;display:flex;flex-direction:column;gap:6px;min-width:0; }
+    #mvu-workshop-frontend-root .item-list { display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;padding-right:2px;min-width:0; }
+    #mvu-workshop-frontend-root .item-row {
+      display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;min-width:0;
       background:#0e0b0d;border:2px solid #3a2f24;cursor:pointer;transition:border-color .12s;
     }
-    .item-row:hover { border-color:#7c6137; }
-    .item-row.selected { border-color:var(--gold-mid);background:#241c15;box-shadow:inset 4px 0 0 var(--gold-mid); }
-    .item-main { min-width:0;flex:1; }
-    .item-name { font-size:12px;font-weight:800;color:var(--k3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-    .item-sub { font-size:10.5px;color:var(--sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-    .tag { display:inline-block;font-size:9.5px;font-weight:800;padding:1px 5px;border:1px solid var(--k2);color:var(--k3);margin-right:5px; }
-    .tag.gold{border-color:var(--gold-mid);color:var(--gold-hi);background:#2a1f0b;}.tag.cyan{border-color:var(--cyan-mid);color:var(--cyan-hi);background:#12272e;}.tag.green{border-color:var(--green-mid);color:var(--green-hi);background:#132a1c;}.tag.violet{border-color:var(--violet-mid);color:#edd9ff;background:#231733;}.tag.red{border-color:var(--red-mid);color:var(--red-hi);background:#2e1313;}
-    .empty-hint {
+    #mvu-workshop-frontend-root .item-row:hover { border-color:#7c6137; }
+    #mvu-workshop-frontend-root .item-row.selected { border-color:var(--gold-mid);background:#241c15;box-shadow:inset 4px 0 0 var(--gold-mid); }
+    #mvu-workshop-frontend-root .item-main { min-width:0;flex:1; }
+    #mvu-workshop-frontend-root .item-name { font-size:12px;font-weight:800;color:var(--k3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+    #mvu-workshop-frontend-root .item-sub { font-size:10.5px;color:var(--sub);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+    #mvu-workshop-frontend-root .tag { display:inline-block;font-size:9.5px;font-weight:800;padding:1px 5px;border:1px solid var(--k2);color:var(--k3);margin-right:5px; }
+    #mvu-workshop-frontend-root .tag.gold{border-color:var(--gold-mid);color:var(--gold-hi);background:#2a1f0b;}#mvu-workshop-frontend-root .tag.cyan{border-color:var(--cyan-mid);color:var(--cyan-hi);background:#12272e;}#mvu-workshop-frontend-root .tag.green{border-color:var(--green-mid);color:var(--green-hi);background:#132a1c;}#mvu-workshop-frontend-root .tag.violet{border-color:var(--violet-mid);color:#edd9ff;background:#231733;}#mvu-workshop-frontend-root .tag.red{border-color:var(--red-mid);color:var(--red-hi);background:#2e1313;}
+    #mvu-workshop-frontend-root .empty-hint {
       font-size:11.5px;color:var(--sub);padding:16px 12px;text-align:center;
       border:2px dashed #4a3a27;line-height:1.6;background:#0e0b0d;
     }
-    .dna-grid { display:grid;grid-template-columns:1fr 1fr;gap:8px; }
-    .tf-grid { display:grid;grid-template-columns:repeat(4,1fr);gap:6px; }
-    .field { display:flex;flex-direction:column;gap:4px;min-width:0; }
-    .label { font-size:11px;font-weight:800;color:var(--sub); }
-    .inp,.sel,textarea {
-      width:100%;font-size:16px;line-height:1.4;padding:6px 9px;min-height:34px;
+    #mvu-workshop-frontend-root .dna-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0; }
+    #mvu-workshop-frontend-root .tf-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-width:0; }
+    #mvu-workshop-frontend-root .field { display:flex;flex-direction:column;gap:4px;min-width:0;max-width:100%; }
+    #mvu-workshop-frontend-root .label { font-size:11px;font-weight:800;color:var(--sub); }
+    #mvu-workshop-frontend-root .inp, #mvu-workshop-frontend-root .sel, #mvu-workshop-frontend-root textarea {
+      width:100%;min-width:0;max-width:100%;font-size:14px;line-height:1.4;padding:6px 9px;min-height:34px;
       background:#0c090b;color:var(--k3);border:2px solid #4d3c25;
       font-family:inherit;outline:none;box-shadow:inset 2px 2px 0 rgba(0,0,0,0.65);
     }
-    .sel {
-      appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer;
+    #mvu-workshop-frontend-root .sel {
+      appearance:none;-webkit-appearance:none;padding-right:26px;cursor:pointer;
+      text-overflow:ellipsis;
       background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' shape-rendering='crispEdges'%3E%3Cpath fill='%23d2a34c' d='M2 4h8v2H2zM4 6h4v2H4zM5 8h2v1H5z'/%3E%3C/svg%3E");
-      background-repeat:no-repeat;background-position:right 8px center;background-size:12px 12px;
+      background-repeat:no-repeat;background-position:right 7px center;background-size:12px 12px;
     }
-    .inp:focus,.sel:focus,textarea:focus { border-color:var(--gold-hi); }
-    .slider-row { display:grid;grid-template-columns:64px 1fr 40px;gap:8px;align-items:center;font-size:11px;color:var(--sub); }
-    .slider-row input[type="range"] { width:100%;accent-color:var(--gold-mid); }
-    .code-box {
-      background:#0a080a;border:2px solid #3a2f24;padding:9px;
+    #mvu-workshop-frontend-root .inp:focus, #mvu-workshop-frontend-root .sel:focus, #mvu-workshop-frontend-root textarea:focus { border-color:var(--gold-hi); }
+    #mvu-workshop-frontend-root .slider-row { display:grid;grid-template-columns:60px minmax(0,1fr) 36px;gap:8px;align-items:center;font-size:11px;color:var(--sub);min-width:0; }
+    #mvu-workshop-frontend-root .slider-row input[type="range"] { width:100%;min-width:0;accent-color:var(--gold-mid); }
+    #mvu-workshop-frontend-root .code-box {
+      background:#0a080a;border:2px solid #3a2f24;padding:9px;max-width:100%;
       font-family:var(--font-mono);font-size:10.5px;line-height:1.45;color:var(--green-hi);
       max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-all;
     }
-    .msg {
+    #mvu-workshop-frontend-root .msg {
       font-size:11.5px;font-weight:700;padding:8px 12px;
       background:#122b1c;border:2px solid var(--green-mid);color:var(--green-hi);
-      display:none;line-height:1.45;box-shadow:var(--px-shadow);
+      display:none;line-height:1.45;box-shadow:var(--px-shadow);word-break:break-word;
     }
-    .msg.show{display:block;}.msg.err{background:#301313;border-color:var(--red-mid);color:var(--red-hi);}
-    .board-wrap {
-      border:2px solid #59462f;min-height:280px;max-height:48vh;
-      overflow:auto;display:flex;align-items:center;justify-content:center;padding:12px;background:#fff;
-      box-shadow:inset 2px 2px 0 rgba(0,0,0,0.45);
+    #mvu-workshop-frontend-root .msg.show{display:block;}#mvu-workshop-frontend-root .msg.err{background:#301313;border-color:var(--red-mid);color:var(--red-hi);}
+    #mvu-workshop-frontend-root .board-wrap {
+      border:2px solid #59462f;min-height:240px;max-height:48vh;width:100%;max-width:100%;
+      overflow:auto;display:flex;align-items:flex-start;justify-content:flex-start;padding:10px;background:#fff;
+      box-shadow:inset 2px 2px 0 rgba(0,0,0,0.45);-webkit-overflow-scrolling:touch;
     }
-    .board-wrap.bg-checker {
+    #mvu-workshop-frontend-root .board-wrap.bg-checker {
       background-color:#171315;
       background-image:linear-gradient(45deg,#211c1e 25%,transparent 25%),linear-gradient(-45deg,#211c1e 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#211c1e 75%),linear-gradient(-45deg,transparent 75%,#211c1e 75%);
       background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;
     }
-    canvas#fd-canvas { display:block;image-rendering:pixelated;cursor:crosshair;touch-action:none; }
-    .pal-grid { display:flex;flex-wrap:wrap;gap:5px;max-height:112px;overflow-y:auto; }
-    .pal-chip {
+    #mvu-workshop-frontend-root canvas#fd-canvas { display:block;margin:auto;flex-shrink:0;max-width:none;image-rendering:pixelated;cursor:crosshair;touch-action:none; }
+    #mvu-workshop-frontend-root .pal-grid { display:flex;flex-wrap:wrap;gap:5px;max-height:112px;overflow-y:auto; }
+    #mvu-workshop-frontend-root .pal-chip {
       display:inline-flex;align-items:center;gap:5px;padding:3px 7px;background:#0e0b0d;
       border:2px solid #3a2f24;color:var(--k3);cursor:pointer;font-family:var(--font-mono);font-size:10.5px;font-weight:800;min-height:28px;
     }
-    .pal-chip.active { border-color:var(--gold-hi);background:#282015; }
-    .dot { width:12px;height:12px;border:1px solid rgba(255,243,201,0.55);display:inline-block; }
-    .modal-mask { position:fixed;inset:0;background:rgba(7,5,7,0.86);z-index:2147483025;display:none;align-items:center;justify-content:center;padding:14px; }
-    .modal-mask.open { display:flex; }
-    .modal {
-      width:100%;max-width:440px;max-height:92dvh;overflow-y:auto;
-      background:#161214;border:2px solid var(--gold-mid);padding:14px;
+    #mvu-workshop-frontend-root .pal-chip.active { border-color:var(--gold-hi);background:#282015; }
+    #mvu-workshop-frontend-root .dot { width:12px;height:12px;border:1px solid rgba(255,243,201,0.55);display:inline-block; }
+    #mvu-workshop-frontend-root .modal-mask { position:fixed;inset:0;background:rgba(7,5,7,0.86);z-index:2147483025;display:none;align-items:center;justify-content:center;padding:14px; }
+    #mvu-workshop-frontend-root .modal-mask.open { display:flex; }
+    #mvu-workshop-frontend-root .modal {
+      width:100%;max-width:440px;max-height:92dvh;overflow-y:auto;overflow-x:hidden;
+      background:#161214;border:2px solid var(--gold-mid);padding:14px;min-width:0;
       display:flex;flex-direction:column;gap:10px;
       box-shadow:var(--octo-frame), 0 18px 40px rgba(0,0,0,0.85);
     }
-    .dialog-mask { position:fixed;inset:0;background:rgba(5,3,5,0.88);z-index:2147483099;display:none;align-items:center;justify-content:center;padding:18px; }
-    .dialog-mask.open { display:flex; }
-    .dialog-box {
-      width:100%;max-width:360px;background:#1b1617;
-      border:2px solid var(--gold-mid);padding:16px;
+    #mvu-workshop-frontend-root .dialog-mask { position:fixed;inset:0;background:rgba(5,3,5,0.88);z-index:2147483099;display:none;align-items:center;justify-content:center;padding:14px; }
+    #mvu-workshop-frontend-root .dialog-mask.open { display:flex; }
+    #mvu-workshop-frontend-root .dialog-box {
+      width:100%;max-width:360px;background:#1b1617;min-width:0;
+      border:2px solid var(--gold-mid);padding:14px;
       display:flex;flex-direction:column;gap:12px;
       box-shadow:var(--octo-frame);
     }
-    .dialog-box.danger { border-color:var(--red-mid); }
-    .dialog-title { font-family:var(--font-serif);font-size:14px;font-weight:900;color:var(--gold-hi);letter-spacing:0.04em; }
-    .dialog-box.danger .dialog-title { color:var(--red-hi); }
-    .dialog-body {
-      font-size:12px;color:var(--k3);line-height:1.6;white-space:pre-line;
+    #mvu-workshop-frontend-root .dialog-box.danger { border-color:var(--red-mid); }
+    #mvu-workshop-frontend-root .dialog-title { font-family:var(--font-serif);font-size:14px;font-weight:900;color:var(--gold-hi);letter-spacing:0.04em; }
+    #mvu-workshop-frontend-root .dialog-box.danger .dialog-title { color:var(--red-hi); }
+    #mvu-workshop-frontend-root .dialog-body {
+      font-size:12px;color:var(--k3);line-height:1.6;white-space:pre-line;word-break:break-word;
       background:#0e0b0d;border:2px solid #3a2f24;padding:10px 12px;max-height:46vh;overflow-y:auto;
     }
-    .dialog-actions { display:flex;justify-content:flex-end;gap:8px; }
-    details.fold-card {
-      background:#141113;border:1px solid #59462f;padding:10px 12px;
+    #mvu-workshop-frontend-root .dialog-actions { display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap; }
+    #mvu-workshop-frontend-root details.fold-card {
+      background:#141113;border:1px solid #59462f;padding:10px 12px;min-width:0;
       box-shadow:var(--octo-frame);
     }
-    details.fold-card > summary {
+    #mvu-workshop-frontend-root details.fold-card > summary {
       cursor:pointer;font-family:var(--font-serif);font-size:12px;font-weight:900;letter-spacing:0.03em;
-      color:var(--gold-hi);list-style:none;display:flex;align-items:center;justify-content:space-between;
+      color:var(--gold-hi);list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px;
     }
-    details.fold-card > summary::-webkit-details-marker { display:none; }
-    details.fold-card > summary::after { content:'[展开 ▾]';font-size:10.5px;color:var(--sub);font-weight:700;font-family:var(--font-mono); }
-    details.fold-card[open] > summary::after { content:'[收起 ▴]'; }
-    details.fold-card .fold-body { margin-top:10px;padding-top:10px;border-top:2px dashed rgba(210,163,76,0.25);display:flex;flex-direction:column;gap:9px; }`,
+    #mvu-workshop-frontend-root details.fold-card > summary::-webkit-details-marker { display:none; }
+    #mvu-workshop-frontend-root details.fold-card > summary::after { content:'[展开 ▾]';font-size:10.5px;color:var(--sub);font-weight:700;font-family:var(--font-mono);flex-shrink:0; }
+    #mvu-workshop-frontend-root details.fold-card[open] > summary::after { content:'[收起 ▴]'; }
+    #mvu-workshop-frontend-root details.fold-card .fold-body { margin-top:10px;padding-top:10px;border-top:2px dashed rgba(210,163,76,0.25);display:flex;flex-direction:column;gap:9px;min-width:0; }
+    @media (max-width: 480px) {
+      #mvu-workshop-frontend-root .shell { max-width:100%;border-left:0;border-right:0;box-shadow:none; }
+      #mvu-workshop-frontend-root .topbar { padding:max(6px,env(safe-area-inset-top,0px)) 8px 7px;gap:6px; }
+      #mvu-workshop-frontend-root .title { font-size:13px;letter-spacing:0.02em; }
+      #mvu-workshop-frontend-root.mvu-ws-embedded .ws-brand-badge { display:none; }
+      #mvu-workshop-frontend-root .page-btn { min-height:31px;font-size:10.5px;padding:4px 2px;letter-spacing:0; }
+      #mvu-workshop-frontend-root .main { padding:8px;gap:9px; }
+      #mvu-workshop-frontend-root .page-view { gap:9px; }
+      #mvu-workshop-frontend-root .step-card, #mvu-workshop-frontend-root .panel-box, #mvu-workshop-frontend-root .guide-banner { padding:9px;gap:8px; }
+      #mvu-workshop-frontend-root .stage-slot { height:116px; }
+      #mvu-workshop-frontend-root .preview-showcase { gap:8px;padding:8px; }
+      #mvu-workshop-frontend-root .preview-well { width:88px;height:88px; }
+      #mvu-workshop-frontend-root .preview-well canvas { max-width:82px !important;max-height:82px !important; }
+      #mvu-workshop-frontend-root .tf-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      #mvu-workshop-frontend-root .mvu-img2rig-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      #mvu-workshop-frontend-root .board-wrap { min-height:210px;max-height:44vh;padding:8px; }
+      #mvu-workshop-frontend-root .btn { padding:5px 8px;font-size:11px;min-height:32px; }
+      #mvu-workshop-frontend-root .btn.sm { padding:3px 6px;font-size:10.5px;min-height:28px; }
+      #mvu-workshop-frontend-root .btn.lg { min-height:37px;padding:6px 8px;font-size:11.5px; }
+      #mvu-workshop-frontend-root .sel, #mvu-workshop-frontend-root .inp { font-size:13.5px;padding:5px 7px;min-height:32px; }
+      #mvu-workshop-frontend-root .sel { padding-right:22px; }
+      #mvu-workshop-frontend-root .modal-mask { align-items:flex-end;padding:0; }
+      #mvu-workshop-frontend-root .modal { max-width:100%;max-height:88dvh;border-left:0;border-right:0;border-bottom:0;padding:12px 10px max(14px,env(safe-area-inset-bottom,0px)); }
+    }
+    @media (max-width: 390px) {
+      #mvu-workshop-frontend-root .action-grid-4 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      #mvu-workshop-frontend-root .action-grid-6 { grid-template-columns:repeat(3,minmax(0,1fr)); }
+      #mvu-workshop-frontend-root .action-grid-5 { grid-template-columns:repeat(3,minmax(0,1fr)); }
+      #mvu-workshop-frontend-root .mvu-wrap-row { flex-wrap:wrap; }
+      #mvu-workshop-frontend-root .mvu-img2rig-grid { grid-template-columns:1fr; }
+      #mvu-workshop-frontend-root .ref-card { flex-wrap:wrap; }
+      #mvu-workshop-frontend-root .page-btn { font-size:10px; }
+      #mvu-workshop-frontend-root .tab-btn { font-size:10.5px; }
+      #mvu-workshop-frontend-root .preview-well { width:78px;height:78px; }
+      #mvu-workshop-frontend-root .preview-well canvas { max-width:72px !important;max-height:72px !important; }
+      #mvu-workshop-frontend-root .board-wrap { min-height:190px;padding:6px; }
+    }
+    @media (max-width: 330px) {
+      #mvu-workshop-frontend-root .dna-grid { grid-template-columns:1fr; }
+      #mvu-workshop-frontend-root .preview-showcase { flex-direction:column;align-items:flex-start; }
+      #mvu-workshop-frontend-root .action-grid-3 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      #mvu-workshop-frontend-root .title { font-size:12px; }
+      #mvu-workshop-frontend-root .ws-close-btn { padding:3px 7px;font-size:10.5px; }
+    }`,
   HTML: `<div class="shell">
     <header class="topbar">
-      <div class="row-between">
+      <div class="topbar-head">
         <div class="brand-wrap">
           <span class="brand-diamond"></span>
-          <div class="title">MVU 像素工坊 · 通用 1D 创作台</div>
+          <div id="mvu-ws-title" class="title">MVU 像素工坊 · 通用 1D 创作台</div>
         </div>
-        <span class="badge gold">UNIVERSAL 1D</span>
+        <div class="topbar-actions">
+          <span class="badge gold ws-brand-badge">UNIVERSAL 1D</span>
+          <button id="mvu-ws-close-btn" type="button" class="btn sm danger ws-close-btn" style="display:none;" title="关闭工坊">✕ 关闭</button>
+        </div>
       </div>
       <div class="page-switch">
         <button type="button" class="page-btn active" data-page-btn="bible">✦ 自由创作</button>
@@ -450,9 +509,9 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
               <select id="subapi-sub-mode" class="sel"></select>
             </label>
           </div>
-          <div id="subapi-pack-row" class="row" style="display:none;flex-wrap:nowrap;">
+          <div id="subapi-pack-row" class="mvu-wrap-row" style="display:none;">
             <span class="label" style="flex-shrink:0;">存入资产包：</span>
-            <select id="subapi-target-pack" class="sel" style="flex:1;"></select>
+            <select id="subapi-target-pack" class="sel" style="flex:1;min-width:0;"></select>
           </div>
         </div>
 
@@ -665,9 +724,9 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
                 <button id="btn-break" type="button" class="btn sm active">特效:开</button>
                 <button id="btn-auto-subapi" type="button" class="btn sm green">AI开关:开</button>
               </div>
-              <div class="row" style="flex-wrap:nowrap;">
+              <div class="mvu-wrap-row">
                 <span class="sub-label" style="flex-shrink:0;">角色演出：</span>
-                <select id="char-cutscene-mode" class="sel" style="flex:1;min-height:30px;padding:3px 26px 3px 8px;">
+                <select id="char-cutscene-mode" class="sel" style="flex:1;min-width:0;min-height:30px;padding:3px 24px 3px 8px;">
                   <option value="debut">登场亮相 (Debut)</option>
                   <option value="camp_flip">阵营蜕变 (Change · 倒戈/结盟)</option>
                   <option value="role_evolve">职阶进化 (Change · 升阶觉醒)</option>
@@ -843,8 +902,9 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
               <button id="fd-iso" type="button" class="btn sm cyan">单层编辑</button>
             </div>
             <div class="row">
+              <button type="button" class="btn sm active" data-fd-zoom="fit">适配</button>
               <button type="button" class="btn sm" data-fd-zoom="6">6x</button>
-              <button type="button" class="btn sm active" data-fd-zoom="10">10x</button>
+              <button type="button" class="btn sm" data-fd-zoom="10">10x</button>
               <button type="button" class="btn sm" data-fd-zoom="14">14x</button>
               <button id="fd-undo" type="button" class="btn sm">撤销</button>
               <button id="fd-redo" type="button" class="btn sm">重做</button>
@@ -892,7 +952,7 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
             <button id="fd-add-layer" type="button" class="btn sm cyan">+ 新建图层</button>
           </div>
           <div class="row-between">
-            <select id="fd-blend" class="sel" style="flex:1;min-height:32px;font-size:16px;padding:3px 28px 3px 8px;"><option value="normal">混合：普通</option><option value="add">混合：发光</option><option value="screen">混合：滤色</option></select>
+            <select id="fd-blend" class="sel" style="flex:1 1 120px;min-width:0;min-height:32px;padding:3px 24px 3px 8px;"><option value="normal">混合：普通</option><option value="add">混合：发光</option><option value="screen">混合：滤色</option></select>
             <button id="fd-flipx" type="button" class="btn sm">⇄ 水平翻转</button>
             <button id="fd-reset-tf" type="button" class="btn sm">↺ 重置位置</button>
           </div>
@@ -912,8 +972,8 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
                 <button id="fd-frame-play" type="button" class="btn sm gold">▶ 播</button>
               </div>
             </div>
-            <div class="row" style="flex-wrap:nowrap;">
-              <select id="fd-autoanim" class="sel" style="flex:1;min-height:32px;font-size:16px;padding:3px 28px 3px 8px;">
+            <div class="mvu-wrap-row">
+              <select id="fd-autoanim" class="sel" style="flex:1 1 140px;min-width:0;min-height:32px;padding:3px 24px 3px 8px;">
                 <option value="none">自动动效：无（单帧）</option>
                 <option value="sheen_sweep">流光扫过 (sheen_sweep)</option>
                 <option value="flicker">焰影跃动 (flicker)</option>
@@ -921,7 +981,7 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
                 <option value="jitter_arc">电弧抖动 (jitter_arc)</option>
                 <option value="spin_slash">旋转斩环 (spin_slash)</option>
               </select>
-              <button id="fd-autoanim-apply" type="button" class="btn sm green">一键合成帧</button>
+              <button id="fd-autoanim-apply" type="button" class="btn sm green" style="flex-shrink:0;">一键合成帧</button>
             </div>
           </div>
           <div id="fd-layer-list" class="item-list"></div>
@@ -944,8 +1004,8 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
             <span>❖ 世界观资产包管理</span>
             <span class="badge cyan">导入 / 导出备份</span>
           </div>
-          <div class="row" style="flex-wrap:nowrap;">
-            <select id="wp-select" class="sel" style="flex:1;"></select>
+          <div class="mvu-wrap-row">
+            <select id="wp-select" class="sel" style="flex:1 1 140px;min-width:0;"></select>
             <button id="wp-new-pack" type="button" class="btn sm gold" style="flex-shrink:0;">+ 新建资产包</button>
           </div>
           <div class="action-grid-2">
@@ -1008,7 +1068,7 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
       </div>
       <div id="img2rig-upload-wrap" style="display:flex;flex-direction:column;gap:8px;">
         <input id="img2rig-file" type="file" accept="image/*" class="inp" />
-        <div class="action-grid-3">
+        <div class="mvu-img2rig-grid">
           <label class="field"><span class="label">像素网格</span><select id="img2rig-grid-size" class="sel"><option value="auto" selected>自动识别倍率</option><option value="32">32×32</option><option value="48">48×48</option><option value="64">64×64</option></select></label>
           <label class="field"><span class="label">色彩策略</span><select id="img2rig-max-colors" class="sel"><option value="auto" selected>原色保真</option><option value="16">精简 16 色</option><option value="32">32 色</option><option value="48">48 色</option></select></label>
           <label class="field"><span class="label">拆层方式</span><select id="img2rig-split-mode" class="sel"><option value="semantic_cq" selected>自动分部位</option><option value="skeletal_3">头/身/腿三层</option><option value="single">单层整图</option></select></label>
@@ -1193,6 +1253,7 @@ const CQ_FREE_DRAW_STUDIO = ((Engine) => {
     mirrorX: false,
     showGrid: true,
     viewMode: 'assembled',
+    zoomMode: 'fit',
     zoom: 10,
     bgMode: 'checker',
     outlineMode: 'cq02',
@@ -1208,6 +1269,26 @@ const CQ_FREE_DRAW_STUDIO = ((Engine) => {
     lineStart: null
   };
   let elCanvas, ctx, elWrap, elLayerList, elPalGrid, elProbe, elMetaTitle;
+  let _wrapResizeObs = null;
+  let _wrapResizeHandler = null;
+  let _wrapResizeTimer = null;
+
+  function computeEffectiveZoom(gridW, gridH) {
+    if (st.zoomMode !== 'fit') return Math.max(4, Math.min(18, Number(st.zoom) || 10));
+    const gw = Math.max(8, Number(gridW) || 24);
+    const gh = Math.max(8, Number(gridH) || 24);
+    const winObj = getWin();
+    const wrapW = (elWrap && elWrap.clientWidth > 60)
+      ? Math.max(120, elWrap.clientWidth - 24)
+      : Math.max(160, Math.min(460, ((winObj && winObj.innerWidth) || 375) - 56));
+    const maxWZoom = Math.floor(wrapW / gw);
+    const wrapH = (elWrap && elWrap.clientHeight > 120)
+      ? Math.max(140, elWrap.clientHeight - 24)
+      : 320;
+    const maxHZoom = Math.floor(wrapH / gh);
+    const fit = Math.min(maxWZoom, maxHZoom);
+    return Math.max(4, Math.min(12, fit || 6));
+  }
 
   function toast(msg, isErr = false) {
     if (typeof callbacks.onToast === 'function') callbacks.onToast(msg, isErr);
@@ -1267,10 +1348,16 @@ const CQ_FREE_DRAW_STUDIO = ((Engine) => {
 
   function render() {
     if (!st.rig || !elCanvas || !ctx) return;
-    const dpr = Math.min(2, Math.max(1, getWin().devicePixelRatio || 1));
-    const P = Math.max(14, Math.round(st.zoom * dpr));
-    st.renderP = P;
     const sel = getSelLayer();
+    const isoGrid = (st.viewMode === 'isolated' && sel)
+      ? getEngine().resolveLayerGrid(sel, { frameIndex: st.activeFrameIdx })
+      : null;
+    const gridW = (isoGrid && isoGrid[0] && isoGrid[0].length) || st.rig.stageW || 24;
+    const gridH = (isoGrid && isoGrid.length) || st.rig.stageH || 24;
+    const effZoom = computeEffectiveZoom(gridW, gridH);
+    const dpr = Math.min(2, Math.max(1, getWin().devicePixelRatio || 1));
+    const P = Math.max(12, Math.round(effZoom * dpr));
+    st.renderP = P;
     const comp = getRenderer().renderToCanvas(st.rig, {
       pixelScale: P,
       isolatedLayer: st.viewMode === 'isolated' ? sel : null,
@@ -1281,8 +1368,8 @@ const CQ_FREE_DRAW_STUDIO = ((Engine) => {
     if (!comp) return;
     elCanvas.width = comp.width;
     elCanvas.height = comp.height;
-    elCanvas.style.width = Math.round(comp.width * (st.zoom / P)) + 'px';
-    elCanvas.style.height = Math.round(comp.height * (st.zoom / P)) + 'px';
+    elCanvas.style.width = Math.round(comp.width * (effZoom / P)) + 'px';
+    elCanvas.style.height = Math.round(comp.height * (effZoom / P)) + 'px';
     ctx.clearRect(0, 0, elCanvas.width, elCanvas.height);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(comp, 0, 0);
@@ -1724,15 +1811,40 @@ const CQ_FREE_DRAW_STUDIO = ((Engine) => {
     });
 
     getDoc().querySelectorAll('[data-fd-zoom]').forEach(b => b.addEventListener('click', () => {
-      st.zoom = Number(b.dataset.fdZoom) || 10;
+      const zVal = String(b.dataset.fdZoom || '').trim().toLowerCase();
+      if (zVal === 'fit') {
+        st.zoomMode = 'fit';
+      } else {
+        st.zoomMode = 'fixed';
+        st.zoom = Number(zVal) || 10;
+      }
       getDoc().querySelectorAll('[data-fd-zoom]').forEach(x => x.classList.toggle('active', x === b));
       render();
     }));
+
+    const scheduleFitRender = () => {
+      if (st.zoomMode !== 'fit') return;
+      if (_wrapResizeTimer) clearTimeout(_wrapResizeTimer);
+      _wrapResizeTimer = setTimeout(() => { _wrapResizeTimer = null; if (st.zoomMode === 'fit') render(); }, 100);
+    };
+    const wObj = getWin();
+    if (elWrap && wObj && typeof wObj.ResizeObserver === 'function') {
+      try {
+        _wrapResizeObs = new wObj.ResizeObserver(scheduleFitRender);
+        _wrapResizeObs.observe(elWrap);
+      } catch (_) { _wrapResizeObs = null; }
+    } else if (wObj && typeof wObj.addEventListener === 'function') {
+      _wrapResizeHandler = scheduleFitRender;
+      try { wObj.addEventListener('resize', _wrapResizeHandler); } catch (_) {}
+    }
     loadRig(makeBlankRig('自由创作 24×24', 24));
   }
 
   function dispose() {
     stopPlay();
+    if (_wrapResizeTimer) { try { clearTimeout(_wrapResizeTimer); } catch (_) {} _wrapResizeTimer = null; }
+    if (_wrapResizeObs) { try { _wrapResizeObs.disconnect(); } catch (_) {} _wrapResizeObs = null; }
+    if (_wrapResizeHandler) { try { getWin().removeEventListener('resize', _wrapResizeHandler); } catch (_) {} _wrapResizeHandler = null; }
     if (_pointerUpHandler) { try { getWin().removeEventListener('pointerup', _pointerUpHandler); } catch (_) {} _pointerUpHandler = null; }
     if (_renderer) { try { if (typeof _renderer.dispose === 'function') _renderer.dispose(); } catch (_) {} _renderer = null; }
   }
@@ -1952,7 +2064,10 @@ const MVU_WORKSHOP_FRONTEND = (() => {
     }
 
     function syncCssPal() {
-      const p = K.getPal(), s = doc.documentElement.style;
+      const p = K.getPal();
+      const targetEl = _rootEl || doc.getElementById(MVU_WORKSHOP_TEMPLATE.ROOT_ID) || doc.documentElement;
+      const s = targetEl && targetEl.style;
+      if (!s || typeof s.setProperty !== 'function') return;
       s.setProperty('--k0', p.K0); s.setProperty('--k1', p.K1); s.setProperty('--k2', p.K2); s.setProperty('--k3', p.K3);
       s.setProperty('--red-mid', p.RED.mid); s.setProperty('--gold-mid', p.GOLD.mid);
       s.setProperty('--cyan-mid', p.CYAN.mid); s.setProperty('--green-mid', p.GREEN.mid); s.setProperty('--violet-mid', p.VIOLET.mid);
@@ -3564,10 +3679,28 @@ const MVU_WORKSHOP_FRONTEND = (() => {
     if (existingRoot) existingRoot.remove();
     const root = doc.createElement('div');
     root.id = MVU_WORKSHOP_TEMPLATE.ROOT_ID;
+    if (opts && opts.embedded) {
+      if (root.classList && typeof root.classList.add === 'function') root.classList.add('mvu-ws-embedded');
+      else root.className = 'mvu-ws-embedded';
+    }
     root.innerHTML = MVU_WORKSHOP_TEMPLATE.HTML;
     host.appendChild(root);
     _rootEl = root;
     _mounted = true;
+
+    if (opts && typeof opts.title === 'string' && opts.title.trim()) {
+      const titleEl = doc.getElementById('mvu-ws-title');
+      if (titleEl) titleEl.textContent = opts.title.trim();
+    }
+    if (opts && typeof opts.onClose === 'function') {
+      const closeBtn = doc.getElementById('mvu-ws-close-btn');
+      if (closeBtn) {
+        closeBtn.style.display = 'inline-flex';
+        closeBtn.onclick = () => {
+          try { opts.onClose(); } catch (_) {}
+        };
+      }
+    }
 
     const win = resolveHostWin((doc && doc.defaultView) || null);
     if (typeof MONO_KERNEL.setHostWindow === 'function' && win) MONO_KERNEL.setHostWindow(win);

@@ -477,14 +477,31 @@ const CHARACTER_MODULE = ((K, P) => {
     const maxBoxW = opts.maxDrawW || 86;
     const rawScale = Math.min(maxBoxH / (posedRig.stageH || 32), maxBoxW / (posedRig.stageW || 32));
     const minCell = (maxBoxH <= 44 || maxBoxW <= 44) ? 1.0 : 1.5;
-    const cellPx = Math.max(minCell, Math.min(2.6, Math.round(rawScale * 2) / 2));
+    let cellPx;
+    if (opts.integerSnap !== false && rawScale >= 1.0) {
+      const intFloor = Math.min(3, Math.floor(rawScale));
+      cellPx = (intFloor >= 2 && (intFloor / rawScale) >= 0.72)
+        ? intFloor
+        : Math.max(minCell, Math.min(2.6, Math.round(rawScale * 2) / 2));
+    } else {
+      cellPx = Math.max(minCell, Math.min(2.6, Math.round(rawScale * 2) / 2));
+    }
     const drawW = Math.round((res.width / renderP) * cellPx);
     const drawH = Math.round((res.height / renderP) * cellPx);
 
     const bottomRatio = hasPixels ? ((res.bbox.maxY + 1) / res.height) : 0.92;
     const centerRatio = hasPixels ? (((res.bbox.minX + res.bbox.maxX) * 0.5) / res.width) : 0.5;
-    const dx = Math.round(centerX - drawW * centerRatio);
-    const dy = Math.round(groundY - drawH * bottomRatio);
+    let dx = Math.round(centerX - drawW * centerRatio);
+    let dy = Math.round(groundY - drawH * bottomRatio);
+    if (opts.safeRect && K.isObj(opts.safeRect)) {
+      const sr = opts.safeRect;
+      const sx0 = Number.isFinite(Number(sr.x0)) ? Number(sr.x0) : 0;
+      const sy0 = Number.isFinite(Number(sr.y0)) ? Number(sr.y0) : 0;
+      const sx1 = Number.isFinite(Number(sr.x1)) ? Number(sr.x1) : (sx0 + drawW);
+      const sy1 = Number.isFinite(Number(sr.y1)) ? Number(sr.y1) : (sy0 + drawH);
+      dx = (sx1 - sx0) >= drawW ? K.clamp(dx, sx0, sx1 - drawW) : Math.round((sx0 + sx1 - drawW) * 0.5);
+      dy = (sy1 - sy0) >= drawH ? K.clamp(dy, sy0, sy1 - drawH) : Math.round((sy0 + sy1 - drawH) * 0.5);
+    }
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -502,11 +519,15 @@ const CHARACTER_MODULE = ((K, P) => {
 
   // --- 零耦合 2.5D 战斗木牌化渲染器 ---
   function drawPlaqueBaseOnVirtual(vCtx, cx, groundY, pal, tone, isDowned, opts = {}) {
-    const pw = 42, ph = 46;
-    const slipX = isDowned ? 3 : 0;
+    const maxW = Number.isFinite(Number(opts.maxW)) ? Number(opts.maxW) : 42;
+    const maxH = Number.isFinite(Number(opts.maxH)) ? Number(opts.maxH) : 46;
+    const pw = K.clamp(Math.round(maxW), 28, 42);
+    const ph = K.clamp(Math.round(maxH), 32, 46);
+    const slipX = isDowned ? (pw < 36 ? 2 : 3) : 0;
     const slipY = isDowned ? 2 : 0;
-    const px = Math.round(cx - pw / 2) + slipX;
-    const py = Math.round(groundY - ph) + slipY;
+    const vwLim = (vCtx && vCtx.canvas && vCtx.canvas.width) ? vCtx.canvas.width : 240;
+    const px = K.clamp(Math.round(cx - pw / 2) + slipX, 2, Math.max(2, vwLim - pw - 2));
+    const py = Math.max(2, Math.round(groundY - ph) + slipY);
 
     K.drawBeveledCard(vCtx, px, py, pw, ph, pal, tone, { active: Boolean(opts.active), hatch: true });
     vCtx.fillStyle = tone.mid;
@@ -654,20 +675,27 @@ const CHARACTER_MODULE = ((K, P) => {
     }
   }
 
-  function drawClassicMonoShatter(vCtx, vw, vh, cx, cy, prog, seed, pal) {
+  function drawClassicMonoShatter(vCtx, vw, vh, cx, cy, prog, seed, pal, scaleHint = 1) {
     if (prog <= 0 || prog >= 1) return;
     const rng = K.makeRng(seed ^ 0x7719aa);
-    const shards = 13, holeR = 17, maxR = Math.hypot(vw, vh);
+    const sc = K.clamp(Number(scaleHint) || 1, 0.56, 1.0);
+    const safeCx = K.clamp(Math.round(cx), Math.min(18, Math.round(vw * 0.2)), Math.max(18, vw - 18));
+    const safeCy = K.clamp(Math.round(cy), Math.min(14, Math.round(vh * 0.28)), Math.max(14, vh - 14));
+    const shards = 13;
+    const holeR = K.clamp(Math.round(Math.min(vw * 0.12, vh * 0.28)), 9, 17);
+    const maxR = Math.hypot(vw, vh);
     for (let i = 0; i < shards; i++) {
       const fadeAt = 0.55 + (i % 4) * 0.11;
       if (prog > fadeAt) continue;
       const a0 = (i / shards) * Math.PI * 2 + (rng() - 0.5) * 0.14;
       const a1 = ((i + 1) / shards) * Math.PI * 2 + (rng() - 0.5) * 0.10;
-      const rIn = holeR + (i % 3) * 3;
-      const p0x = Math.round(cx + Math.cos(a0) * rIn), p0y = Math.round(cy + Math.sin(a0) * rIn);
-      const p1x = Math.round(cx + Math.cos(a1) * rIn), p1y = Math.round(cy + Math.sin(a1) * rIn);
-      const o0x = Math.round(cx + Math.cos(a0) * maxR), o0y = Math.round(cy + Math.sin(a0) * maxR);
-      const o1x = Math.round(cx + Math.cos(a1) * maxR), o1y = Math.round(cy + Math.sin(a1) * maxR);
+      const rIn = holeR + (i % 3) * 2;
+      const p0x = K.clamp(Math.round(safeCx + Math.cos(a0) * rIn), 2, vw - 2);
+      const p0y = K.clamp(Math.round(safeCy + Math.sin(a0) * rIn), 2, vh - 2);
+      const p1x = K.clamp(Math.round(safeCx + Math.cos(a1) * rIn), 2, vw - 2);
+      const p1y = K.clamp(Math.round(safeCy + Math.sin(a1) * rIn), 2, vh - 2);
+      const o0x = Math.round(safeCx + Math.cos(a0) * maxR), o0y = Math.round(safeCy + Math.sin(a0) * maxR);
+      const o1x = Math.round(safeCx + Math.cos(a1) * maxR), o1y = Math.round(safeCy + Math.sin(a1) * maxR);
       vCtx.save();
       vCtx.beginPath();
       vCtx.moveTo(p0x, p0y); vCtx.lineTo(o0x, o0y); vCtx.lineTo(o1x, o1y); vCtx.lineTo(p1x, p1y);
@@ -681,9 +709,9 @@ const CHARACTER_MODULE = ((K, P) => {
     const flyP = K.easeOutExpo(Math.min(1, prog * 1.4));
     for (let k = 0; k < 14; k++) {
       const ang = (k / 14) * Math.PI * 2 + 0.25;
-      const dist = 10 + flyP * (22 + (k % 4) * 10);
-      const sx = Math.round(cx + Math.cos(ang) * dist);
-      const sy = Math.round(cy + Math.sin(ang) * dist * 0.72);
+      const dist = (8 + flyP * (20 + (k % 4) * 9)) * sc;
+      const sx = K.clamp(Math.round(safeCx + Math.cos(ang) * dist), 2, vw - 4);
+      const sy = K.clamp(Math.round(safeCy + Math.sin(ang) * dist * 0.72), 2, vh - 4);
       vCtx.fillStyle = pal.K0; vCtx.fillRect(sx - 1, sy - 1, 4, 3);
       vCtx.fillStyle = (k % 2 === 0) ? pal.K3 : pal.K2; vCtx.fillRect(sx, sy, 2, 1);
     }
@@ -767,6 +795,10 @@ const CHARACTER_MODULE = ((K, P) => {
     const vw = vCanvas.width, vh = vCanvas.height;
     const vCtx = vCanvas.getContext('2d', { alpha: false });
     vCtx.imageSmoothingEnabled = false;
+    const metrics = fxState?.metrics || (typeof K.computeStageMetrics === 'function'
+      ? K.computeStageMetrics(w, h, vw, vh)
+      : { w, h, vw, vh, scale: K.clamp(vw / 240, 0.56, 1), isNarrow: w < 430, isCompact: w < 340, safeBox: { x0: 8, x1: vw - 8, y0: 4, y1: vh - 4, w: vw - 16, h: vh - 8 } });
+    const safeBox = metrics.safeBox;
 
     const tSec = simMs * 0.001;
     const pixStep = Math.floor(simMs / 90);
@@ -781,8 +813,8 @@ const CHARACTER_MODULE = ((K, P) => {
     else { vCtx.fillStyle = pal.K0; vCtx.fillRect(0, 0, vw, vh); }
 
     const horizonY = Math.round(vh * 0.44);
-    const spriteAnchorX = Math.round(vw * 0.23);
-    const groundY = vh - 6;
+    const spriteAnchorX = Math.max(safeBox.x0 + 14, Math.round(vw * (metrics.isCompact ? 0.21 : 0.23)));
+    const groundY = Math.min(vh - 5, safeBox.y1);
 
     drawMoodHorizonOsc(vCtx, vw, vh, horizonY, ch.waveform, tSec, pixStep, spriteAnchorX, pal, tone, (isChange && simMs >= 380 && simMs <= 760) ? 1.25 : 0.88);
 
@@ -794,8 +826,10 @@ const CHARACTER_MODULE = ((K, P) => {
     if (!isChange) {
       const dropP = K.clamp(simMs / 280, 0, 1);
       const easeDrop = K.easeOutCubic(dropP);
-      vSpriteCx = Math.round(spriteAnchorX - (1 - easeDrop) * 26);
-      vSpriteGroundY = Math.round(groundY - Math.sin(dropP * Math.PI) * 11);
+      const dropSpanX = Math.min(Math.round(22 * metrics.scale), Math.max(5, spriteAnchorX - safeBox.x0 - 4));
+      const dropArcY = Math.round(10 * metrics.scale);
+      vSpriteCx = K.clamp(Math.round(spriteAnchorX - (1 - easeDrop) * dropSpanX), safeBox.x0 + 6, safeBox.x1 - 6);
+      vSpriteGroundY = Math.max(safeBox.y0 + 12, Math.round(groundY - Math.sin(dropP * Math.PI) * dropArcY));
       if (simMs >= 260 && simMs <= 370) {
         landSquash = Math.sin(((simMs - 260) / 110) * Math.PI);
         drawSolidDustClods(vCtx, spriteAnchorX, groundY, (simMs - 260) / 260, pal);
@@ -809,8 +843,8 @@ const CHARACTER_MODULE = ((K, P) => {
       }
       if (simMs >= 340 && simMs <= 490 && ch.stageVariant === 'boss_rift') {
         const dec = 1 - (simMs - 340) / 150;
-        shakeX = Math.round(Math.sin(simMs * 0.55) * 2.5 * dec);
-        shakeY = Math.round(1.5 * dec);
+        shakeX = Math.round(Math.sin(simMs * 0.55) * 2.2 * metrics.scale * dec);
+        shakeY = Math.round(1.2 * metrics.scale * dec);
       }
     } else {
       if (simMs >= 320 && simMs < switchMs) {
@@ -818,7 +852,7 @@ const CHARACTER_MODULE = ((K, P) => {
         const pPre = (simMs - 320) / (switchMs - 320);
         for (let i = 0; i < 4; i++) {
           const ang = (i / 4) * Math.PI * 2 + pPre * 2.2;
-          const r = Math.round(20 * (1 - pPre));
+          const r = Math.round(18 * metrics.scale * (1 - pPre));
           K.drawSolidDiamond(vCtx, spriteAnchorX + Math.cos(ang) * r, groundY - 16 + Math.sin(ang) * r * 0.7, 2, pal, pal.K3, tone.hi, tone.mid);
         }
       } else if (simMs >= switchMs && simMs <= 780) {
@@ -826,9 +860,9 @@ const CHARACTER_MODULE = ((K, P) => {
         hitFlash = simMs < switchMs + 55;
         rimHex = tone.hi;
         strikeKick = (diff.primaryKind === 'status_shift' && !diff.isRecovery) ? 0 : Math.sin(Math.min(1, sp) * Math.PI);
-        K.drawShockRing(vCtx, spriteAnchorX, groundY - 15, 22, 10, sp, pal, tone);
+        K.drawShockRing(vCtx, spriteAnchorX, groundY - 15, Math.round(20 * metrics.scale), Math.round(9 * metrics.scale), sp, pal, tone);
         if (diff.primaryKind === 'camp_flip' || diff.primaryKind === 'role_evolve') {
-          shakeX = Math.round(Math.sin(simMs * 0.6) * 2.5 * (1 - sp));
+          shakeX = Math.round(Math.sin(simMs * 0.6) * 2.2 * metrics.scale * (1 - sp));
         }
       } else if (simMs > 780 && (diff.primaryKind === 'role_evolve' || diff.primaryKind === 'camp_flip')) {
         rimHex = tone.mid;
@@ -846,13 +880,14 @@ const CHARACTER_MODULE = ((K, P) => {
     };
 
     vCtx.fillStyle = pal.K0;
-    vCtx.fillRect(vSpriteCx - 12, groundY - 1, 24, 3);
+    vCtx.fillRect(Math.max(1, vSpriteCx - 12), groundY - 1, 24, 3);
     vCtx.fillStyle = pal.K1;
-    vCtx.fillRect(vSpriteCx - 9, groundY, 18, 1);
+    vCtx.fillRect(Math.max(2, vSpriteCx - 9), groundY, 18, 1);
     drawSpriteAura(vCtx, vSpriteCx, vSpriteGroundY - 16, activeDna.auraSlot, tSec, pal, tone);
 
     const dw = vw * 2, dh = vh * 2;
     const ox = Math.floor((w - dw) / 2), oy = Math.floor((h - dh) / 2);
+    const mainSafeRect = { x0: ox + 2, y0: oy + 2, x1: ox + dw - 2, y1: oy + dh - 2 };
 
     const spriteOpts = {
       cqColorMode: ctrlCfg.cqColorMode,
@@ -861,38 +896,51 @@ const CHARACTER_MODULE = ((K, P) => {
       customRig: showingPrev ? null : ctrlCfg.customRig,
       rimHex,
       hitFlash,
-      perfTier: ctrlCfg.perfTier
+      perfTier: ctrlCfg.perfTier,
+      integerSnap: true,
+      safeRect: mainSafeRect
     };
 
     let plaqueHandle = null;
     if (ctrlCfg.plaquePreview) {
       plaqueHandle = renderBattlePlaque(ctx, vCtx, ox, oy, activeDna, vSpriteCx, groundY, pal, tone, activeToneKey, frameState, {
         ...spriteOpts,
+        maxW: Math.min(42, Math.round(vw * 0.28)),
+        maxH: Math.min(46, vh - 6),
         active: !showingPrev,
         hpPct: ch.metrics.isCivilian ? 1 : K.clamp(ch.metrics.hp / Math.max(20, ch.metrics.hp), 0.15, 1)
       });
     }
 
-    const cardX = Math.round(vw * 0.45), cardW = vw - cardX - 4, cardY = 5, cardH = vh - 10;
+    const cardX = Math.max(spriteAnchorX + (metrics.isCompact ? 18 : 22), Math.round(vw * (metrics.isCompact ? 0.42 : 0.45)));
+    const cardW = Math.max(52, vw - cardX - 4);
+    const cardY = 4, cardH = Math.max(36, vh - 8);
     const cardSlideP = K.easeOutCubic(K.clamp((simMs - 100) / 240, 0, 1));
-    const cxDraw = Math.round(cardX + (1 - cardSlideP) * 24);
+    const slideSpan = Math.min(18, Math.round(cardW * 0.24));
+    const cxDraw = Math.round(cardX + (1 - cardSlideP) * slideSpan);
+    const headBarH = cardH < 44 ? 8 : 10;
+    const footH = cardH < 44 ? 7 : 8;
+    const footY = cardY + cardH - footH - 2;
+    const barY = Math.min(footY - 6, cardY + headBarH + Math.max(10, Math.round((footY - (cardY + headBarH)) * 0.56)));
+    const showIcon = cardW >= 82 && cardH >= 46;
     K.drawBeveledCard(vCtx, cxDraw, cardY, cardW, cardH, pal, tone, { active: (isChange && simMs >= switchMs) || ch.stageVariant === 'boss_rift', hatch: true });
-    vCtx.fillStyle = tone.mid; vCtx.fillRect(cxDraw + 2, cardY + 2, cardW - 4, 10);
-    vCtx.fillStyle = tone.hi; vCtx.fillRect(cxDraw + 2, cardY + 12, cardW - 4, 1);
+    vCtx.fillStyle = tone.mid; vCtx.fillRect(cxDraw + 2, cardY + 2, cardW - 4, headBarH);
+    vCtx.fillStyle = tone.hi; vCtx.fillRect(cxDraw + 2, cardY + 2 + headBarH, cardW - 4, 1);
 
-    if (cardW >= 74) K.drawMatrix16(vCtx, ch.spriteDna.iconKey, cxDraw + cardW - 18, cardY + 14, pal, tone, 1);
+    if (showIcon) K.drawMatrix16(vCtx, ch.spriteDna.iconKey, cxDraw + cardW - 18, cardY + headBarH + 4, pal, tone, 1);
 
-    const barY = cardY + 26, barW = Math.max(28, cardW - 24);
+    const barW = Math.max(24, cardW - (showIcon ? 24 : 10));
     const barPct = ch.metrics.isCivilian ? 0.35 : K.clamp(ch.metrics.threat / 100, 0.2, 1);
-    K.drawSegmentedBar(vCtx, cxDraw + 4, barY, barW, 5, barPct * cardSlideP, pal, { segs: 8, hiCol: tone.hi, midCol: tone.mid });
+    K.drawSegmentedBar(vCtx, cxDraw + 4, barY, barW, 5, barPct * cardSlideP, pal, { segs: metrics.isCompact ? 6 : 8, hiCol: tone.hi, midCol: tone.mid });
 
-    const footY = cardY + cardH - 11;
-    vCtx.fillStyle = pal.K0; vCtx.fillRect(cxDraw + 3, footY, cardW - 6, 8);
+    vCtx.fillStyle = pal.K0; vCtx.fillRect(cxDraw + 3, footY, cardW - 6, footH);
     vCtx.fillStyle = tone.dark; vCtx.fillRect(cxDraw + 3, footY, cardW - 6, 1);
 
     const sealEv = (stageData.timeline.events || []).find(e => e.sealAtMs);
     if (sealEv && simMs >= sealEv.sealAtMs) {
-      K.drawPixelSeal(vCtx, ch.sealText, cxDraw + cardW - 22, cardY + 22, K.clamp((simMs - sealEv.sealAtMs) / 220, 0, 1), pal, tone);
+      const sealX = K.clamp(cxDraw + cardW - 18, cxDraw + 16, vw - 14);
+      const sealY = Math.min(footY - 6, cardY + headBarH + 10);
+      K.drawPixelSeal(vCtx, ch.sealText, sealX, sealY, K.clamp((simMs - sealEv.sealAtMs) / 220, 0, 1), pal, tone);
     }
 
     K.drawWeather(vCtx, vw, vh, ctxData.weather, tSec, ctxData.seed, pal, ctrlCfg.perfTier);
@@ -907,10 +955,11 @@ const CHARACTER_MODULE = ((K, P) => {
     if (plaqueHandle) {
       renderMeta = plaqueHandle.paintSpriteOnMain();
     } else {
+      const leftZoneMaxW = Math.max(36, Math.round((cardX - 4) * 2));
       renderMeta = drawRigOnMainCtx(ctx, activeDna, ox + vSpriteCx * 2, oy + vSpriteGroundY * 2, pal, tone, activeToneKey, frameState, {
         ...spriteOpts,
         maxDrawH: Math.round(h * 0.76),
-        maxDrawW: Math.round(w * 0.36)
+        maxDrawW: Math.min(Math.round(w * 0.36), leftZoneMaxW)
       });
     }
 
@@ -922,7 +971,7 @@ const CHARACTER_MODULE = ((K, P) => {
         const shCtx = shatterCv.getContext('2d');
         shCtx.clearRect(0, 0, vw, vh);
         shCtx.imageSmoothingEnabled = false;
-        drawClassicMonoShatter(shCtx, vw, vh, spriteAnchorX, groundY - 14, (simMs - breakEv.startMs) / 340, ctxData.seed, pal);
+        drawClassicMonoShatter(shCtx, vw, vh, spriteAnchorX, groundY - 14, (simMs - breakEv.startMs) / 340, ctxData.seed, pal, metrics.scale);
         ctx.drawImage(shatterCv, 0, 0, vw, vh, ox, oy, dw, dh);
       }
     }
@@ -930,24 +979,27 @@ const CHARACTER_MODULE = ((K, P) => {
 
     ctx.save();
     ctx.translate(shakeX, shakeY);
-    K.drawCornerBadge(ctx, ctrlCfg.plaquePreview ? 'TOKEN // CQ2.1 PLAQUE' : ch.badgeText, pal, tone);
+    const badgeMaxW = Math.max(76, Math.floor(w * (metrics.isCompact ? 0.44 : 0.52)));
+    K.drawCornerBadge(ctx, ctrlCfg.plaquePreview ? 'TOKEN // CQ2.1' : ch.badgeText, pal, tone, badgeMaxW);
 
     if (cardSlideP > 0.35) {
-      const tx = ox + (cxDraw + 5) * 2, tw = (cardW - 10) * 2;
+      const tx = ox + (cxDraw + 4) * 2, tw = Math.max(44, (cardW - 8) * 2);
       const nameTxt = ch.coreName || ch.target;
       const roleTxt = showingPrev ? (diff.prevRole || ch.role) : ch.role;
+      const headMidY = oy + (cardY + 2 + headBarH * 0.5) * 2;
+      const subMidY = oy + (cardY + headBarH + Math.max(6, Math.round((barY - (cardY + headBarH)) * 0.52))) * 2;
       ctx.fillStyle = pal.K0;
-      ctx.font = '900 12px "JetBrains Mono","PingFang SC",monospace';
+      ctx.font = (metrics.isCompact ? '900 10.5px' : '900 12px') + ' "JetBrains Mono","PingFang SC",monospace';
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText(nameTxt.slice(0, 8), tx, oy + (cardY + 7) * 2, Math.max(56, tw * 0.56));
-      ctx.font = '800 9px "JetBrains Mono","PingFang SC",monospace';
+      ctx.fillText(nameTxt.slice(0, 8), tx, headMidY, Math.max(44, tw * 0.56));
+      ctx.font = (metrics.isCompact ? '800 8px' : '800 9px') + ' "JetBrains Mono","PingFang SC",monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(roleTxt.slice(0, 8), tx + tw, oy + (cardY + 7.5) * 2, Math.max(46, tw * 0.44));
+      ctx.fillText(roleTxt.slice(0, 8), tx + tw, headMidY + 0.5, Math.max(36, tw * 0.42));
 
       const subLine = ch.metrics.statPills.length > 0
         ? `[${showingPrev ? diff.prevCamp : ch.camp}] ${ch.metrics.statPills.join(' · ')}`
         : `[${showingPrev ? diff.prevCamp : ch.camp}] ${ch.traits.personality || ch.panel || '档案记录'}`;
-      K.drawComicText(ctx, subLine, tx, oy + (cardY + 20) * 2, pal.K3, pal.K0, 'left', '800 9px "JetBrains Mono","PingFang SC",monospace', 2.0, tw - 32);
+      K.drawComicText(ctx, subLine, tx, subMidY, pal.K3, pal.K0, 'left', (metrics.isCompact ? '800 8px' : '800 9px') + ' "JetBrains Mono","PingFang SC",monospace', 1.8, Math.max(36, tw - (showIcon ? 32 : 8)));
 
       let footText = '';
       if (isChange && simMs >= switchMs && diff.changes.length > 0) {
@@ -958,7 +1010,7 @@ const CHARACTER_MODULE = ((K, P) => {
       } else {
         footText = (ch.keywords || []).slice(0, 3).join(' · ') || ctxData.loc;
       }
-      K.drawComicText(ctx, footText, tx + 2, oy + (footY + 4) * 2, tone.hi, pal.K0, 'left', '800 8.5px "JetBrains Mono","PingFang SC",monospace', 1.8, tw - 4);
+      K.drawComicText(ctx, footText, tx + 1, oy + (footY + footH * 0.5) * 2, tone.hi, pal.K0, 'left', (metrics.isCompact ? '800 8px' : '800 8.5px') + ' "JetBrains Mono","PingFang SC",monospace', 1.6, Math.max(36, tw - 4));
     }
     ctx.restore();
 
@@ -1091,10 +1143,14 @@ const MVU_NONCOMBAT_ACTOR_HELPER = ((K, A, WA, CharMod) => {
 
     const maxDrawW = Math.round((opts.maxDrawW || 30) * scale);
     const maxDrawH = Math.round((opts.maxDrawH || 32) * scale);
-    const renderP = Math.max(1, Math.round(opts.renderP || 2));
-    const bob = pose === 'victory' ? -Math.round(Math.abs(Math.sin(tSec * 7.5)) * 3)
-      : (pose === 'walk' ? -Math.round(Math.abs(Math.sin(tSec * 9.0)) * 1.5) : 0);
-    const jitter = pose === 'hurt' ? Math.round(Math.sin(tSec * 18) * 2) : 0;
+    const isHdMain = Boolean(opts.hdMain) || maxDrawH >= 44;
+    const renderP = Math.max(1, Math.round(opts.renderP || (isHdMain ? 4 : 2)));
+    const integerSnap = opts.integerSnap !== undefined ? Boolean(opts.integerSnap) : isHdMain;
+    const safeRect = opts.safeRect || null;
+    const bobAmp = isHdMain ? 2 : 1;
+    const bob = pose === 'victory' ? -Math.round(Math.abs(Math.sin(tSec * 7.5)) * 3 * bobAmp)
+      : (pose === 'walk' ? -Math.round(Math.abs(Math.sin(tSec * 9.0)) * 1.5 * bobAmp) : 0);
+    const jitter = pose === 'hurt' ? Math.round(Math.sin(tSec * 18) * 2 * bobAmp) : 0;
     const phaseMap = { idle: 'idle', walk: 'idle', cast: 'attack', victory: 'float', hurt: 'hit' };
     const mappedPhase = phaseMap[pose] || 'idle';
 
@@ -1113,6 +1169,8 @@ const MVU_NONCOMBAT_ACTOR_HELPER = ((K, A, WA, CharMod) => {
           maxDrawW,
           maxDrawH,
           renderP,
+          integerSnap,
+          safeRect,
           flipX: facing === -1,
           hitFlash: pose === 'hurt' && Math.sin(tSec * 24) > 0.4
         });
@@ -1121,13 +1179,14 @@ const MVU_NONCOMBAT_ACTOR_HELPER = ((K, A, WA, CharMod) => {
       } catch (_) {}
     }
 
-    // 2) 若加载了 02 Paint Engine，驱动 CQPixelEngine 真实骨骼姿态（优先复用木牌 rig，否则程序化中性底盘）
+    // 2) 若加载了 02 Paint Engine，驱动 CQPixelEngine 真实骨骼姿态（优先复用木牌 rig，否则程序化中性剪影）
     const Engine = getEngine(), RigLib = getRigLib();
     if (CharMod && typeof CharMod.drawRigOnMainCtx === 'function' && Engine && RigLib) {
       try {
         const dna = {
           seed,
           archetype,
+          arch: archetype,
           role: opts.role || '',
           camp: opts.camp || 'ally',
           poseState: pose === 'victory' ? 'float' : 'stand'
@@ -1145,25 +1204,41 @@ const MVU_NONCOMBAT_ACTOR_HELPER = ((K, A, WA, CharMod) => {
           maxDrawW,
           maxDrawH,
           renderP,
+          integerSnap,
+          safeRect,
           flipX: facing === -1,
           outlineMode: 'cq02',
-          cqColorMode: opts.cqColorMode || 'mvu'
+          cqColorMode: opts.cqColorMode || (isHdMain ? 'cq_orig' : 'mvu')
         });
         return { used: bankHit ? 'sprite_bank_rig' : 'cq_proc_rig', scopeId };
       } catch (_) {}
     }
 
-    // 3) 零硬依赖降级：使用 00 内核 20x20 木刻像素头像 + 2.5D 底座（传入规范 pGenes 对象）
+    // 3) 零硬依赖降级：使用 00 内核 20x20 木刻像素头像 + 2.5D 底座（高清主画布自动 2x 整数缩放）
+    const pxMul = isHdMain ? Math.max(1, Math.min(3, Math.floor(Math.min(maxDrawW, maxDrawH) / 26) || 2)) : 1;
     const size = 20;
-    const ox = Math.round(cx - size / 2);
-    const oy = Math.round(cy - size * 0.78);
+    const cardW = (size + 6) * pxMul, cardH = (size + 8) * pxMul;
+    let drawCx = cx + jitter;
+    let drawCy = cy + bob;
+    if (safeRect && K.isObj(safeRect)) {
+      const sx0 = Number.isFinite(Number(safeRect.x0)) ? Number(safeRect.x0) : 0;
+      const sy0 = Number.isFinite(Number(safeRect.y0)) ? Number(safeRect.y0) : 0;
+      const sx1 = Number.isFinite(Number(safeRect.x1)) ? Number(safeRect.x1) : (sx0 + cardW);
+      const sy1 = Number.isFinite(Number(safeRect.y1)) ? Number(safeRect.y1) : (sy0 + cardH);
+      drawCx = K.clamp(drawCx, sx0 + Math.ceil(cardW * 0.5), Math.max(sx0 + Math.ceil(cardW * 0.5), sx1 - Math.ceil(cardW * 0.5)));
+      drawCy = K.clamp(drawCy, sy0 + Math.ceil(cardH * 0.85), Math.max(sy0 + Math.ceil(cardH * 0.85), sy1));
+    }
+    const ox = Math.round(drawCx / pxMul - size / 2);
+    const oy = Math.round(drawCy / pxMul - size * 0.82);
     const h = (Number(seed) || 1) >>> 0;
     const pGenes = { shoulder: h % 8, head: (h >>> 3) % 12, glint: (h >>> 7) % 7, prop: (h >>> 10) % 6 };
 
     ctx.save();
-    K.drawBeveledCard(ctx, ox - 3 + jitter, oy - 3 + bob, size + 6, size + 8, pal, tone, { active: pose === 'victory' });
+    ctx.imageSmoothingEnabled = false;
+    if (pxMul !== 1) ctx.scale(pxMul, pxMul);
+    K.drawBeveledCard(ctx, ox - 3, oy - 3, size + 6, size + 8, pal, tone, { active: pose === 'victory' });
     if (typeof K.drawPortrait20 === 'function') {
-      K.drawPortrait20(ctx, pGenes, ox + jitter, oy + bob, facing === -1, pal, tone, { breath: Math.sin(tSec * 4.2) > 0 }, archetype);
+      K.drawPortrait20(ctx, pGenes, ox, oy, facing === -1, pal, tone, { breath: Math.sin(tSec * 4.2) > 0 }, archetype);
     }
     ctx.restore();
     return { used: 'portrait20_fallback', scopeId };
@@ -1468,12 +1543,16 @@ const CHECK_MODULE = ((K, P, WA, Helper) => {
     const pal = WA.getEffectivePalette(fxState?.pal || K.getPal());
     const palId = fxState?.paletteId || K.prefs?.paletteId || 'classic_mono';
     const perfTier = fxState?.perfTier || K.prefs?.perfTier || 'high';
-    const vw = vCanvas.width || 240, vh = vCanvas.height || 88;
+    const vw = vCanvas.width || 160, vh = vCanvas.height || 48;
     const vCtx = vCanvas.getContext('2d');
     const c = stageData?.context || {};
     const evs = stageData?.timeline?.events || [];
     const beatMs = stageData?.timeline?.beatMs || 1550;
     const hero = stageData?.roster?.allies?.[0] || { name: 'Hero', archetype: 'human', seed: 1 };
+    const metrics = fxState?.metrics || (typeof K.computeStageMetrics === 'function'
+      ? K.computeStageMetrics(rect.w, rect.h, vw, vh)
+      : { w: rect.w, h: rect.h, vw, vh, scale: K.clamp(vw / 240, 0.56, 1), isCompact: rect.w < 340, safeBox: { x0: 8, x1: vw - 8, y0: 4, y1: vh - 4 } });
+    const safeBox = metrics.safeBox;
 
     const bIdx = evs.length > 0 ? K.clamp(Math.floor(simMs / beatMs), 0, evs.length - 1) : 0;
     const ev = evs[bIdx] || { topic: 'CHECK', roll: { dieSides: 20, naturalRoll: 12, total: 14, targetVal: 12, vsType: 'DC', advantageDelta: 0 }, isPass: true, toneKey: 'GOLD', stamp: 'CHECK // PASS', catBadge: 'CHECK', actPose: 'idle', endPose: 'victory' };
@@ -1484,6 +1563,11 @@ const CHECK_MODULE = ((K, P, WA, Helper) => {
     const tone = K.getTone(pal, landed ? ev.toneKey : 'GOLD');
     const cyanTone = K.getTone(pal, 'CYAN');
 
+    const footerH = 14;
+    const bodyTop = 4;
+    const bodyBot = Math.max(bodyTop + 20, vh - footerH - 2);
+    const bodyH = bodyBot - bodyTop;
+
     vCtx.clearRect(0, 0, vw, vh);
     const bg = K.getBakedBg ? K.getBakedBg(vw, vh, c.biome || 'town', c.atmo || 'day', c.indoor || false, c.seed || 1, pal, palId) : null;
     if (bg) vCtx.drawImage(bg, 0, 0);
@@ -1491,15 +1575,14 @@ const CHECK_MODULE = ((K, P, WA, Helper) => {
     if (typeof K.drawWeather === 'function') K.drawWeather(vCtx, vw, vh, c.weather || 'dust', tSec, c.seed || 1, pal, perfTier);
     K.fillBayer(vCtx, 0, 0, vw, vh, 4, pal.K0);
 
-    // Hero skeletal rig / portrait on left
-    Helper.drawActorToken(vCtx, {
-      name: hero.name, archetype: hero.archetype, seed: hero.seed, role: hero.roleText,
-      cx: 42, cy: Math.round(vh * 0.66), scale: 1, facing: 1,
-      pose: landed ? ev.endPose : ev.actPose, tSec, pal, toneKey: landed ? ev.toneKey : 'CYAN'
-    });
+    // 三区按比例安全排布：左角色锚点 / 中像素骰 / 右 DC 与结果面板（全面消除 vh=88 假设）
+    const heroVx = Math.max(safeBox.x0 + 10, Math.round(vw * 0.16));
+    const heroVy = bodyBot;
+    vCtx.fillStyle = pal.K0; vCtx.fillRect(Math.max(2, heroVx - 10), heroVy - 1, 20, 2);
 
-    // Center spinning / landed pixel die
-    const dieX = Math.round(vw * 0.48), dieY = Math.round(vh * 0.48);
+    const dieR = bodyH < 36 ? 8 : 10;
+    const dieX = Math.max(heroVx + 22, Math.round(vw * 0.44));
+    const dieY = Math.round(bodyTop + bodyH * (ev.roll?.advantageDelta ? 0.58 : 0.52));
     const roll = ev.roll || {};
     const sides = roll.dieSides || 20;
     const displayVal = landed
@@ -1507,42 +1590,64 @@ const CHECK_MODULE = ((K, P, WA, Helper) => {
       : ((Math.floor(simMs / 48) * 7 + bIdx * 3) % sides) + 1;
     const dieShake = landed && p < 0.68 ? Math.round(Math.sin((p - 0.55) * 90) * 2) : 0;
     if (landed && p < 0.80) {
-      K.drawShockRing(vCtx, dieX, dieY, 30, 18, K.clamp((p - 0.55) / 0.25, 0, 1), pal, tone);
+      K.drawShockRing(vCtx, dieX, dieY, Math.round(24 * metrics.scale), Math.round(14 * metrics.scale), K.clamp((p - 0.55) / 0.25, 0, 1), pal, tone);
     }
-    K.drawPixelDie(vCtx, dieX + dieShake, dieY, sides, displayVal, pal, tone, { rolling: !landed });
+    K.drawPixelDie(vCtx, dieX + dieShake, dieY, sides, displayVal, pal, tone, { rolling: !landed, radius: dieR });
 
     if (roll.advantageDelta) {
       const advTone = K.getTone(pal, roll.advantageDelta > 0 ? 'GREEN' : 'RED');
       const advTxt = roll.advantageDelta > 0 ? `ADV+${roll.advantageDelta}` : `DIS${roll.advantageDelta}`;
-      K.drawPixelText(vCtx, advTxt, dieX, dieY - 18, advTone.hi, advTone.mid, pal.K0, 1, 'center');
+      K.drawPixelText(vCtx, advTxt, dieX, Math.max(bodyTop + 3, dieY - dieR - 5), advTone.hi, advTone.mid, pal.K0, 1, 'center');
     }
 
-    // Right-side target DC / total card
-    const panelX = Math.round(vw * 0.64), panelY = 16, panelW = vw - panelX - 8, panelH = 46;
+    const panelX = Math.max(dieX + dieR + 6, Math.round(vw * 0.59));
+    const panelW = Math.max(38, vw - panelX - 4);
+    const panelH = K.clamp(bodyH - 2, 24, 38);
+    const panelY = Math.round(bodyTop + (bodyH - panelH) * 0.5);
     K.drawBeveledCard(vCtx, panelX, panelY, panelW, panelH, pal, landed ? tone : cyanTone, {});
+    const panelMidX = panelX + Math.round(panelW * 0.5);
     const vsLabel = roll.targetVal !== null && roll.targetVal !== undefined ? `${roll.vsType || 'DC'} ${roll.targetVal}` : ev.catBadge;
-    K.drawPixelText(vCtx, vsLabel, panelX + Math.round(panelW / 2), panelY + 10, pal.K2, pal.K1, pal.K0, 1, 'center');
-    const totalTxt = landed && roll.total !== null && roll.total !== undefined ? `TOT ${roll.total}` : 'ROLL...';
-    K.drawPixelText(vCtx, totalTxt, panelX + Math.round(panelW / 2), panelY + 22, tone.hi, tone.mid, pal.K0, 1, 'center');
-    if (landed) {
-      K.drawPixelText(vCtx, ev.stamp, panelX + Math.round(panelW / 2), panelY + 35, tone.hi, tone.mid, pal.K0, 1, 'center');
+    const totalTxt = landed && roll.total !== null && roll.total !== undefined ? `TOT ${roll.total}` : 'ROLL';
+    const compactStamp = roll.outcome === 'crit' ? 'CRIT' : (roll.outcome === 'fumble' ? 'FUMBLE' : (ev.isPass ? 'PASS' : 'FAIL'));
+    const stampLabel = (K.measurePixelText(ev.stamp, 1) <= panelW - 6) ? ev.stamp : compactStamp;
+    if (panelH >= 30) {
+      K.drawPixelText(vCtx, vsLabel, panelMidX, panelY + Math.round(panelH * 0.22), pal.K2, pal.K1, pal.K0, 1, 'center');
+      K.drawPixelText(vCtx, totalTxt, panelMidX, panelY + Math.round(panelH * 0.52), tone.hi, tone.mid, pal.K0, 1, 'center');
+      if (landed) K.drawPixelText(vCtx, stampLabel, panelMidX, panelY + Math.round(panelH * 0.80), tone.hi, tone.mid, pal.K0, 1, 'center');
+    } else {
+      K.drawPixelText(vCtx, landed ? stampLabel : vsLabel, panelMidX, panelY + Math.round(panelH * 0.32), tone.hi, tone.mid, pal.K0, 1, 'center');
+      K.drawPixelText(vCtx, totalTxt, panelMidX, panelY + Math.round(panelH * 0.72), pal.K3, tone.mid, pal.K0, 1, 'center');
     }
 
     vCtx.fillStyle = pal.K0;
-    vCtx.fillRect(0, vh - 14, vw, 14);
+    vCtx.fillRect(0, vh - footerH, vw, footerH);
     vCtx.fillStyle = tone.mid;
-    vCtx.fillRect(0, vh - 14, vw, 1);
+    vCtx.fillRect(0, vh - footerH, vw, 1);
 
+    const sx = rect.w / vw, sy = rect.h / vh;
+    const mainBodyH = Math.round(bodyBot * sy);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, rect.w, rect.h);
     ctx.drawImage(vCanvas, 0, 0, rect.w, rect.h);
-    K.drawCornerBadge(ctx, ev.catBadge || 'CHECK', pal, cyanTone);
+
+    // 高清主画布叠加角色（整数像素对齐 + 安全区夹紧，告别低分 vCtx 压糊）
+    Helper.drawActorToken(ctx, {
+      name: hero.name, archetype: hero.archetype, seed: hero.seed, role: hero.roleText,
+      cx: Math.round(heroVx * sx), cy: Math.round(heroVy * sy),
+      maxDrawW: Math.min(Math.round(rect.w * 0.24), Math.max(40, Math.round((dieX - dieR - 6) * sx))),
+      maxDrawH: Math.max(44, Math.round(mainBodyH * 0.86)),
+      hdMain: true, integerSnap: true,
+      safeRect: { x0: 4, y0: 4, x1: Math.max(48, Math.round((dieX - dieR - 4) * sx)), y1: mainBodyH },
+      facing: 1, pose: landed ? ev.endPose : ev.actPose, tSec, pal, toneKey: landed ? ev.toneKey : 'CYAN'
+    });
+
+    K.drawCornerBadge(ctx, ev.catBadge || 'CHECK', pal, cyanTone, Math.floor(rect.w * 0.42));
     ctx.fillStyle = pal.K3;
-    ctx.font = 'bold 11px "JetBrains Mono", "PingFang SC", sans-serif';
+    ctx.font = (metrics.isCompact ? 'bold 10px' : 'bold 11px') + ' "JetBrains Mono", "PingFang SC", sans-serif';
     ctx.textBaseline = 'middle';
     const footerTxt = landed && ev.effect ? `${ev.topic} · ${ev.effect}` : ev.topic;
-    ctx.fillText(String(footerTxt || '').slice(0, 36), 10, rect.h - 13);
+    ctx.fillText(String(footerTxt || ''), 8, rect.h - Math.round((footerH * sy) * 0.48), Math.max(60, rect.w - 16));
     ctx.restore();
 
     return { active: simMs < (durMs || getDurationMs(stageData)), beatIdx: bIdx, landed };
@@ -1604,13 +1709,22 @@ const LOOT_MODULE = ((K, P, WA, Helper) => {
   function renderFrame(ctx, vCanvas, rect, simMs, durMs, stageData, fxState) {
     const pal = WA.getEffectivePalette(fxState?.pal || K.getPal());
     const palId = fxState?.paletteId || K.prefs?.paletteId || 'classic_mono';
-    const vw = vCanvas.width || 240, vh = vCanvas.height || 88;
+    const vw = vCanvas.width || 160, vh = vCanvas.height || 48;
     const vCtx = vCanvas.getContext('2d');
     const c = stageData?.context || {};
     const d = stageData?.delta || {};
     const hero = stageData?.roster?.allies?.[0] || { name: 'Hero', archetype: 'human', seed: 1 };
     const p = K.clamp(simMs / (durMs || getDurationMs(stageData)), 0, 1);
     const tSec = simMs / 1000;
+    const metrics = fxState?.metrics || (typeof K.computeStageMetrics === 'function'
+      ? K.computeStageMetrics(rect.w, rect.h, vw, vh)
+      : { w: rect.w, h: rect.h, vw, vh, scale: K.clamp(vw / 240, 0.56, 1), isCompact: rect.w < 340, safeBox: { x0: 8, x1: vw - 8, y0: 4, y1: vh - 4 } });
+    const safeBox = metrics.safeBox;
+
+    const footerH = 14;
+    const bodyTop = 4;
+    const bodyBot = Math.max(bodyTop + 20, vh - footerH - 2);
+    const bodyH = bodyBot - bodyTop;
 
     vCtx.clearRect(0, 0, vw, vh);
     const bg = K.getBakedBg ? K.getBakedBg(vw, vh, c.biome || 'town', c.atmo || 'day', c.indoor || false, c.seed || 1, pal, palId) : null;
@@ -1624,95 +1738,133 @@ const LOOT_MODULE = ((K, P, WA, Helper) => {
     const cyanTone = K.getTone(pal, 'CYAN');
     K.fillBayer(vCtx, 0, 0, vw, vh, 5, pal.K0);
 
+    let mainActorJob = null;
+
     if (mode === 'lvup') {
-      const beamW = Math.round(28 + Math.sin(tSec * 6) * 4);
-      const beamX = 46;
-      K.fillBayer(vCtx, beamX - Math.round(beamW / 2), 0, beamW, vh, 7, tone.mid);
+      const beamX = Math.max(safeBox.x0 + 12, Math.round(vw * 0.18));
+      const beamW = Math.round((24 + Math.sin(tSec * 6) * 3) * metrics.scale);
+      K.fillBayer(vCtx, Math.max(0, beamX - Math.round(beamW / 2)), 0, beamW, vh, 7, tone.mid);
       vCtx.fillStyle = tone.hi;
       vCtx.fillRect(beamX - 2, 0, 4, vh);
       if (d.levelUp?.isMilestone) {
-        K.drawShockRing(vCtx, beamX, Math.round(vh * 0.55), 34, 18, p, pal, goldTone);
+        K.drawShockRing(vCtx, beamX, Math.round(bodyTop + bodyH * 0.6), Math.round(28 * metrics.scale), Math.round(14 * metrics.scale), p, pal, goldTone);
       }
-      Helper.drawActorToken(vCtx, {
-        name: hero.name, archetype: hero.archetype, seed: hero.seed, role: hero.roleText,
-        cx: beamX, cy: Math.round(vh * 0.68), scale: 1, facing: 1, pose: 'victory', tSec, pal, toneKey: 'GOLD'
-      });
-
+      const cardX = Math.max(beamX + 18, Math.round(vw * 0.35));
+      const cardW = Math.max(58, vw - cardX - 4);
+      const cardH = K.clamp(bodyH - 2, 22, 38);
+      const cardY = Math.round(bodyTop + (bodyH - cardH) * 0.5);
       const lv = d.levelUp || { fromLvl: 1, toLvl: 2, pb: 2, hpGain: 4, mpGain: 2 };
-      K.drawBeveledCard(vCtx, 88, 12, vw - 98, 56, pal, goldTone, {});
-      K.drawPixelText(vCtx, `LV.${lv.fromLvl} -> LV.${lv.toLvl}`, 88 + Math.round((vw - 98) / 2), 26, goldTone.hi, goldTone.mid, pal.K0, 1, 'center');
-      K.drawPixelText(vCtx, `PB+${lv.pb} HP+${lv.hpGain} MP+${lv.mpGain}`, 88 + Math.round((vw - 98) / 2), 44, pal.K3, pal.K2, pal.K0, 1, 'center');
-      // milestone badge rendered on main ctx below
+      K.drawBeveledCard(vCtx, cardX, cardY, cardW, cardH, pal, goldTone, {});
+      const cardMidX = cardX + Math.round(cardW * 0.5);
+      const titleTxt = `LV.${lv.fromLvl} -> LV.${lv.toLvl}`;
+      const fullSub = `PB+${lv.pb} HP+${lv.hpGain} MP+${lv.mpGain}`;
+      const subTxt = (K.measurePixelText(fullSub, 1) <= cardW - 6) ? fullSub : `HP+${lv.hpGain} MP+${lv.mpGain}`;
+      K.drawPixelText(vCtx, titleTxt, cardMidX, cardY + Math.round(cardH * 0.32), goldTone.hi, goldTone.mid, pal.K0, 1, 'center');
+      K.drawPixelText(vCtx, subTxt, cardMidX, cardY + Math.round(cardH * 0.72), pal.K3, pal.K2, pal.K0, 1, 'center');
+      mainActorJob = { vx: beamX, vy: bodyBot, maxVxRight: cardX - 4, pose: 'victory', toneKey: 'GOLD' };
     } else if (mode === 'settlement') {
       for (let y = 0; y < vh; y += 4) {
         vCtx.fillStyle = y % 8 === 0 ? pal.K1 : pal.K0;
         vCtx.fillRect(0, y, vw, 1);
       }
-      K.drawBeveledCard(vCtx, 8, 12, vw - 16, vh - 30, pal, tone, {});
-      // settlement badge rendered on main ctx below
-      K.drawPixelSeal(vCtx, 'OK', vw - 28, Math.round(vh * 0.44), Math.min(1, p * 1.6), pal, goldTone);
+      const cardH = Math.max(18, bodyH - 2);
+      K.drawBeveledCard(vCtx, 6, bodyTop + 1, vw - 12, cardH, pal, tone, {});
+      K.drawPixelSeal(vCtx, 'OK', vw - 22, bodyTop + Math.round(cardH * 0.52), Math.min(1, p * 1.6), pal, goldTone);
     } else {
-      Helper.drawActorToken(vCtx, {
-        name: hero.name, archetype: hero.archetype, seed: hero.seed, role: hero.roleText,
-        cx: 38, cy: Math.round(vh * 0.68), scale: 1, facing: 1, pose: p > 0.35 ? 'victory' : 'idle', tSec, pal, toneKey: 'GOLD'
-      });
+      const heroVx = Math.max(safeBox.x0 + 10, Math.round(vw * 0.16));
+      const areaX = Math.max(heroVx + 18, Math.round(vw * 0.32));
+      const areaW = Math.max(52, vw - areaX - 4);
       const ease = K.easeOutCubic(Math.min(1, p * 1.4));
-      let bx = 76;
-      if (d.expDelta) {
-        K.drawPixelText(vCtx, `EXP+${Math.round(d.expDelta * ease)}`, bx, 16, cyanTone.hi, cyanTone.mid, pal.K0, 1, 'left');
-        bx += 64;
+      const headerY = bodyTop + 4;
+      let bx = areaX;
+      const expTxtLong = d.expDelta ? `EXP+${Math.round(d.expDelta * ease)}` : '';
+      const goldTxtLong = d.goldDelta ? `GOLD${d.goldDelta > 0 ? '+' : ''}${Math.round(d.goldDelta * ease)}` : '';
+      const needCompactHdr = (expTxtLong && goldTxtLong) && (K.measurePixelText(expTxtLong, 1) + K.measurePixelText(goldTxtLong, 1) + 8 > areaW);
+      const expTxt = needCompactHdr ? (d.expDelta ? `XP+${Math.round(d.expDelta * ease)}` : '') : expTxtLong;
+      const goldTxt = needCompactHdr ? (d.goldDelta ? `G${d.goldDelta > 0 ? '+' : ''}${Math.round(d.goldDelta * ease)}` : '') : goldTxtLong;
+      if (expTxt) {
+        K.drawPixelText(vCtx, expTxt, bx, headerY, cyanTone.hi, cyanTone.mid, pal.K0, 1, 'left');
+        bx += K.measurePixelText(expTxt, 1) + (needCompactHdr ? 6 : 10);
       }
-      if (d.goldDelta) {
-        K.drawPixelText(vCtx, `GOLD${d.goldDelta > 0 ? '+' : ''}${Math.round(d.goldDelta * ease)}`, bx, 16, goldTone.hi, goldTone.mid, pal.K0, 1, 'left');
+      if (goldTxt && bx + 16 < vw - 2) {
+        K.drawPixelText(vCtx, goldTxt, bx, headerY, goldTone.hi, goldTone.mid, pal.K0, 1, 'left');
       }
       const items = d.itemsGained || [];
       const _customItemOverlays = [];
-      items.slice(0, 4).forEach((it, idx) => {
-        const ix = 76 + idx * 38, iy = 28;
+      const slotTop = (expTxt || goldTxt) ? (bodyTop + 10) : (bodyTop + 3);
+      const availH = Math.max(16, bodyBot - slotTop);
+      const maxSlots = items.length ? Math.min(items.length, areaW < 72 ? 2 : (areaW < 104 ? 3 : 4)) : 0;
+      const gap = metrics.isCompact ? 3 : 5;
+      const slotS = maxSlots > 0
+        ? K.clamp(Math.min(availH, Math.floor((areaW - gap * (maxSlots - 1)) / maxSlots)), 16, 28)
+        : 20;
+      const slotY = Math.round(slotTop + Math.max(0, (availH - slotS) * 0.5));
+      items.slice(0, maxSlots).forEach((it, idx) => {
+        const ix = areaX + idx * (slotS + gap);
+        if (ix + slotS > vw - 2) return;
         const qTone = K.getTone(pal, it.qualityTier >= 3 ? 'VIOLET' : (it.qualityTier === 2 ? 'GOLD' : 'CYAN'));
-        K.drawBeveledCard(vCtx, ix, iy, 32, 32, pal, qTone, {});
+        K.drawBeveledCard(vCtx, ix, slotY, slotS, slotS, pal, qTone, {});
         if (it.customIconRig) {
-          _customItemOverlays.push({ rig: it.customIconRig, ix, iy, iconKey: it.iconKey || 'sword', qTone });
+          _customItemOverlays.push({ rig: it.customIconRig, ix, iy: slotY, slotS, iconKey: it.iconKey || 'sword', qTone });
         } else if (typeof K.drawMatrix16 === 'function') {
-          K.drawMatrix16(vCtx, it.iconKey || 'sword', ix + 8, iy + 8, pal, qTone, 1);
+          const pad = Math.floor((slotS - 16) * 0.5);
+          K.drawMatrix16(vCtx, it.iconKey || 'sword', ix + Math.max(0, pad), slotY + Math.max(0, pad), pal, qTone, 1);
         }
       });
       vCtx.__customItemOverlays = _customItemOverlays;
+      mainActorJob = { vx: heroVx, vy: bodyBot, maxVxRight: areaX - 4, pose: p > 0.35 ? 'victory' : 'idle', toneKey: 'GOLD' };
     }
 
     vCtx.fillStyle = pal.K0;
-    vCtx.fillRect(0, vh - 14, vw, 14);
+    vCtx.fillRect(0, vh - footerH, vw, footerH);
     vCtx.fillStyle = tone.mid;
-    vCtx.fillRect(0, vh - 14, vw, 1);
+    vCtx.fillRect(0, vh - footerH, vw, 1);
 
+    const sx = rect.w / vw, sy = rect.h / vh;
+    const mainBodyH = Math.round(bodyBot * sy);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, rect.w, rect.h);
     ctx.drawImage(vCanvas, 0, 0, rect.w, rect.h);
+
+    if (mainActorJob) {
+      Helper.drawActorToken(ctx, {
+        name: hero.name, archetype: hero.archetype, seed: hero.seed, role: hero.roleText,
+        cx: Math.round(mainActorJob.vx * sx), cy: Math.round(mainActorJob.vy * sy),
+        maxDrawW: Math.min(Math.round(rect.w * 0.26), Math.max(40, Math.round(mainActorJob.maxVxRight * sx))),
+        maxDrawH: Math.max(44, Math.round(mainBodyH * 0.86)),
+        hdMain: true, integerSnap: true,
+        safeRect: { x0: 4, y0: 4, x1: Math.max(48, Math.round(mainActorJob.maxVxRight * sx)), y1: mainBodyH },
+        facing: 1, pose: mainActorJob.pose, tSec, pal, toneKey: mainActorJob.toneKey
+      });
+    }
+
     if (mode === 'loot' && Array.isArray(vCtx.__customItemOverlays) && vCtx.__customItemOverlays.length) {
-      const sx = rect.w / vw, sy = rect.h / vh;
       for (const ov of vCtx.__customItemOverlays) {
-        const ok = drawCustomItemRig(ctx, ov.rig, (ov.ix + 4) * sx, (ov.iy + 4) * sy, Math.min(24 * sx, 24 * sy));
-        if (!ok && typeof K.drawMatrix16 === 'function') K.drawMatrix16(ctx, ov.iconKey, (ov.ix + 8) * sx, (ov.iy + 8) * sy, pal, ov.qTone, Math.max(1, Math.round(sx)));
+        const innerS = Math.max(16, (ov.slotS || 24) - 4);
+        const ok = drawCustomItemRig(ctx, ov.rig, (ov.ix + 2) * sx, (ov.iy + 2) * sy, Math.min(innerS * sx, innerS * sy));
+        if (!ok && typeof K.drawMatrix16 === 'function') K.drawMatrix16(ctx, ov.iconKey, (ov.ix + 4) * sx, (ov.iy + 4) * sy, pal, ov.qTone, Math.max(1, Math.round(sx)));
       }
       vCtx.__customItemOverlays = null;
     }
-    if (mode === 'lvup' && d.levelUp?.isMilestone) K.drawCornerBadge(ctx, 'MILESTONE', pal, tone);
-    else if (mode === 'settlement') K.drawCornerBadge(ctx, 'SETTLE // RECORD', pal, tone);
-    else if (mode === 'loot') K.drawCornerBadge(ctx, 'LOOT // DROP', pal, goldTone);
+    const badgeMaxW = Math.floor(rect.w * 0.48);
+    if (mode === 'lvup' && d.levelUp?.isMilestone) K.drawCornerBadge(ctx, 'MILESTONE', pal, tone, badgeMaxW);
+    else if (mode === 'settlement') K.drawCornerBadge(ctx, 'SETTLE // RECORD', pal, tone, badgeMaxW);
+    else if (mode === 'loot') K.drawCornerBadge(ctx, 'LOOT // DROP', pal, goldTone, badgeMaxW);
 
     ctx.fillStyle = pal.K3;
-    ctx.font = 'bold 11px "JetBrains Mono", "PingFang SC", sans-serif';
+    ctx.font = (metrics.isCompact ? 'bold 10px' : 'bold 11px') + ' "JetBrains Mono", "PingFang SC", sans-serif';
     ctx.textBaseline = 'middle';
+    const footMidY = rect.h - Math.round((footerH * sy) * 0.48);
     if (mode === 'settlement') {
       const rowTxt = (d.rows || []).map(r => r.v).filter(Boolean).slice(0, 2).join(' | ');
-      ctx.fillText(String(d.topic || 'SETTLEMENT').slice(0, 28), 30, Math.round(rect.h * 0.56));
+      ctx.fillText(String(d.topic || 'SETTLEMENT'), 18, Math.round((bodyTop + bodyH * 0.54) * sy), Math.max(60, rect.w - 64));
       ctx.fillStyle = tone.hi;
-      ctx.font = '10px "JetBrains Mono", "PingFang SC", sans-serif';
-      ctx.fillText(String(rowTxt || '').slice(0, 42), 10, rect.h - 13);
+      ctx.font = (metrics.isCompact ? '9.5px' : '10px') + ' "JetBrains Mono", "PingFang SC", sans-serif';
+      ctx.fillText(String(rowTxt || ''), 8, footMidY, Math.max(60, rect.w - 16));
     } else {
       const itemNames = (d.itemsGained || []).map(it => `${it.name}×${it.delta}`).join(' · ');
-      ctx.fillText(String(itemNames || d.topic || 'REWARD').slice(0, 38), 10, rect.h - 13);
+      ctx.fillText(String(itemNames || d.topic || 'REWARD'), 8, footMidY, Math.max(60, rect.w - 16));
     }
     ctx.restore();
 
@@ -1746,7 +1898,7 @@ const VIGNETTE_MODULE = ((K, P, WA, Helper) => {
     const pal = WA.getEffectivePalette(fxState?.pal || K.getPal());
     const palId = fxState?.paletteId || K.prefs?.paletteId || 'classic_mono';
     const perfTier = fxState?.perfTier || K.prefs?.perfTier || 'high';
-    const vw = vCanvas.width || 240, vh = vCanvas.height || 88;
+    const vw = vCanvas.width || 160, vh = vCanvas.height || 48;
     const vCtx = vCanvas.getContext('2d');
     const c = stageData?.context || {};
     const d = stageData?.delta || {};
@@ -1754,6 +1906,15 @@ const VIGNETTE_MODULE = ((K, P, WA, Helper) => {
     const vType = d.vignetteType || 'location';
     const p = K.clamp(simMs / (durMs || getDurationMs(stageData)), 0, 1);
     const tSec = simMs / 1000;
+    const metrics = fxState?.metrics || (typeof K.computeStageMetrics === 'function'
+      ? K.computeStageMetrics(rect.w, rect.h, vw, vh)
+      : { w: rect.w, h: rect.h, vw, vh, scale: K.clamp(vw / 240, 0.56, 1), isCompact: rect.w < 340, safeBox: { x0: 8, x1: vw - 8, y0: 4, y1: vh - 4 } });
+    const safeBox = metrics.safeBox;
+
+    const footerH = 14;
+    const bodyTop = 4;
+    const bodyBot = Math.max(bodyTop + 20, vh - footerH - 2);
+    const bodyH = bodyBot - bodyTop;
 
     const toneKey = vType === 'crisis' ? 'RED' : (vType === 'rest' ? 'GOLD' : (vType === 'quest' ? 'VIOLET' : 'CYAN'));
     const tone = K.getTone(pal, toneKey);
@@ -1766,66 +1927,80 @@ const VIGNETTE_MODULE = ((K, P, WA, Helper) => {
 
     K.fillBayer(vCtx, 0, 0, vw, vh, vType === 'crisis' ? 7 : 5, pal.K0);
 
+    const actorJobs = [];
+
     if (vType === 'crisis') {
       const pulse = Math.sin(tSec * 12) > 0 ? tone.hi : tone.mid;
       vCtx.fillStyle = pulse;
       vCtx.fillRect(0, 0, vw, 3);
-      vCtx.fillRect(0, vh - 17, vw, 2);
-      Helper.drawActorToken(vCtx, {
-        name: allies[0].name, archetype: allies[0].archetype, seed: allies[0].seed,
-        cx: 38, cy: Math.round(vh * 0.65), scale: 1, facing: 1, pose: 'hurt', tSec, pal, toneKey: 'RED'
-      });
-      K.drawSegmentedBar(vCtx, 82, 42, 120, 8, K.clamp((d.pct ?? 20) / 100, 0, 1), pal, { segs: 10, hiCol: tone.hi, midCol: tone.mid });
-
+      vCtx.fillRect(0, vh - footerH - 2, vw, 2);
+      const heroVx = Math.max(safeBox.x0 + 10, Math.round(vw * 0.17));
+      const barX = Math.max(heroVx + 18, Math.round(vw * 0.36));
+      const barW = Math.max(36, vw - barX - 8);
+      const barY = Math.round(bodyTop + bodyH * 0.56);
+      const pctVal = K.clamp((d.pct ?? 20) / 100, 0, 1);
+      K.drawPixelText(vCtx, `${Math.round(pctVal * 100)}%`, barX + Math.round(barW * 0.5), Math.max(bodyTop + 5, barY - 6), tone.hi, tone.mid, pal.K0, 1, 'center');
+      K.drawSegmentedBar(vCtx, barX, barY, barW, 8, pctVal, pal, { segs: metrics.isCompact ? 8 : 10, hiCol: tone.hi, midCol: tone.mid });
+      actorJobs.push({ unit: allies[0], vx: heroVx, vy: bodyBot, facing: 1, pose: 'hurt', toneKey: 'RED', maxVxRight: barX - 4 });
     } else if (vType === 'rest') {
-      const fireX = 72, fireY = Math.round(vh * 0.68);
-      K.drawSolidDiamond(vCtx, fireX, fireY - 4, 6 + Math.round(Math.sin(tSec * 10)), pal, tone.hi, tone.mid, pal.K3);
+      const fireX = Math.round(vw * 0.50), fireY = bodyBot;
+      K.drawSolidDiamond(vCtx, fireX, fireY - 4, 5 + Math.round(Math.sin(tSec * 10)), pal, tone.hi, tone.mid, pal.K3);
       for (let i = 0; i < 4; i++) {
-        const ey = fireY - 8 - ((simMs * 0.02 + i * 9) % 24);
+        const ey = fireY - 8 - ((simMs * 0.02 + i * 9) % Math.max(14, bodyH - 6));
         const ex = fireX + Math.round(Math.sin(tSec * 4 + i * 2) * 5);
         vCtx.fillStyle = tone.hi;
         vCtx.fillRect(ex, Math.round(ey), 2, 2);
       }
-      Helper.drawActorToken(vCtx, {
-        name: allies[0].name, archetype: allies[0].archetype, seed: allies[0].seed,
-        cx: 36, cy: Math.round(vh * 0.68), scale: 1, facing: 1, pose: 'idle', tSec, pal, toneKey: 'GOLD'
-      });
+      const leftVx = Math.max(safeBox.x0 + 10, Math.round(vw * 0.22));
+      actorJobs.push({ unit: allies[0], vx: leftVx, vy: bodyBot, facing: 1, pose: 'idle', toneKey: 'GOLD', maxVxRight: fireX - 8 });
       if (allies[1]) {
-        Helper.drawActorToken(vCtx, {
-          name: allies[1].name, archetype: allies[1].archetype, seed: allies[1].seed,
-          cx: 112, cy: Math.round(vh * 0.68), scale: 1, facing: -1, pose: 'idle', tSec, pal, toneKey: 'GREEN'
-        });
+        const rightVx = Math.min(safeBox.x1 - 10, Math.round(vw * 0.78));
+        actorJobs.push({ unit: allies[1], vx: rightVx, vy: bodyBot, facing: -1, pose: 'idle', toneKey: 'GREEN', minVxLeft: fireX + 8 });
       }
-
     } else if (vType === 'quest') {
-      K.drawBeveledCard(vCtx, 12, 12, vw - 24, vh - 30, pal, tone, {});
-      K.drawPixelSeal(vCtx, 'Q', vw - 34, Math.round(vh * 0.42), Math.min(1, p * 1.6), pal, goldTone);
-
+      const cardH = Math.max(18, bodyH - 2);
+      K.drawBeveledCard(vCtx, 8, bodyTop + 1, vw - 16, cardH, pal, tone, {});
+      K.drawPixelSeal(vCtx, 'Q', vw - 22, bodyTop + Math.round(cardH * 0.52), Math.min(1, p * 1.6), pal, goldTone);
     } else {
       if (typeof K.drawWeather === 'function') K.drawWeather(vCtx, vw, vh, c.weather || 'dust', tSec, c.seed || 1, pal, perfTier);
-      const walkX = Math.round(28 + K.easeOutQuad(p) * 34);
-      Helper.drawActorToken(vCtx, {
-        name: allies[0].name, archetype: allies[0].archetype, seed: allies[0].seed,
-        cx: walkX, cy: Math.round(vh * 0.68), scale: 1, facing: 1, pose: 'walk', tSec, pal, toneKey: 'CYAN'
-      });
-
+      const walkStart = Math.max(safeBox.x0 + 12, Math.round(vw * 0.16));
+      const walkSpan = Math.min(40, Math.max(16, Math.round(vw * 0.26)));
+      const walkX = Math.round(walkStart + K.easeOutQuad(p) * walkSpan);
+      actorJobs.push({ unit: allies[0], vx: walkX, vy: bodyBot, facing: 1, pose: 'walk', toneKey: 'CYAN' });
     }
 
     vCtx.fillStyle = pal.K0;
-    vCtx.fillRect(0, vh - 14, vw, 14);
+    vCtx.fillRect(0, vh - footerH, vw, footerH);
     vCtx.fillStyle = tone.mid;
-    vCtx.fillRect(0, vh - 14, vw, 1);
+    vCtx.fillRect(0, vh - footerH, vw, 1);
 
+    const sx = rect.w / vw, sy = rect.h / vh;
+    const mainBodyH = Math.round(bodyBot * sy);
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, rect.w, rect.h);
     ctx.drawImage(vCanvas, 0, 0, rect.w, rect.h);
-    K.drawCornerBadge(ctx, d.stamp || (vType === 'crisis' ? 'WARNING' : (vType === 'rest' ? 'RESTED' : (vType === 'quest' ? 'QUEST' : 'ARRIVED'))), pal, vType === 'rest' ? K.getTone(pal, 'GREEN') : tone);
+
+    for (const job of actorJobs) {
+      const srX0 = job.minVxLeft !== undefined ? Math.round(job.minVxLeft * sx) : 4;
+      const srX1 = job.maxVxRight !== undefined ? Math.max(srX0 + 40, Math.round(job.maxVxRight * sx)) : (rect.w - 4);
+      Helper.drawActorToken(ctx, {
+        name: job.unit.name, archetype: job.unit.archetype, seed: job.unit.seed, role: job.unit.roleText,
+        cx: Math.round(job.vx * sx), cy: Math.round(job.vy * sy),
+        maxDrawW: Math.min(Math.round(rect.w * 0.26), Math.max(40, srX1 - srX0)),
+        maxDrawH: Math.max(44, Math.round(mainBodyH * 0.86)),
+        hdMain: true, integerSnap: true,
+        safeRect: { x0: srX0, y0: 4, x1: srX1, y1: mainBodyH },
+        facing: job.facing, pose: job.pose, tSec, pal, toneKey: job.toneKey
+      });
+    }
+
+    K.drawCornerBadge(ctx, d.stamp || (vType === 'crisis' ? 'WARNING' : (vType === 'rest' ? 'RESTED' : (vType === 'quest' ? 'QUEST' : 'ARRIVED'))), pal, vType === 'rest' ? K.getTone(pal, 'GREEN') : tone, Math.floor(rect.w * 0.48));
     ctx.fillStyle = pal.K3;
-    ctx.font = 'bold 11px "JetBrains Mono", "PingFang SC", sans-serif';
+    ctx.font = (metrics.isCompact ? 'bold 10px' : 'bold 11px') + ' "JetBrains Mono", "PingFang SC", sans-serif';
     ctx.textBaseline = 'middle';
     const line = d.subtitle ? `${d.title} · ${d.subtitle}` : d.title;
-    ctx.fillText(String(line || '').slice(0, 38), 10, rect.h - 13);
+    ctx.fillText(String(line || ''), 8, rect.h - Math.round((footerH * sy) * 0.48), Math.max(60, rect.w - 16));
     ctx.restore();
 
     return { active: simMs < (durMs || getDurationMs(stageData)), vignetteType: vType };
