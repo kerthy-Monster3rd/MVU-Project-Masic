@@ -1633,11 +1633,12 @@
     const explicitDexCap = dexCapMatch ? Number(dexCapMatch[1]) : null;
     const explicitOtherCap = anyStatCapMatch ? Number(anyStatCapMatch[1]) : null;
     const isMedArmor = /中甲|中护/.test(armor);
-    const dexCap = explicitDexCap !== null ? explicitDexCap : (isMedArmor ? 2 : Infinity);
+    const isHeavyArmor = /重甲|重护/.test(armor);
+    const dexCap = explicitDexCap !== null ? explicitDexCap : (isHeavyArmor ? 0 : (isMedArmor ? 2 : Infinity));
 
     let statBonus = 0, dexMatched = false, otherStatMatched = false;
     const dexRe = /\+\s*(?:敏调|敏捷调整值|敏捷|DEX)/i;
-    if (dexRe.test(armor)) {
+    if (dexRe.test(armor) && (!isHeavyArmor || explicitDexCap !== null)) {
       statBonus += Math.min(dexMod, dexCap);
       dexMatched = true;
     }
