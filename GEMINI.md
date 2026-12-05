@@ -1,6 +1,6 @@
 # GEMINI.md — MVU-Project-Masic 工程铁律与防跑偏红线
 
-> 本文件为所有 AI 助手与协作者在本仓库执行任务时的**强制行为准则**。在修改任何文件前，必须先通读本文件并核对根目录 [CONTRACTS.md](./CONTRACTS.md)。
+> 本文件为所有 AI 助手与协作者在本仓库执行任务时的**强制行为准则**。在修改任何文件前，必须先通读本文件并核对根目录 [CONTRACTS.md](./CONTRACTS.md)；凡涉及 `theater-workshop/` 视觉渲染、配色、光影、角色/道具像素或演出特效改动，须同步遵守根目录 [ART_DIRECTION.md](./ART_DIRECTION.md)。
 
 ---
 
