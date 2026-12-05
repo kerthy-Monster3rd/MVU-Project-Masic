@@ -2,10 +2,10 @@
 // MVU 04_paint_frontend 独立模块化绘画与全剧场演出控制前端包（纯通用 1D 工作台 + 世界观道具/特效 + 5态过场与演出更换）
 // 版本: v10.0.0-unified-frontend
 // 前置依赖 (L1): MONO_KERNEL, ATOMIC_UTILS, WORLD_ADAPTERS, MVU_ASSET_BRIDGE
-// 前置依赖 (L1.5): 02 Paint Engine Bundle.js (CQPixelEngine, MVU_CHARACTER_RIG_LIB 等)
-// 可选软接入 (L2): 01 Combat Bundle V10 2.js (COMBAT_MODULE) + 03 Non Combat Theater Bundle.js (CHARACTER_MODULE, CHECK_MODULE, LOOT_MODULE, VIGNETTE_MODULE)
+// 前置依赖 (L1.5): 02-paint-engine-bundle.js (CQPixelEngine, MVU_CHARACTER_RIG_LIB 等)
+// 可选软接入 (L2): 01-combat-bundle.js (COMBAT_MODULE) + 03-noncombat-theater-bundle.js (CHARACTER_MODULE, CHECK_MODULE, LOOT_MODULE, VIGNETTE_MODULE)
 // 导出符号: MVU_WORKSHOP_TEMPLATE, MVU_DIALOG, CQ_FREE_DRAW_STUDIO, MVU_WORKSHOP_FRONTEND
-// 使用方式: 依次加载 00 Shared Atomic Kernel -> (01 Combat 可选) -> 02 Paint Engine -> (03 Non Combat Theater 可选) -> 04 Paint Frontend，调用 MVU_WORKSHOP_FRONTEND.mount()
+// 使用方式: 依次加载 00-shared-atomic-kernel.js -> (01-combat-bundle.js 可选) -> 02-paint-engine-bundle.js -> (03-noncombat-theater-bundle.js 可选) -> 04-paint-frontend-bundle.js，调用 MVU_WORKSHOP_FRONTEND.mount()
 // 支持 pack_theater.js split 无损拆回 3 个前端子模块
 // =========================================================================
 /* ===== MODULE: 01-ui-workshop-template.js ===== */
@@ -496,6 +496,15 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
               <option value="tavern_proxy">酒馆后端转发</option>
               <option value="tavern_profile">复用酒馆当前预设</option>
             </select>
+            <label class="field">
+              <span class="label">接口协议类型</span>
+              <select id="subapi-source" class="sel">
+                <option value="openai">OpenAI 兼容</option>
+                <option value="claude">Claude</option>
+                <option value="makersuite">Google AI Studio / Gemini</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
             <input id="subapi-url" class="inp" type="text" placeholder="接口地址，例：https://api.openai.com/v1" />
             <input id="subapi-key" class="inp" type="password" placeholder="API Key（仅保存在本机浏览器）" />
             <input id="subapi-model" class="inp" type="text" placeholder="模型名称，例：gemini-2.5-flash" />
@@ -1135,9 +1144,29 @@ const CQ_FREE_DRAW_STUDIO = ((Engine) => {
   'use strict';
 
   let _renderer = null; let _pointerUpHandler = null; let _doc = null; let _win = null;
+  const resolveHostWin = (preferredWin) => {
+    if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') {
+      return ATOMIC_UTILS.resolveHostWin(preferredWin);
+    }
+    if (preferredWin && typeof preferredWin === 'object') {
+      try { if (preferredWin.top && preferredWin.top.localStorage) return preferredWin.top; } catch (_) {}
+      return preferredWin;
+    }
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    if (typeof window !== 'undefined' && window) return window;
+    return typeof globalThis !== 'undefined' ? globalThis : {};
+  };
   const getDoc = () => _doc || (typeof document !== 'undefined' ? document : null);
-  const getWin = () => _win || (_doc && _doc.defaultView) || (typeof window !== 'undefined' ? window : globalThis);
-  const getEngine = () => { if (!Engine && typeof globalThis !== 'undefined' && globalThis.CQPixelEngine) Engine = globalThis.CQPixelEngine; if (!Engine) throw new Error('[CQ_FREE_DRAW_STUDIO] 缺少 CQPixelEngine'); return Engine; };
+  const getWin = () => _win || (_doc && _doc.defaultView) || resolveHostWin();
+  const getEngine = () => {
+    if (!Engine) {
+      const hw = resolveHostWin();
+      Engine = (hw && hw.CQPixelEngine) || (typeof globalThis !== 'undefined' && globalThis.CQPixelEngine) || null;
+    }
+    if (!Engine) throw new Error('[CQ_FREE_DRAW_STUDIO] 缺少 CQPixelEngine');
+    return Engine;
+  };
   const getRenderer = () => {
     if (!_renderer) {
       _renderer = getEngine().createRenderer({
@@ -1458,7 +1487,7 @@ const CQ_FREE_DRAW_STUDIO = ((Engine) => {
     const E = getEngine();
     dispose();
     _doc = (opts && opts.document) || (typeof document !== 'undefined' ? document : null);
-    _win = (_doc && _doc.defaultView) || (typeof window !== 'undefined' ? window : globalThis);
+    _win = (_doc && _doc.defaultView) || resolveHostWin();
     callbacks = { ...callbacks, ...opts };
     elCanvas = getDoc().getElementById('fd-canvas');
     ctx = elCanvas.getContext('2d');
@@ -1721,21 +1750,35 @@ const MVU_WORKSHOP_FRONTEND = (() => {
   let _styleEl = null;
   let _shellCleanup = null;
 
+  function resolveHostWin(preferredWin) {
+    if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') {
+      return ATOMIC_UTILS.resolveHostWin(preferredWin);
+    }
+    if (preferredWin && typeof preferredWin === 'object') {
+      try { if (preferredWin.top && preferredWin.top.localStorage) return preferredWin.top; } catch (_) {}
+      return preferredWin;
+    }
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    if (typeof window !== 'undefined' && window) return window;
+    return typeof globalThis !== 'undefined' ? globalThis : {};
+  }
+
   function assertDependencies() {
     const missing = [];
     if (typeof MONO_KERNEL === 'undefined') missing.push('MONO_KERNEL (L1)');
     if (typeof WORLD_ADAPTERS === 'undefined') missing.push('WORLD_ADAPTERS (L1)');
     if (typeof MVU_ASSET_BRIDGE === 'undefined') missing.push('MVU_ASSET_BRIDGE (L1)');
-    if (typeof CQPixelEngine === 'undefined') missing.push('CQPixelEngine (02 Paint Engine)');
-    if (typeof MVU_CHARACTER_RIG_LIB === 'undefined') missing.push('MVU_CHARACTER_RIG_LIB (02 Paint Engine)');
-    if (typeof MVU_CARD_ADAPTER === 'undefined') missing.push('MVU_CARD_ADAPTER (02 Paint Engine)');
-    if (typeof MVU_SUBAPI_PAINTER === 'undefined') missing.push('MVU_SUBAPI_PAINTER (02 Paint Engine)');
-    if (typeof MVU_SEMANTIC_CODEC === 'undefined') missing.push('MVU_SEMANTIC_CODEC (02 Paint Engine)');
-    if (typeof MVU_PART_LIB === 'undefined') missing.push('MVU_PART_LIB (02 Paint Engine)');
-    if (typeof MVU_CHAR_COMPILER === 'undefined') missing.push('MVU_CHAR_COMPILER (02 Paint Engine)');
-    if (typeof MVU_IMAGE_TO_RIG === 'undefined') missing.push('MVU_IMAGE_TO_RIG (02 Paint Engine)');
+    if (typeof CQPixelEngine === 'undefined') missing.push('CQPixelEngine (02-paint-engine-bundle.js)');
+    if (typeof MVU_CHARACTER_RIG_LIB === 'undefined') missing.push('MVU_CHARACTER_RIG_LIB (02-paint-engine-bundle.js)');
+    if (typeof MVU_CARD_ADAPTER === 'undefined') missing.push('MVU_CARD_ADAPTER (02-paint-engine-bundle.js)');
+    if (typeof MVU_SUBAPI_PAINTER === 'undefined') missing.push('MVU_SUBAPI_PAINTER (02-paint-engine-bundle.js)');
+    if (typeof MVU_SEMANTIC_CODEC === 'undefined') missing.push('MVU_SEMANTIC_CODEC (02-paint-engine-bundle.js)');
+    if (typeof MVU_PART_LIB === 'undefined') missing.push('MVU_PART_LIB (02-paint-engine-bundle.js)');
+    if (typeof MVU_CHAR_COMPILER === 'undefined') missing.push('MVU_CHAR_COMPILER (02-paint-engine-bundle.js)');
+    if (typeof MVU_IMAGE_TO_RIG === 'undefined') missing.push('MVU_IMAGE_TO_RIG (02-paint-engine-bundle.js)');
     if (missing.length > 0) {
-      throw new Error('[MVU_WORKSHOP_FRONTEND] 缺少前置依赖，请先加载 00 Shared Atomic Kernel.js 与 02 Paint Engine Bundle: ' + missing.join(', '));
+      throw new Error('[MVU_WORKSHOP_FRONTEND] 缺少前置依赖，请先加载 00-shared-atomic-kernel.js 与 02-paint-engine-bundle.js: ' + missing.join(', '));
     }
   }
 
@@ -1753,7 +1796,7 @@ const MVU_WORKSHOP_FRONTEND = (() => {
 
   function bootWorkshopShell(docIn) {
     const doc = docIn || (typeof document !== 'undefined' ? document : null);
-    const win = (doc && doc.defaultView) || (typeof window !== 'undefined' ? window : globalThis);
+    const win = resolveHostWin((doc && doc.defaultView) || null);
     const K = MONO_KERNEL, WA = WORLD_ADAPTERS, Bridge = MVU_ASSET_BRIDGE;
     const RigLib = MVU_CHARACTER_RIG_LIB, CardAdapter = MVU_CARD_ADAPTER;
     const P = typeof MVU_CHARACTER_PARSER !== 'undefined' ? MVU_CHARACTER_PARSER : null;
@@ -1930,7 +1973,7 @@ const MVU_WORKSHOP_FRONTEND = (() => {
         store.stageData = null;
         elTitle.textContent = entry ? entry.label : '未加载 03 非战演出包';
         elModeTag.textContent = '仅绘图模式';
-        elTele.textContent = '未检测到 03 Non Combat Theater Bundle，角色舞台预览已静默降级；自由创作、画板与资产包可正常使用。';
+        elTele.textContent = '未检测到 03-noncombat-theater-bundle.js，角色舞台预览已静默降级；自由创作、画板与资产包可正常使用。';
         return;
       }
       if (!entry) {
@@ -2475,8 +2518,16 @@ const MVU_WORKSHOP_FRONTEND = (() => {
       switchPage('bible', false);
     }
 
+    const VALID_API_SOURCES = new Set(['openai', 'claude', 'makersuite', 'custom']);
+    const normApiSource = (v) => {
+      const s = String(v || '').trim();
+      return VALID_API_SOURCES.has(s) ? s : 'openai';
+    };
+    const elSubSource = doc.getElementById('subapi-source');
+
     function saveSubCfg() {
       subCfg.channelMode = doc.getElementById('subapi-chan').value;
+      if (elSubSource) subCfg.apiSource = normApiSource(elSubSource.value);
       subCfg.apiUrl = doc.getElementById('subapi-url').value.trim();
       subCfg.apiKey = doc.getElementById('subapi-key').value.trim();
       subCfg.model = doc.getElementById('subapi-model').value.trim();
@@ -2485,6 +2536,8 @@ const MVU_WORKSHOP_FRONTEND = (() => {
       syncApiStatusBadge();
     }
     doc.getElementById('subapi-chan').value = subCfg.channelMode || 'direct_fetch';
+    subCfg.apiSource = normApiSource(subCfg.apiSource);
+    if (elSubSource) elSubSource.value = subCfg.apiSource;
     doc.getElementById('subapi-url').value = subCfg.apiUrl || '';
     doc.getElementById('subapi-key').value = subCfg.apiKey || '';
     doc.getElementById('subapi-model').value = subCfg.model || '';
@@ -2492,7 +2545,7 @@ const MVU_WORKSHOP_FRONTEND = (() => {
     syncSubModeUI();
     syncApiStatusBadge();
 
-    ['subapi-chan', 'subapi-url', 'subapi-key', 'subapi-model', 'subapi-extra-prompt'].forEach(id => doc.getElementById(id).addEventListener('change', saveSubCfg));
+    ['subapi-chan', 'subapi-source', 'subapi-url', 'subapi-key', 'subapi-model', 'subapi-extra-prompt'].forEach(id => doc.getElementById(id)?.addEventListener('change', saveSubCfg));
     elSubCreation.addEventListener('change', syncSubModeUI);
 
     doc.getElementById('char-cutscene-mode')?.addEventListener('change', (e) => {
@@ -2545,8 +2598,11 @@ const MVU_WORKSHOP_FRONTEND = (() => {
     doc.getElementById('fd-open-subapi').addEventListener('click', () => openAiPage(FreeDraw.getMeta().targetKind === 'world_asset' ? 'world_pack_asset' : 'character_token'));
     doc.getElementById('btn-subapi-sync').addEventListener('click', () => {
       const sh = SubPainter.readSharedSubApiConfig(); if (!sh) { showStatus('未检测到酒馆本地接口配置', true); return; }
-      Object.assign(subCfg, sh); SubPainter.savePainterConfig(subCfg);
+      Object.assign(subCfg, sh);
+      subCfg.apiSource = normApiSource(subCfg.apiSource);
+      SubPainter.savePainterConfig(subCfg);
       doc.getElementById('subapi-chan').value = subCfg.channelMode;
+      if (elSubSource) elSubSource.value = subCfg.apiSource;
       doc.getElementById('subapi-url').value = subCfg.apiUrl;
       doc.getElementById('subapi-key').value = subCfg.apiKey;
       doc.getElementById('subapi-model').value = subCfg.model;
@@ -3321,7 +3377,7 @@ const MVU_WORKSHOP_FRONTEND = (() => {
     function getExtModuleAndData(mode) {
       const heroName = getActiveEntry()?.parsed?.coreName || Bridge.listSpriteTokens()[0]?.name || '主角';
       if (mode === 'combat') {
-        if (!CbtMod) return { mod: null, err: '未加载 01 Combat Bundle，无法预览战斗演出' };
+        if (!CbtMod) return { mod: null, err: '未加载 01-combat-bundle.js，无法预览战斗演出' };
         const moveTxt = doc.getElementById('ext-cbt-move')?.value.trim() || '骑士长剑重斩';
         const outcome = doc.getElementById('ext-cbt-out')?.value || 'hit';
         const rollStr = outcome === 'crit' ? '1d20(20)+4=24 vs AC 14' : (outcome === 'fumble' ? '1d20(1)+4=5 vs AC 14' : (outcome === 'miss' ? '1d20(5)+4=9 vs AC 14' : '1d20(15)+4=19 vs AC 14'));
@@ -3339,7 +3395,7 @@ const MVU_WORKSHOP_FRONTEND = (() => {
         return { mod: CbtMod, data, title: `战斗演出 · ${moveTxt.slice(0, 14)}`, tag: 'COMBAT', tele: `武器/轨迹: ${data.timeline.events[0]?.recipe?.labels?.trajectory || '-'} · 材质: ${data.timeline.events[0]?.recipe?.labels?.material || '-'}` };
       }
       if (mode === 'check') {
-        if (!ChkMod) return { mod: null, err: '未加载 03 Non Combat Theater Bundle，无法预览检定过场' };
+        if (!ChkMod) return { mod: null, err: '未加载 03-noncombat-theater-bundle.js，无法预览检定过场' };
         const topic = doc.getElementById('ext-chk-topic')?.value.trim() || '行动检定';
         const sys = doc.getElementById('ext-chk-sys')?.value || 'd20';
         const out = doc.getElementById('ext-chk-out')?.value || 'hit';
@@ -3356,7 +3412,7 @@ const MVU_WORKSHOP_FRONTEND = (() => {
         return { mod: ChkMod, data, title: `检定过场 · ${sys.toUpperCase()}`, tag: resTxt, tele: `公式: ${formula}` };
       }
       if (mode === 'loot') {
-        if (!LootMod) return { mod: null, err: '未加载 03 Non Combat Theater Bundle，无法预览战利品/结算过场' };
+        if (!LootMod) return { mod: null, err: '未加载 03-noncombat-theater-bundle.js，无法预览战利品/结算过场' };
         const lm = extState.lootMode;
         const title = doc.getElementById('ext-loot-title')?.value.trim() || '战利品结算';
         const parsed = lm === 'lvup'
@@ -3368,7 +3424,7 @@ const MVU_WORKSHOP_FRONTEND = (() => {
         return { mod: LootMod, data, title: `${lm === 'lvup' ? '升级过场' : (lm === 'settlement' ? '事件结算' : '战利品掉落')} · ${title.slice(0, 12)}`, tag: lm.toUpperCase(), tele: `主角: ${heroName} · 模式: ${lm}` };
       }
       if (mode === 'vignette') {
-        if (!VigMod) return { mod: null, err: '未加载 03 Non Combat Theater Bundle，无法预览微过场动画' };
+        if (!VigMod) return { mod: null, err: '未加载 03-noncombat-theater-bundle.js，无法预览微过场动画' };
         const vt = extState.vigType;
         const title = doc.getElementById('ext-vig-title')?.value.trim() || '黑曜堡中庭';
         const weather = doc.getElementById('ext-vig-weather')?.value || 'dust';
@@ -3513,7 +3569,7 @@ const MVU_WORKSHOP_FRONTEND = (() => {
     _rootEl = root;
     _mounted = true;
 
-    const win = (doc && doc.defaultView) || (typeof window !== 'undefined' ? window : globalThis);
+    const win = resolveHostWin((doc && doc.defaultView) || null);
     if (typeof MONO_KERNEL.setHostWindow === 'function' && win) MONO_KERNEL.setHostWindow(win);
     MVU_DIALOG.setDocument(doc);
     _shellCleanup = bootWorkshopShell(doc);
