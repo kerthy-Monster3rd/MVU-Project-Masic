@@ -3129,8 +3129,17 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
   let _cqScratchImgData = null;
   let _cqScratchW = 0;
   let _cqScratchH = 0;
+  function resolveHostWin() {
+    if (A && typeof A.resolveHostWin === 'function') return A.resolveHostWin();
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    if (typeof window !== 'undefined' && window) return window;
+    return typeof globalThis !== 'undefined' ? globalThis : {};
+  }
   function getCqEngine() {
-    return (typeof globalThis !== 'undefined' && globalThis.CQPixelEngine)
+    const hw = resolveHostWin();
+    return (hw && hw.CQPixelEngine)
+      || (typeof globalThis !== 'undefined' && globalThis.CQPixelEngine)
       || (typeof window !== 'undefined' && window.CQPixelEngine) || null;
   }
   function drawCqRigAssetOnMain(ctx, rig, cx, cy, maxW, maxH, opts = {}) {
@@ -3253,7 +3262,9 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
 
   function lookupSpriteBankEntry(unitName, scopeId) {
     try {
-      const bank = (typeof globalThis !== 'undefined' && globalThis.__MVU_SPRITE_BANK__)
+      const hw = resolveHostWin();
+      const bank = (hw && hw.__MVU_SPRITE_BANK__)
+        || (typeof globalThis !== 'undefined' && globalThis.__MVU_SPRITE_BANK__)
         || (typeof window !== 'undefined' && window.__MVU_SPRITE_BANK__);
       if (!bank || typeof bank.get !== 'function') return null;
       const raw = String(unitName || '').trim();
