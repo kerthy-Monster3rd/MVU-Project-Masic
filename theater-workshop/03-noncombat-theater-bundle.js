@@ -358,8 +358,23 @@ const CHARACTER_MODULE = ((K, P) => {
   'use strict';
 
   const RENDERER_VER = '3.1.0-pure-cq-lazy';
-  const getEngine = () => (typeof CQPixelEngine !== 'undefined' ? CQPixelEngine : (typeof globalThis !== 'undefined' ? globalThis.CQPixelEngine || null : null));
-  const getRigLib = () => (typeof MVU_CHARACTER_RIG_LIB !== 'undefined' ? MVU_CHARACTER_RIG_LIB : (typeof globalThis !== 'undefined' ? globalThis.MVU_CHARACTER_RIG_LIB || null : null));
+  const resolveHostWin = () => {
+    if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') return ATOMIC_UTILS.resolveHostWin();
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    if (typeof window !== 'undefined' && window) return window;
+    return typeof globalThis !== 'undefined' ? globalThis : {};
+  };
+  const getEngine = () => {
+    if (typeof CQPixelEngine !== 'undefined') return CQPixelEngine;
+    const hw = resolveHostWin();
+    return (hw && hw.CQPixelEngine) || (typeof globalThis !== 'undefined' ? globalThis.CQPixelEngine || null : null);
+  };
+  const getRigLib = () => {
+    if (typeof MVU_CHARACTER_RIG_LIB !== 'undefined') return MVU_CHARACTER_RIG_LIB;
+    const hw = resolveHostWin();
+    return (hw && hw.MVU_CHARACTER_RIG_LIB) || (typeof globalThis !== 'undefined' ? globalThis.MVU_CHARACTER_RIG_LIB || null : null);
+  };
   let _cqRenderer = null;
   const getCqRenderer = () => {
     const E = getEngine();
@@ -524,7 +539,7 @@ const CHARACTER_MODULE = ((K, P) => {
 
   // --- 零耦合跨模块精灵银行 (__MVU_SPRITE_BANK__ V2) ---
   function getSpriteBank() {
-    const root = typeof globalThis !== 'undefined' ? globalThis : {};
+    const root = resolveHostWin();
     if (!root.__MVU_SPRITE_BANK__) root.__MVU_SPRITE_BANK__ = new Map();
     return root.__MVU_SPRITE_BANK__;
   }
@@ -971,9 +986,28 @@ const CHARACTER_MODULE = ((K, P) => {
 /* ==================== L2 · MVU_NONCOMBAT_ACTOR_HELPER (v1.0.0 · 软接入骨架与木牌银行) ==================== */
 const MVU_NONCOMBAT_ACTOR_HELPER = ((K, A, WA, CharMod) => {
   'use strict';
-  const getBridge = () => (typeof MVU_ASSET_BRIDGE !== 'undefined' ? MVU_ASSET_BRIDGE : (typeof globalThis !== 'undefined' ? globalThis.MVU_ASSET_BRIDGE || null : null));
-  const getEngine = () => (typeof CQPixelEngine !== 'undefined' ? CQPixelEngine : (typeof globalThis !== 'undefined' ? globalThis.CQPixelEngine || null : null));
-  const getRigLib = () => (typeof MVU_CHARACTER_RIG_LIB !== 'undefined' ? MVU_CHARACTER_RIG_LIB : (typeof globalThis !== 'undefined' ? globalThis.MVU_CHARACTER_RIG_LIB || null : null));
+  const resolveHostWin = () => {
+    if (A && typeof A.resolveHostWin === 'function') return A.resolveHostWin();
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    if (typeof window !== 'undefined' && window) return window;
+    return typeof globalThis !== 'undefined' ? globalThis : {};
+  };
+  const getBridge = () => {
+    if (typeof MVU_ASSET_BRIDGE !== 'undefined') return MVU_ASSET_BRIDGE;
+    const hw = resolveHostWin();
+    return (hw && hw.MVU_ASSET_BRIDGE) || (typeof globalThis !== 'undefined' ? globalThis.MVU_ASSET_BRIDGE || null : null);
+  };
+  const getEngine = () => {
+    if (typeof CQPixelEngine !== 'undefined') return CQPixelEngine;
+    const hw = resolveHostWin();
+    return (hw && hw.CQPixelEngine) || (typeof globalThis !== 'undefined' ? globalThis.CQPixelEngine || null : null);
+  };
+  const getRigLib = () => {
+    if (typeof MVU_CHARACTER_RIG_LIB !== 'undefined') return MVU_CHARACTER_RIG_LIB;
+    const hw = resolveHostWin();
+    return (hw && hw.MVU_CHARACTER_RIG_LIB) || (typeof globalThis !== 'undefined' ? globalThis.MVU_CHARACTER_RIG_LIB || null : null);
+  };
 
   function resolveActiveScopeId() {
     const Bridge = getBridge();
@@ -998,12 +1032,42 @@ const MVU_NONCOMBAT_ACTOR_HELPER = ((K, A, WA, CharMod) => {
 
   function resolveBankEntry(name, scopeId) {
     try {
-      const root = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : null);
-      const bank = root && root.__MVU_SPRITE_BANK__;
-      if (!bank || typeof bank.resolve !== 'function') return null;
-      const cleanName = A && typeof A.stripCampSuffix === 'function' ? A.stripCampSuffix(name) : String(name || '').trim();
-      if (!cleanName) return null;
-      return bank.resolve(cleanName, { scopeId: scopeId || resolveActiveScopeId() }) || null;
+      const hw = resolveHostWin();
+      const bank = (hw && hw.__MVU_SPRITE_BANK__)
+        || (typeof globalThis !== 'undefined' && globalThis.__MVU_SPRITE_BANK__)
+        || (typeof window !== 'undefined' && window.__MVU_SPRITE_BANK__);
+      if (!bank) return null;
+      const rawName = String(name || '').trim();
+      const cleanName = A && typeof A.stripCampSuffix === 'function' ? A.stripCampSuffix(rawName) : rawName;
+      if (!rawName && !cleanName) return null;
+      const activeScope = scopeId || resolveActiveScopeId();
+      if (typeof bank.resolve === 'function') {
+        return bank.resolve(cleanName || rawName, { scopeId: activeScope }) || null;
+      }
+      if (typeof bank.get !== 'function') return null;
+      const aliases = (bank.__aliases && typeof bank.__aliases.get === 'function') ? bank.__aliases : null;
+      const lookupDirect = (k) => {
+        if (!k) return null;
+        const direct = bank.get(k);
+        if (direct) return direct;
+        if (aliases) {
+          const canon = aliases.get(k);
+          if (canon) return bank.get(canon) || null;
+        }
+        return null;
+      };
+      const names = cleanName && cleanName !== rawName ? [cleanName, rawName] : [cleanName || rawName];
+      if (activeScope) {
+        for (const n of names) {
+          const hit = lookupDirect(`${activeScope}::${n}`);
+          if (hit) return hit;
+        }
+      }
+      for (const n of names) {
+        const hit = lookupDirect(n);
+        if (hit) return hit;
+      }
+      return null;
     } catch (_) {
       return null;
     }
@@ -1221,7 +1285,12 @@ const MVU_NONCOMBAT_PARSER = ((K, A, WA) => {
     const stat = K.isObj(floorCtx?.statData) ? floorCtx.statData : (K.isObj(floorCtx?.rawStat) ? floorCtx.rawStat : (K.isObj(scene?.statData) ? scene.statData : {}));
     const hero = extractHeroUnit(stat, scene);
 
-    const hostWin = floorCtx?.hostWin || (typeof window !== 'undefined' ? window : null);
+    const hostWin = floorCtx?.hostWin || (() => {
+      if (A && typeof A.resolveHostWin === 'function') return A.resolveHostWin();
+      try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+      try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+      return typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
+    })();
     const floorId = Number.isFinite(Number(floorCtx?.floorId)) ? Number(floorCtx.floorId) : -1;
     const settleDetect = A.detectSettlement(parsed, hostWin, floorId);
     const isSettlement = Boolean(
@@ -1479,11 +1548,7 @@ const CHECK_MODULE = ((K, P, WA, Helper) => {
     return { active: simMs < (durMs || getDurationMs(stageData)), beatIdx: bIdx, landed };
   }
 
-  function clearCache() {
-    K.releaseCanvas(_lootScratchCv);
-    _lootScratchCv = null; _lootImgData = null; _lootW = 0; _lootH = 0;
-    if (_lootRigRenderer) { try { if (typeof _lootRigRenderer.dispose === 'function') _lootRigRenderer.dispose(); } catch (_) {} _lootRigRenderer = null; }
-  }
+  function clearCache() {}
 
   return { MODULE_VER, normalizeData, getDurationMs, getPreviewMs, getTriggers, renderFrame, clearCache };
 })(MONO_KERNEL, MVU_NONCOMBAT_PARSER, WORLD_ADAPTERS, MVU_NONCOMBAT_ACTOR_HELPER);
@@ -1494,8 +1559,16 @@ const LOOT_MODULE = ((K, P, WA, Helper) => {
   'use strict';
   const MODULE_VER = '1.1.0-loot-worldpack';
   let _lootRigRenderer = null, _lootScratchCv = null, _lootImgData = null, _lootW = 0, _lootH = 0;
+  function resolveHostWin() {
+    if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') return ATOMIC_UTILS.resolveHostWin();
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    if (typeof window !== 'undefined' && window) return window;
+    return typeof globalThis !== 'undefined' ? globalThis : {};
+  }
   function drawCustomItemRig(ctx, rig, x, y, boxSize) {
-    const Engine = (typeof CQPixelEngine !== 'undefined' ? CQPixelEngine : (typeof globalThis !== 'undefined' ? globalThis.CQPixelEngine || null : null));
+    const hw = resolveHostWin();
+    const Engine = (typeof CQPixelEngine !== 'undefined' ? CQPixelEngine : ((hw && hw.CQPixelEngine) || (typeof globalThis !== 'undefined' ? globalThis.CQPixelEngine || null : null)));
     if (!Engine || !rig || !ctx) return false;
     if (!_lootRigRenderer) _lootRigRenderer = Engine.createRenderer();
     const res = _lootRigRenderer.renderToBuffer(rig, { pixelScale: 2, outlineMode: rig.outlineMode || 'cq02', outlineRatio: rig.outlineRatio || 0.2 });
@@ -1646,7 +1719,11 @@ const LOOT_MODULE = ((K, P, WA, Helper) => {
     return { active: simMs < (durMs || getDurationMs(stageData)), mode };
   }
 
-  function clearCache() {}
+  function clearCache() {
+    K.releaseCanvas(_lootScratchCv);
+    _lootScratchCv = null; _lootImgData = null; _lootW = 0; _lootH = 0;
+    if (_lootRigRenderer) { try { if (typeof _lootRigRenderer.dispose === 'function') _lootRigRenderer.dispose(); } catch (_) {} _lootRigRenderer = null; }
+  }
 
   return { MODULE_VER, normalizeData, getDurationMs, getPreviewMs, getTriggers, renderFrame, clearCache };
 })(MONO_KERNEL, MVU_NONCOMBAT_PARSER, WORLD_ADAPTERS, MVU_NONCOMBAT_ACTOR_HELPER);
