@@ -3,8 +3,15 @@
 
 const MONO_KERNEL = (() => {
 const KERNEL_VER = '10.2.3-shared-atomic';
-let _hostWin = typeof window !== 'undefined' ? window : globalThis;
-let _hostDoc = typeof document !== 'undefined' ? document : null;
+let _hostWin = (() => {
+  try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+  try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+  return typeof window !== 'undefined' ? window : globalThis;
+})();
+let _hostDoc = (() => {
+  try { if (_hostWin && _hostWin.document) return _hostWin.document; } catch (_) {}
+  return typeof document !== 'undefined' ? document : null;
+})();
 function setHostWindow(w) { if (w) { _hostWin = w; _hostDoc = w.document || _hostDoc; } }
 
 const PALETTES = {
@@ -1339,12 +1346,27 @@ const ATOMIC_UTILS = ((K) => {
     return { prevVars: null, isBaselineLost: false };
   }
 
+  function resolveHostWin(preferredWin) {
+    if (preferredWin && typeof preferredWin === 'object') {
+      try { if (preferredWin.top && preferredWin.top.localStorage) return preferredWin.top; } catch (_) {}
+      return preferredWin;
+    }
+    try {
+      if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top;
+    } catch (_) {}
+    try {
+      if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top;
+    } catch (_) {}
+    if (typeof window !== 'undefined' && window) return window;
+    return typeof globalThis !== 'undefined' ? globalThis : {};
+  }
+
   return {
     safeInt, stripItemName, QUALITY_RULES, parseQualityTier, classifyWeaponWeight,
     ORTHO_AXES, extractOrthoTags, parseRollFormula, parseDamageBreakdown,
     parseBuffPool, parseUnitStatusString, classifyArchetype, inferBiomeAndAtmo,
     parseTimebarText, stripCampSuffix, normalizeWorldDomain, detectSettlement, normalizeTurnDelta, detectVignetteDiff, normalizeCharacterProfile,
-    readFloorVarsSync, findPrevAiFloorVars
+    readFloorVarsSync, findPrevAiFloorVars, resolveHostWin
   };
 })(MONO_KERNEL);
 
@@ -1645,10 +1667,14 @@ const MVU_ASSET_BRIDGE = ((K, A, WA) => {
   const STORAGE_KEY_SPRITES = 'MVU_ASSET_SPRITE_BANK_V2';
   const EVENT_PACK_CHANGED = 'mvu:world-pack-changed';
   const EVENT_SPRITE_CHANGED = 'mvu:sprite-bank-changed';
+  const EVENT_CORE_READY = 'mvu:core-ready';
   const VALID_SLOTS = new Set(['items', 'weaponVariants', 'vfx']);
 
-  let _hostWin = typeof window !== 'undefined' ? window : globalThis;
+  let _hostWin = A.resolveHostWin();
   let _storageBoundWin = null;
+  let _coreReadyBoundWin = null;
+  let _backupRegisteredCore = null;
+  let _wantBackupRegister = false;
   const _packStore = new Map();   // packId -> MVU_WORLD_PACK_V2 pure JSON
   const _spriteStore = new Map(); // cleanName -> { schema, name, rig, dna, meta, updatedAt }
   const _listeners = { pack: new Set(), sprite: new Set() };
@@ -2263,8 +2289,29 @@ const MVU_ASSET_BRIDGE = ((K, A, WA) => {
     hydrate(_hostWin, { registerBackup: false, bindStorage: false });
   }
 
+  function tryRegisterBackupKeys() {
+    try {
+      const Core = _hostWin?.__MVU_CORE__;
+      if (!Core || typeof Core.registerBackupKey !== 'function') return false;
+      if (_backupRegisteredCore === Core) return true;
+      Core.registerBackupKey(STORAGE_KEY_PACKS);
+      Core.registerBackupKey(STORAGE_KEY_SPRITES);
+      Core.registerBackupKey('MVU_CUSTOM_PROC_PARTS_V2');
+      _backupRegisteredCore = Core;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function _onCoreReady() {
+    if (!_wantBackupRegister) return;
+    tryRegisterBackupKeys();
+  }
+
   function hydrate(hostWin, opts = {}) {
     if (hostWin) _hostWin = hostWin;
+    else if (!_hostWin) _hostWin = A.resolveHostWin();
     const ls = getStorage();
     if (ls) {
       // 1) 水合世界观资产包（同时卸载已被其他页删除的旧自定义包）
@@ -2321,14 +2368,15 @@ const MVU_ASSET_BRIDGE = ((K, A, WA) => {
     }
 
     if (opts.registerBackup !== false) {
-      try {
-        const Core = _hostWin?.__MVU_CORE__;
-        if (Core && typeof Core.registerBackupKey === 'function') {
-          Core.registerBackupKey(STORAGE_KEY_PACKS);
-          Core.registerBackupKey(STORAGE_KEY_SPRITES);
-          Core.registerBackupKey('MVU_CUSTOM_PROC_PARTS_V2');
+      _wantBackupRegister = true;
+      tryRegisterBackupKeys();
+      if (_hostWin && _coreReadyBoundWin !== _hostWin && typeof _hostWin.addEventListener === 'function') {
+        if (_coreReadyBoundWin && typeof _coreReadyBoundWin.removeEventListener === 'function') {
+          try { _coreReadyBoundWin.removeEventListener(EVENT_CORE_READY, _onCoreReady); } catch (_) {}
         }
-      } catch (_) {}
+        _hostWin.addEventListener(EVENT_CORE_READY, _onCoreReady);
+        _coreReadyBoundWin = _hostWin;
+      }
     }
 
     emitEvent(EVENT_PACK_CHANGED, { action: 'hydrate' });
@@ -2342,6 +2390,12 @@ const MVU_ASSET_BRIDGE = ((K, A, WA) => {
       try { _storageBoundWin.removeEventListener('mvu:suite-config-imported', _onSuiteConfigImported); } catch (_) {}
     }
     _storageBoundWin = null;
+    if (_coreReadyBoundWin && typeof _coreReadyBoundWin.removeEventListener === 'function') {
+      try { _coreReadyBoundWin.removeEventListener(EVENT_CORE_READY, _onCoreReady); } catch (_) {}
+    }
+    _coreReadyBoundWin = null;
+    _backupRegisteredCore = null;
+    _wantBackupRegister = false;
     _listeners.pack.clear();
     _listeners.sprite.clear();
     K.releaseCanvas(_bridgeScratchCv);
