@@ -1,0 +1,28 @@
+{
+  "type": "script",
+  "id": "e9f1a2b3-4c5d-6e7f-8a9b-0c1d2e3f4a5b",
+  "name": "MVU 独立像素渲染引擎 v7.8.40-render（v8.1.0三态结算卡/基线与结算行原生渲染）",
+  "info": "v7.8.40-render 规则集 v8.1.0 兼容升级（保留同 ID 平滑覆盖）：1) parseFightData 与 renderFightCard 原生适配 v8.1.0 三态 <fight>（类型: 结算 独立走翡翠金 SETTLEMENT 卡片与宝箱舞台，不再误判为红框战斗卡）；2) 战斗面板新增原生渲染「基线:」与「结算:」行，杜绝精力/充能消耗与首轮基线静默丢失；3) classifyMoveIntent 补齐 v8.1.0 三轴正交词（召唤/异变/精神/毒/控制/弹幕）映射。",
+  "enabled": true,
+  "button": {
+    "enabled": false,
+    "buttons": []
+  },
+  "data": {},
+  "_syncMeta": {
+    "distFile": "script-MVU独立像素渲染引擎-v7.8.40-render.json",
+    "originalId": "e9f1a2b3-4c5d-6e7f-8a9b-0c1d2e3f4a5b",
+    "keyOrder": [
+      "type",
+      "id",
+      "name",
+      "content",
+      "info",
+      "enabled",
+      "button",
+      "data"
+    ],
+    "indent": "  ",
+    "trailingNewline": false
+  }
+}

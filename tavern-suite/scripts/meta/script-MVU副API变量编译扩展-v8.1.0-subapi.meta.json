@@ -1,0 +1,28 @@
+{
+  "type": "script",
+  "id": "f4c8e2a1-8000-4b9c-9d3e-1a2b3c4d8000",
+  "name": "MVU 独立副 API 变量编译扩展 v8.1.0-subapi（v8.1.0规则集提示词对齐/平滑迁移）",
+  "info": "v8.1.0-subapi 规则集对齐升级（保留同 ID 平滑覆盖）：1) 同步 v8.1.0 规则集大修——升级内置核心宪章（三态<fight>真源优先级与 Core v7.8.44 全量托管滤网）、异质造物与高频防错补丁（道具四分边界/主角禁入角色与战斗.友方/纯点数盾载具/免死锁1HP/底线禁入状态Buff/战斗字段纯度）、贴脸尾锚与脱书兜底法典；2) configVer 升至 810，自动无痛迁移 v8.0.0~v8.0.9 未修改的默认提示词（已手动魔改的提示词绝不覆盖，导入旧备份同样自动迁移）。",
+  "enabled": true,
+  "button": {
+    "enabled": false,
+    "buttons": []
+  },
+  "data": {},
+  "_syncMeta": {
+    "distFile": "script-MVU副API变量编译扩展-v8.1.0-subapi.json",
+    "originalId": "f4c8e2a1-8000-4b9c-9d3e-1a2b3c4d8000",
+    "keyOrder": [
+      "type",
+      "id",
+      "name",
+      "content",
+      "info",
+      "enabled",
+      "button",
+      "data"
+    ],
+    "indent": "  ",
+    "trailingNewline": false
+  }
+}

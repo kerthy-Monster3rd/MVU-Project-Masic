@@ -1,0 +1,28 @@
+{
+  "type": "script",
+  "id": "d8b9c0e1-2345-6789-abcd-ef0123456789",
+  "name": "MVU HD-2D 地图与角色志扩展 v7.8.36-atlas（配置热重载/手机顶栏Toast避让）",
+  "info": "v7.8.36-atlas Wave 5B 封板升级（保留同 ID 平滑覆盖）：1) 注册 Core.registerBackupKey 并监听 mvu:suite-config-imported，导入全家桶配置后原地热重载独立浮标偏好（免刷新且防旧内存覆写）；2) .mvu-atlas-toast-stack 下移至 calc(54px + env(safe-area-inset-top, 0px)) 避让手机 SillyTavern 顶部导航栏。",
+  "enabled": true,
+  "button": {
+    "enabled": false,
+    "buttons": []
+  },
+  "data": {},
+  "_syncMeta": {
+    "distFile": "script-MVU-HD2D地图与面板扩展-v7.8.36-atlas.json",
+    "originalId": "d8b9c0e1-2345-6789-abcd-ef0123456789",
+    "keyOrder": [
+      "type",
+      "id",
+      "name",
+      "content",
+      "info",
+      "enabled",
+      "button",
+      "data"
+    ],
+    "indent": "  ",
+    "trailingNewline": false
+  }
+}

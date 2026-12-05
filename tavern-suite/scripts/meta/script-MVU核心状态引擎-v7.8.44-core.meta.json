@@ -1,0 +1,28 @@
+{
+  "type": "script",
+  "id": "c7a8b9d0-1234-4567-89ab-cdef01234567",
+  "name": "MVU 核心状态引擎 v7.8.44-core（滑屏浮球零回流/融合皮肤接管感知/向导细分）",
+  "info": "v7.8.44-core Wave 8A 封板升级（保留同 ID 平滑覆盖）：1) 缓存浮球吸边坐标并对 syncBackdropViewport 与 clampFabPosition 补齐隐藏态及同尺寸早退，消除手机滑屏无效 localStorage 读取与强制回流；2) 总控台模块 03 复用 Render.getActiveCardSkin() 补齐外部融合皮肤接管提示、直跳剧场设置与换肤告警；3) 3 步开局向导细分规则书 partial/mixed/缺副API 状态文案。",
+  "enabled": true,
+  "button": {
+    "enabled": false,
+    "buttons": []
+  },
+  "data": {},
+  "_syncMeta": {
+    "distFile": "script-MVU核心状态引擎-v7.8.44-core.json",
+    "originalId": "c7a8b9d0-1234-4567-89ab-cdef01234567",
+    "keyOrder": [
+      "type",
+      "id",
+      "name",
+      "content",
+      "info",
+      "enabled",
+      "button",
+      "data"
+    ],
+    "indent": "  ",
+    "trailingNewline": false
+  }
+}
