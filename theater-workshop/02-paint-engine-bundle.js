@@ -6100,8 +6100,34 @@ const MVU_PART_LIB = ((Engine) => {
   let _disableBuiltin = false;
 
   function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  const EVENT_SUITE_IMPORTED = 'mvu:suite-config-imported';
+  const UNBIND_SYM = Symbol.for('mvu.partLib.suiteImportUnbind');
   const _memStore = new Map();
   let _storageAdapter = null;
+  let _hostWin = null;
+  let _eventBoundWin = null;
+
+  function resolveHostWin(preferredWin) {
+    if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') {
+      return ATOMIC_UTILS.resolveHostWin(preferredWin);
+    }
+    if (preferredWin && typeof preferredWin === 'object') {
+      try { if (preferredWin.top && preferredWin.top.localStorage) return preferredWin.top; } catch (_) {}
+      return preferredWin;
+    }
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    return typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
+  }
+
+  function getHostStorage() {
+    try {
+      const hw = _hostWin || resolveHostWin();
+      if (hw && hw.localStorage) return hw.localStorage;
+    } catch (_) {}
+    return null;
+  }
+
   function setStorage(adapter) {
     _storageAdapter = (adapter && typeof adapter.getItem === 'function' && typeof adapter.setItem === 'function') ? adapter : null;
   }
@@ -6111,6 +6137,8 @@ const MVU_PART_LIB = ((Engine) => {
       const v = MVU_ASSET_BRIDGE.readStorageItem(key);
       if (v !== null) return v;
     }
+    const ls = getHostStorage();
+    if (ls) { try { return ls.getItem(key); } catch (_) {} }
     return _memStore.has(key) ? _memStore.get(key) : null;
   }
   function writeStore(key, val) {
@@ -6118,8 +6146,10 @@ const MVU_PART_LIB = ((Engine) => {
     _memStore.set(key, str);
     if (_storageAdapter) { try { _storageAdapter.setItem(key, str); return; } catch (_) {} }
     if (typeof MVU_ASSET_BRIDGE !== 'undefined' && typeof MVU_ASSET_BRIDGE.writeStorageItem === 'function') {
-      MVU_ASSET_BRIDGE.writeStorageItem(key, str);
+      if (MVU_ASSET_BRIDGE.writeStorageItem(key, str)) return;
     }
+    const ls = getHostStorage();
+    if (ls) { try { ls.setItem(key, str); } catch (_) {} }
   }
   function persist() {
     try {
@@ -6421,7 +6451,42 @@ const MVU_PART_LIB = ((Engine) => {
   function resetToDefault() { _parts.clear(); _disableBuiltin = false; persist(); return true; }
   function getPart(keyOrId) { return _parts.get(String(keyOrId || '').replace(/^cpart:/, '')) || null; }
   function listParts(slot = null) { const all = Array.from(_parts.values()); return slot ? all.filter(p => p.slot === slot) : all; }
-  function hydrate() {
+  function _onSuiteConfigImported(e) {
+    const keys = e && e.detail && Array.isArray(e.detail.keys) ? e.detail.keys : null;
+    if (keys && keys.length > 0 && !keys.includes(STORAGE_KEY) && !keys.includes(DISABLE_BUILTIN_KEY)) return;
+    hydrate();
+  }
+
+  function unbindEvents() {
+    const bound = _eventBoundWin;
+    if (bound && typeof bound.removeEventListener === 'function') {
+      try { bound.removeEventListener(EVENT_SUITE_IMPORTED, _onSuiteConfigImported); } catch (_) {}
+      try { if (bound[UNBIND_SYM] === unbindEvents) delete bound[UNBIND_SYM]; } catch (_) {}
+    }
+    _eventBoundWin = null;
+  }
+
+  function bindEvents(hostWin) {
+    const target = hostWin || _hostWin || resolveHostWin();
+    if (!target || typeof target.addEventListener !== 'function') return unbindEvents;
+    if (_eventBoundWin === target) return unbindEvents;
+    if (_eventBoundWin) unbindEvents();
+    try {
+      const prevUnbind = target[UNBIND_SYM];
+      if (typeof prevUnbind === 'function' && prevUnbind !== unbindEvents) prevUnbind();
+    } catch (_) {}
+    _hostWin = target;
+    target.addEventListener(EVENT_SUITE_IMPORTED, _onSuiteConfigImported);
+    _eventBoundWin = target;
+    try { target[UNBIND_SYM] = unbindEvents; } catch (_) {}
+    return unbindEvents;
+  }
+
+  function hydrate(hostWin) {
+    if (hostWin) {
+      _hostWin = hostWin;
+      bindEvents(hostWin);
+    }
     try {
       _disableBuiltin = readStore(DISABLE_BUILTIN_KEY) === '1';
       const arr = JSON.parse(readStore(STORAGE_KEY) || '[]');
@@ -6430,12 +6495,15 @@ const MVU_PART_LIB = ((Engine) => {
     } catch (_) {}
     return _parts.size;
   }
+  function destroy() { unbindEvents(); }
   hydrate();
+  bindEvents();
   return {
     LIB_VER, STORAGE_KEY, DISABLE_BUILTIN_KEY, VALID_SLOTS, SLOT_LABELS, setStorage,
     isBuiltinDisabled, setBuiltinDisabled, countOpaquePixels, computeGridHash, inferSlotForLayer,
     encodeChildAnchor, buildDefaultPartAnchors, analyzeRigAnatomy, trimGrid, inspectSplittableRig,
-    addPart, importRigLayersAsParts, removePart, resetToDefault, getPart, listParts, hydrate
+    addPart, importRigLayersAsParts, removePart, resetToDefault, getPart, listParts, hydrate,
+    bindEvents, unbindEvents, destroy
   };
 })(CQPixelEngine);
 
@@ -8353,8 +8421,12 @@ const MVU_SUBAPI_PAINTER = ((Engine) => {
     if (_hostAdapter && typeof _hostAdapter.getHostWin === 'function') {
       try { return _hostAdapter.getHostWin() || globalThis; } catch (_) {}
     }
-    try { if (typeof globalThis !== 'undefined' && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
-    return typeof globalThis !== 'undefined' ? globalThis : {};
+    if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') {
+      return ATOMIC_UTILS.resolveHostWin();
+    }
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    return typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
   }
 
   function loadPainterConfig() {
