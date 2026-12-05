@@ -1,0 +1,223 @@
+[
+  {
+    "id": "d6630001-6d76-4575-6601-000000000001",
+    "scriptName": "[Dramatron v6.6.3] 显示美化 · 导演手记折叠 (<director_notes>)（防未闭合吞正文·同肤联动）",
+    "findRegex": "/<director_notes[^>]*>(?:((?:(?!<director_notes\\b)[\\s\\S])*?)<\\/director_notes\\s*>|([\\s\\S]*?)(?=\\r?\\n\\s*\\r?\\n|\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "\n\n<details class=\"dramatron-director-fold\" style=\"margin:6px 0;padding:6px 10px;border-left:3px solid var(--dramatron-gold,#d4a853);background:var(--dramatron-panel-alpha,rgba(20,24,28,0.68));color:var(--dramatron-txt,inherit);border-radius:3px;font-size:0.86em;\"><summary style=\"cursor:pointer;font-weight:700;color:var(--dramatron-gold,#d4a853);user-select:none;\">🎬 导演手记（点击展开）</summary><div style=\"margin-top:6px;white-space:pre-wrap;line-height:1.5;opacity:0.9;\">$1$2</div></details>\n\n",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": false,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+  },
+  {
+    "id": "d6630002-6d76-4575-6602-000000000002",
+    "scriptName": "[Dramatron v6.6.3] 显示美化 · 单行场记板 (<time>)（兼容MVU环境读取·同肤联动）",
+    "findRegex": "/<time[^>]*>(?:((?:(?!<time\\b)[\\s\\S])*?)<\\/time\\s*>|([^\\r\\n]*))/gi",
+    "replaceString": "\n\n<div class=\"dramatron-time-bar\" style=\"margin:6px 0;padding:5px 10px;border-left:3px solid var(--dramatron-gold,#d4a853);background:var(--dramatron-panel-alpha,rgba(20,24,28,0.68));color:var(--dramatron-txt,inherit);border-radius:3px;font-size:0.84em;font-weight:700;line-height:1.45;\">⏱ $1$2</div>\n\n",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": false,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+  },
+  {
+    "id": "d6630003-6d76-4575-6603-000000000003",
+    "scriptName": "[Dramatron v6.6.3] 显示美化 · 平行世界折叠 (<world>)（防未闭合·同肤联动）",
+    "findRegex": "/<world[^>]*>(?:((?:(?!<world\\b)[\\s\\S])*?)<\\/world\\s*>|([\\s\\S]*?)(?=\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "\n\n<details class=\"dramatron-world-fold\" style=\"margin:6px 0;padding:6px 10px;border-left:3px solid var(--dramatron-cyan,#38f2ff);border-top:1px dashed var(--dramatron-cyan-dim,rgba(56,242,255,0.45));background:var(--dramatron-world-alpha,rgba(8,16,24,0.68));color:var(--dramatron-txt,inherit);border-radius:3px;font-size:0.88em;\"><summary style=\"cursor:pointer;font-weight:700;color:var(--dramatron-cyan,#38f2ff);user-select:none;\">🌐 平行蒙太奇 · 另一幕（点击展开）</summary><div style=\"margin-top:6px;white-space:pre-wrap;line-height:1.6;\">$1$2</div></details>\n\n",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": false,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+  },
+  {
+    "id": "d6630004-6d76-4575-6604-000000000004",
+    "scriptName": "[Dramatron v6.6.3] 提示词去噪 · 剥离旧导演手记 (<director_notes> D2+·默认常开·省Token防漂移)",
+    "findRegex": "/\\s*<director_notes[^>]*>(?:(?:(?!<director_notes\\b)[\\s\\S])*?<\\/director_notes\\s*>|[\\s\\S]*?(?=\\r?\\n\\s*\\r?\\n|\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": false,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": 2,
+    "maxDepth": null
+  },
+  {
+    "id": "d6630005-6d76-4575-6605-000000000005",
+    "scriptName": "[Dramatron v6.6.3] 提示词去噪 · 剥离旧场记板 (<time> D10+·默认关闭·超百楼长局可选)",
+    "findRegex": "/\\s*<time[^>]*>(?:(?:(?!<time\\b)[\\s\\S])*?<\\/time\\s*>|[^\\r\\n]*)/gi",
+    "replaceString": "",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": true,
+    "markdownOnly": false,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": 10,
+    "maxDepth": null
+  },
+  {
+    "id": "d6630006-6d76-4575-6606-000000000006",
+    "scriptName": "[Dramatron v6.6.3] 提示词去噪 · 剥离旧平行蒙太奇 (<world> D6+·默认关闭·开平行世界跑长局可选)",
+    "findRegex": "/\\s*<world[^>]*>(?:(?:(?!<world\\b)[\\s\\S])*?<\\/world\\s*>|[\\s\\S]*?(?=\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": true,
+    "markdownOnly": false,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": 6,
+    "maxDepth": null
+  },
+  {
+    "id": "a7300001-6d76-4575-8001-000000000001",
+    "scriptName": "[MVU v8.0.3] 哑占位 · HUD状态槽 (<UpdateVariable>)（原生隐身防裸奔·成对代码围栏吞并·防吞闭合标签）",
+    "findRegex": "/(?:^|\\r?\\n)[ \\t]*```[^\\r\\n`]*\\r?\\n[ \\t]*<UpdateVariable[^>]*>(?:((?:(?!<UpdateVariable\\b)[\\s\\S])*?)<\\/UpdateVariable\\s*>|([\\s\\S]*?)(?=\\r?\\n[ \\t]*```|$))(?:(?:[ \\t]*\\r?\\n){0,2}[ \\t]*```[ \\t]*(?=\\r?\\n|$)|[ \\t]*$)|\\s*<UpdateVariable[^>]*>(?:((?:(?!<UpdateVariable\\b)[\\s\\S])*?)<\\/UpdateVariable\\s*>|([\\s\\S]*?)(?=\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "\n\n<pre class=\"mvu-slot mvu-tag-hud\" style=\"display:none;\">$1$2$3$4</pre>\n\n",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": false,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+  },
+  {
+    "id": "a7300002-6d76-4575-8002-000000000002",
+    "scriptName": "[MVU v8.0.1] 哑占位 · 战报与检定槽 (<fight>)（无渲染优雅降级·防未闭合吞正文）",
+    "findRegex": "/<fight[^>]*>(?:((?:(?!<fight\\b)[\\s\\S])*?)<\\/fight\\s*>|([\\s\\S]*?)(?=\\r?\\n\\s*\\r?\\n|\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "\n\n<pre class=\"mvu-slot mvu-tag-fight\" style=\"margin:6px 0;padding:6px 10px;border-left:3px solid var(--SmartThemeQuoteColor,#d4a853);background:var(--SmartThemeBlurTintColor,rgba(20,22,26,0.55));color:var(--SmartThemeBodyColor,inherit);font-size:0.85em;white-space:pre-wrap;\">$1$2</pre>\n\n",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": false,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+  },
+  {
+    "id": "a7300003-6d76-4575-8003-000000000003",
+    "scriptName": "[MVU v8.0.1] 哑占位 · 角色侦测槽 (<character>)（无渲染优雅降级·防未闭合吞正文）",
+    "findRegex": "/<character[^>]*>(?:((?:(?!<character\\b)[\\s\\S])*?)<\\/character\\s*>|([\\s\\S]*?)(?=\\r?\\n\\s*\\r?\\n|\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "\n\n<pre class=\"mvu-slot mvu-tag-character\" style=\"margin:6px 0;padding:6px 10px;border-left:3px solid var(--SmartThemeEmColor,#56b6c2);background:var(--SmartThemeBlurTintColor,rgba(20,22,26,0.55));color:var(--SmartThemeBodyColor,inherit);font-size:0.85em;white-space:pre-wrap;\">$1$2</pre>\n\n",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": true,
+    "promptOnly": false,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": null,
+    "maxDepth": null
+  },
+  {
+    "id": "a7300004-6d76-4575-8004-000000000004",
+    "scriptName": "[MVU v8.0.3] 提示词去噪 · 剥离历史变量 (D2+·单模开/双模关·留近1轮防漂移·含代码围栏清理)",
+    "findRegex": "/(?:^|\\r?\\n)[ \\t]*```[^\\r\\n`]*\\r?\\n[ \\t]*<UpdateVariable[^>]*>(?:(?:(?!<UpdateVariable\\b)[\\s\\S])*?<\\/UpdateVariable\\s*>|[\\s\\S]*?(?=\\r?\\n[ \\t]*```|$))(?:(?:[ \\t]*\\r?\\n){0,2}[ \\t]*```[ \\t]*(?=\\r?\\n|$)|[ \\t]*$)|\\s*<UpdateVariable[^>]*>(?:(?:(?!<UpdateVariable\\b)[\\s\\S])*?<\\/UpdateVariable\\s*>|[\\s\\S]*?(?=\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": false,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": 2,
+    "maxDepth": null
+  },
+  {
+    "id": "a7300013-6d76-4575-8013-000000000013",
+    "scriptName": "[MVU v8.0.3] 双模提示词去噪 · 剥离全部变量 (D0+·双API模式开/单API模式关·含代码围栏清理)",
+    "findRegex": "/(?:^|\\r?\\n)[ \\t]*```[^\\r\\n`]*\\r?\\n[ \\t]*<UpdateVariable[^>]*>(?:(?:(?!<UpdateVariable\\b)[\\s\\S])*?<\\/UpdateVariable\\s*>|[\\s\\S]*?(?=\\r?\\n[ \\t]*```|$))(?:(?:[ \\t]*\\r?\\n){0,2}[ \\t]*```[ \\t]*(?=\\r?\\n|$)|[ \\t]*$)|\\s*<UpdateVariable[^>]*>(?:(?:(?!<UpdateVariable\\b)[\\s\\S])*?<\\/UpdateVariable\\s*>|[\\s\\S]*?(?=\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": true,
+    "markdownOnly": false,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": 0,
+    "maxDepth": null
+  },
+  {
+    "id": "a7300006-6d76-4575-8006-000000000006",
+    "scriptName": "[MVU v8.0.1] 提示词去噪 · 剥离旧战报面板 (<fight> D4+·保留近2轮战报·防未闭合)",
+    "findRegex": "/\\s*<fight[^>]*>(?:(?:(?!<fight\\b)[\\s\\S])*?<\\/fight\\s*>|[\\s\\S]*?(?=\\r?\\n\\s*\\r?\\n|\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": false,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": 4,
+    "maxDepth": null
+  },
+  {
+    "id": "a7300012-6d76-4575-8012-000000000012",
+    "scriptName": "[MVU v8.0.1] 提示词去噪 · 剥离旧角色侦测卡 (<character> D4+·配合地图角色库默认开启·纯无图志卡可关)",
+    "findRegex": "/\\s*<character[^>]*>(?:(?:(?!<character\\b)[\\s\\S])*?<\\/character\\s*>|[\\s\\S]*?(?=\\r?\\n\\s*\\r?\\n|\\r?\\n<\\/?[a-zA-Z][\\w-]*\\b|$))/gi",
+    "replaceString": "",
+    "trimStrings": [],
+    "placement": [
+      2
+    ],
+    "disabled": false,
+    "markdownOnly": false,
+    "promptOnly": true,
+    "runOnEdit": true,
+    "substituteRegex": 0,
+    "minDepth": 4,
+    "maxDepth": null
+  }
+]
