@@ -20,8 +20,10 @@
   01-combat-bundle.js / 03-noncombat-theater-bundle.js (L2 战斗/非战剧场；对 02 保持可选软接入)
         ↓
   04-paint-frontend-bundle.js (UI 绘画工坊前端壳)
+        ↓
+  05-assembly-wire.js (L3 A/B 区总装接线层；对 00~04 与 A 区全局对象保持可选软探测)
   ```
-- **`00` / `01` / `02` / `03` 零前端 UI/DOM 耦合红线**：底层引擎严禁塞入前端弹窗、控制台 DOM 结构、页面样式表或工坊交互逻辑；所有 UI 模板、弹窗与样式必须严格隔离在 `04-paint-frontend-bundle.js` 中。
+- **`00` / `01` / `02` / `03` 零前端 UI/DOM 耦合红线**：底层引擎严禁塞入前端弹窗、控制台 DOM 结构、页面样式表或工坊交互逻辑；工坊 UI 模板、弹窗与样式严格隔离在 `04-paint-frontend-bundle.js` 中；`05-assembly-wire.js` 仅负责 A/B 区舞台挂接、事件桥接与工坊浮层外壳。
 - `tavern-suite/` 与 `theater-workshop/` 保持隔离目录边界，跨领域联动仅允许通过 `CONTRACTS.md` 登记的公开全局挂载、事件总线与存储键进行软桥接。
 
 ## 3. 【脚本修改红线】
@@ -37,7 +39,7 @@
 
 ## 4. 【契约先行红线】
 - 任何涉及以下跨模块契约的变更，动工前**必须先用 `/plan` 列出完整跨模块影响面**，并在改动落盘时**同步更新 `CONTRACTS.md`**：
-  - 全局挂载对象（`__MVU_CORE__`、`__MVU_RENDER__`、`__MVU_MAP_ATLAS__`、`__MVU_SUBAPI__`、`__MVU_SPRITE_BANK__` 等）与分层导出符号（`MONO_KERNEL`、`ATOMIC_UTILS`、`WORLD_ADAPTERS`、`MVU_ASSET_BRIDGE`、`CQPixelEngine`、`COMBAT_MODULE`、`NONCOMBAT_THEATER_PACK`、`MVU_WORKSHOP_FRONTEND` 等）。
+  - 全局挂载对象（`__MVU_CORE__`、`__MVU_RENDER__`、`__MVU_MAP_ATLAS__`、`__MVU_SUBAPI__`、`__MVU_SPRITE_BANK__`、`__MVU_MONO_THEATER__` 等）与分层导出符号（`MONO_KERNEL`、`ATOMIC_UTILS`、`WORLD_ADAPTERS`、`MVU_ASSET_BRIDGE`、`CQPixelEngine`、`COMBAT_MODULE`、`NONCOMBAT_THEATER_PACK`、`MVU_WORKSHOP_FRONTEND`、`MVU_THEATER_ASSEMBLY` 等）。
   - 共享事件名（`mvu:*`、`__MVU_CORE__.on()` 事件）与存储键（`MVU_*`、`SIMPLE_MVU_*`、`stat_data`、`__mvu_turn_delta`、`mvu_stat_json` 等）。
   - MVU v8.1.0 三轴正交词表（形态 / 属性 / 机制）、`<fight>` / `<character>` / `<UpdateVariable>` 标签约定及硬尾标。
 

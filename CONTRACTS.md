@@ -15,7 +15,7 @@
 | 世界书规则集 | `tavern-suite/worldbook/mvu-ruleset-v8.1.0-worldbook.json` | MVU v8.1.0 双模规则集（10 条目，UID 0~9） |
 | 正则合集 | `tavern-suite/regex/mvu-dramatron-regex-v8.0.3-allinone-13.json` | Dramatron v6.6.3 + MVU v8.0.1/v8.0.3 共 13 条正则 |
 | 对话预设 | `tavern-suite/preset/dramatron-v6.6.4-pure-st-native.json` | Dramatron v6.6.4 纯 ST 原生叙事预设 |
-| 像素剧场与绘画工坊 | `theater-workshop/00-*.js` ~ `04-*.js` | L1 → L1.5 → L2 → UI 单向分层前端/渲染引擎包 |
+| 像素剧场与绘画工坊 | `theater-workshop/00-*.js` ~ `05-*.js` | L1 → L1.5 → L2 → UI → L3 总装 单向分层前端/渲染与 A/B 接线包 |
 | 工程同步工具 | `tools/sync-scripts.mjs` | `unpack` / `pack` / `verify` 拆回包与语法/ID 校验工具 |
 
 ### 酒馆助手 4 脚本不可变 ID 表（`pack` 强制锁定）
@@ -73,18 +73,22 @@
   - Entry 契约（`schema: 'MVU_CHAR_TOKEN_V2'`）：必须包含 `drawSprite(ctx, centerX, groundY, pal, tone, frameState, opts)` 渲染函数；无命中时各剧场模块自动降级为 `portrait20`（20×20 头像）
 
 ### 1.6 辅助全局钩子与防双实例锁
-- `__MVU_MONO_THEATER__`：`core` 与 `render` 软探测的外部剧场运行时（`version` / `getPrefs()` / `enableCardSkin` / `openStudio()` 等），缺失时优雅降级。**规划（OVERHAUL 第 8 步）**：由新增的 `theater-workshop/05-assembly-wire.js` 总装层提供并经 `__MVU_RENDER__.setPixelTheater` 完成 A/B 区接线；落地时在此正式登记新文件、`__MVU_THEATER_ASSEMBLY_CLEANUP__` / `__MVU_THEATER_ASSEMBLY_OWNER__` 锁键与 `kind` → 剧场模块路由表。
+- `__MVU_MONO_THEATER__`：
+  - **提供方**：`theater-workshop/05-assembly-wire.js`（`MVU_THEATER_ASSEMBLY`，挂载于 `hostWin.__MVU_MONO_THEATER__`）
+  - **消费方**：`core`（诊断报告读取 `version` / `getPrefs()`）与 `render`（卡片皮肤与工坊入口探测 `getPrefs().enableCardSkin` / `openStudio()`），缺失时优雅降级。
+  - **导出成员**：`version`、`getPrefs()`、`setPref(key, val)`、`openStudio(opts?)`、`closeStudio()`、`getStatus()`、`enableCardSkin`（getter）
 - 清理与所有权锁（用于脚本热重载防重复绑定）：
   - `__MVU_RENDER_CLEANUP__` / `__MVU_RENDER_OWNER__`
   - `__MVU_MAP_ATLAS_CLEANUP__` / `__MVU_MAP_ATLAS_OWNER__`
   - `__MVU_SUBAPI_CLEANUP__` / `__MVU_SUBAPI_OWNER__`
+  - `__MVU_THEATER_ASSEMBLY_CLEANUP__` / `__MVU_THEATER_ASSEMBLY_OWNER__`（`05-assembly-wire.js` 总装层热重载清理与拥有权锁）
 
 ---
 
 ## 2. 剧场工坊分层导出契约（`theater-workshop/`）
 
-> **强制单向依赖方向**：`00 (L1 原子底座)` → `02 (L1.5 绘画引擎)` → `01 / 03 (L2 战斗/非战剧场)` → `04 (UI 绘画前端)`
-> `00` / `01` / `02` / `03` 严禁耦合前端弹窗或工作台 DOM/样式；`01` 与 `03` 对 `02` 的 `CQPixelEngine` 与 `__MVU_SPRITE_BANK__` 保持可选软接入（缺失自动降级）。
+> **强制单向依赖方向**：`00 (L1 原子底座)` → `02 (L1.5 绘画引擎)` → `01 / 03 (L2 战斗/非战剧场)` → `04 (UI 绘画前端)` → `05 (L3 A/B 总装接线层)`
+> `00` / `01` / `02` / `03` 严禁耦合前端弹窗或工作台 DOM/样式；`01` 与 `03` 对 `02` 的 `CQPixelEngine` 与 `__MVU_SPRITE_BANK__` 保持可选软接入（缺失自动降级）；`05` 对 `00`~`04` 与 A 区全局对象保持可选软探测，任一端缺失时优雅降级回落 A 区内置剧场。
 
 ### 2.1 `00-shared-atomic-kernel.js`（L1 共享原子内核 · Zero UI）
 | 导出符号 | 层级 | 核心职责与关键接口 |
@@ -135,6 +139,19 @@
 | `MVU_DIALOG` / `CQ_FREE_DRAW_STUDIO` | `02-ui-free-draw.js` | 工坊内模态对话框与多帧/发光混合/镜像自由精修画布（仅依赖 `CQPixelEngine`） |
 | `MVU_WORKSHOP_FRONTEND` | `03-ui-workshop-shell.js` | `v10.0.0-unified-frontend` 可挂载工作台总控制器（`FRONTEND_VER`, `mount`, `unmount`, `isMounted()`） |
 
+### 2.6 `05-assembly-wire.js`（L3 A/B 区总装接线层）
+内含 1 个 `/* ===== MODULE: 01-l3-assembly-wire.js ===== */` 分段：
+- **导出符号**：`MVU_THEATER_ASSEMBLY`（挂载于 `globalThis.MVU_THEATER_ASSEMBLY`），提供 `ASSEMBLY_VER`、`PREFS_KEY`、`KIND_ROUTES`、`CLEANUP_KEY`、`OWNER_KEY`、`init(preferredWin?, opts?)`、`destroy()`、`getStatus()`、`getPrefs()`、`setPref(key, val)`、`openStudio(opts?)`、`closeStudio()`、`resolveModuleForKind(kind)`。
+- **A 区 `kind` → B 区剧场模块路由表（`KIND_ROUTES`）**：
+  | A 区 `kind` | 路由 B 区模块 | 舞台默认高度 |
+  | --- | --- | --- |
+  | `combat` | `COMBAT_MODULE`（`01`） | `112px` |
+  | `character` | `NONCOMBAT_THEATER_PACK.CHARACTER_MODULE`（`03`） | `112px` |
+  | `check` | `NONCOMBAT_THEATER_PACK.CHECK_MODULE`（`03`） | `96px` |
+  | `loot` / `lvup` / `settlement` | `NONCOMBAT_THEATER_PACK.LOOT_MODULE`（`03`） | `96px` |
+  | `vignette` / `arrival` / `rest` / `quest` / `crisis` | `NONCOMBAT_THEATER_PACK.VIGNETTE_MODULE`（`03`） | `96px` |
+- **接管与降级契约**：仅在 `MONO_KERNEL.createStageController` 与至少一个 B 区剧场模块可用且 `prefs.enabled !== false` 时调用 `__MVU_RENDER__.setPixelTheater(mountFn)`；任一端缺失或异常时自动降级，A 区保持内置 12×12 像素剧场；`destroy()` 时自动调用 `setPixelTheater(null)`、解绑所有事件并清空缓存。
+
 ---
 
 ## 3. 共享事件总线契约
@@ -143,11 +160,11 @@
 
 | 事件名 | 发布方 | 订阅方 | Payload (`event.detail`) 与用途 |
 | --- | --- | --- | --- |
-| `mvu:core-ready` | `core` | `render`, `atlas`, `subapi`, `00-shared-atomic-kernel` | `{ version }` — 通知附属脚本核心引擎已就绪，触发终端按钮注册与备份键挂接；`00` 在 `hydrate()` 时 `__MVU_CORE__` 尚未就绪的情况下，收到本事件后补登记备份键（`MVU_ASSET_WORLD_PACKS_V2` / `MVU_ASSET_SPRITE_BANK_V2` / `MVU_CUSTOM_PROC_PARTS_V2`，幂等） |
-| `mvu:render-ready` | `render` | 外部皮肤/剧场扩展 | `{ version }` — 通知像素渲染引擎就绪，可挂载自定义皮肤或剧场层 |
-| `mvu:suite-config-imported` | `core` | `core`, `render`, `atlas`, `subapi`, `00-shared-atomic-kernel`, `02-paint-engine-bundle` | 套件配置 JSON 导入完成后通知各模块热重载偏好、规则、世界包与木牌库；`02`（`MVU_PART_LIB`）收到后重读 `MVU_CUSTOM_PROC_PARTS_V2` / `MVU_CUSTOM_PROC_DISABLE_BUILTIN_V2`，自定义部件库立即刷新 |
-| `mvu:world-pack-changed` | `MVU_ASSET_BRIDGE` (`00`) | 工坊前端 / 外部监听者（经 `onPackChanged`） | 世界观资产包新增/修改/启停/删除后触发，同步刷新 `WORLD_ADAPTERS` 活跃资产 |
-| `mvu:sprite-bank-changed` | `MVU_ASSET_BRIDGE` (`00`) | 工坊前端 / 外部监听者（经 `onSpriteChanged`） | 角色木牌（`__MVU_SPRITE_BANK__`）新增/覆写/删除后触发，通知舞台重绘 |
+| `mvu:core-ready` | `core` | `render`, `atlas`, `subapi`, `00-shared-atomic-kernel`, `05-assembly-wire` | `{ version }` — 通知附属脚本核心引擎已就绪，触发终端按钮注册与备份键挂接；`00` 在 `hydrate()` 时 `__MVU_CORE__` 尚未就绪的情况下，收到本事件后补登记备份键（`MVU_ASSET_WORLD_PACKS_V2` / `MVU_ASSET_SPRITE_BANK_V2` / `MVU_CUSTOM_PROC_PARTS_V2`，幂等）；`05` 收到后触发水合与工坊终端按钮注册 |
+| `mvu:render-ready` | `render` | 外部皮肤/剧场扩展, `05-assembly-wire` | `{ version }` — 通知像素渲染引擎就绪，可挂载自定义皮肤或剧场层；`05` 收到后经 `setPixelTheater` 完成 A/B 区接线 |
+| `mvu:suite-config-imported` | `core` | `core`, `render`, `atlas`, `subapi`, `00-shared-atomic-kernel`, `02-paint-engine-bundle`, `05-assembly-wire` | 套件配置 JSON 导入完成后通知各模块热重载偏好、规则、世界包与木牌库；`02`（`MVU_PART_LIB`）收到后重读 `MVU_CUSTOM_PROC_PARTS_V2` / `MVU_CUSTOM_PROC_DISABLE_BUILTIN_V2`，自定义部件库立即刷新；`05` 收到后重读 `MVU_MONO_THEATER_V4_PREFS` 并同步至 `MONO_KERNEL.prefs` |
+| `mvu:world-pack-changed` | `MVU_ASSET_BRIDGE` (`00`) | 工坊前端 / `05-assembly-wire` / 外部监听者（经 `onPackChanged`） | 世界观资产包新增/修改/启停/删除后触发，同步刷新 `WORLD_ADAPTERS` 活跃资产并由 `05` 节流触发剧场重绘与 `Render.refresh()` |
+| `mvu:sprite-bank-changed` | `MVU_ASSET_BRIDGE` (`00`) | 工坊前端 / `05-assembly-wire` / 外部监听者（经 `onSpriteChanged`） | 角色木牌（`__MVU_SPRITE_BANK__`）新增/覆写/删除后触发，通知舞台重绘并由 `05` 节流调用 `Render.refresh()` |
 
 ### 3.2 `__MVU_CORE__.on()` 内部事件总线
 
@@ -183,7 +200,7 @@
 | `MVU_RENDER_V1_PREFS` / `MVU_RENDER_V1_CUSTOM_RULES` / `MVU_RENDER_V1_FAB_POS` | `render`（`core` 套件备份读取） | 渲染开关/深度/主题偏好、自定义正则规则、控制台浮球位置 |
 | `MVU_ATLAS_V1_UI_PREFS` / `MVU_ATLAS_V1_FAB_POS` | `atlas`（`core` 套件备份读取） | 地图与角色志 UI 偏好与浮球位置 |
 | `MVU_SUBAPI_V1_FAB_POS` | `subapi` | 副 API 浮球位置 |
-| `MVU_MONO_THEATER_V4_PREFS` | `__MVU_MONO_THEATER__` 提供方（剧场运行时；规划由 A/B 总装层提供，见 §1.6） | 黑白木刻剧场偏好；`core` 套件备份读取（`SUITE_BACKUP_KEYS`），属原漏记补登 |
+| `MVU_MONO_THEATER_V4_PREFS` | `05-assembly-wire`（`MVU_THEATER_ASSEMBLY` 写/读，`core` 套件备份读取） | 黑白木刻剧场与总装层偏好（`enabled` / `paletteId` / `perfTier` / `playbackSpeed` / `enableCardSkin` 等），已纳入 `core` `SUITE_BACKUP_KEYS` |
 | `stat_data` / `__mvu_turn_delta` | ST 楼层消息变量（`core` 写，`render`/`atlas`/`00` 读） | 当前楼层完整状态档案快照与当轮变更增量 |
 | `mvu_stat_json` | ST 聊天宏变量（`core` 写，世界书 `UID 7` 经 `{{getvar::mvu_stat_json}}` 注入） | 注入给主/副 API 的实时状态 JSON 唯一事实源 |
 | `__mvu_atlas_v7` / `__mvu_roster_v7` | ST 聊天变量（`atlas` 读写） | 地图地标与角色志随聊天持久化备份 |

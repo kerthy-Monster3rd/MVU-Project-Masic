@@ -2,7 +2,7 @@
 
 > 分支：`overhaul-audit-fixes`（基于 `main@0befda3`）
 > 依据：`GEMINI.md`（工程铁律）与 `CONTRACTS.md`（唯一契约字典）。
-> 状态：方案已由用户确认；本文件生成时**未改动任何业务代码**。
+> 状态：第 1~8 步已全部落地并验收通过（均已提交至 `overhaul-audit-fixes` 分支，待用户确认后统一合入 `main`）。
 
 ---
 
@@ -213,11 +213,11 @@
 
 | 步骤 | 目标文件 | 提交 | 状态 |
 | --- | --- | --- | --- |
-| 1 | `CONTRACTS.md` | 单独 commit + push | ☐ |
-| 2 | `tavern-suite/scripts/src/script-MVU核心状态引擎-v7.8.44-core.js`（+ `pack` 产物） | 单独 commit + push | ☐ |
-| 3 | `theater-workshop/00-shared-atomic-kernel.js` | 单独 commit + push | ☐ |
-| 4 | `theater-workshop/02-paint-engine-bundle.js` | 单独 commit + push | ☐ |
-| 5 | `theater-workshop/01-combat-bundle.js` | 单独 commit + push | ☐ |
-| 6 | `theater-workshop/03-noncombat-theater-bundle.js` | 单独 commit + push | ☐ |
-| 7 | `theater-workshop/04-paint-frontend-bundle.js` | 单独 commit + push | ☐ |
-| 8 | `theater-workshop/05-assembly-wire.js` + `GEMINI.md` + `CONTRACTS.md` | 单独 commit + push | ☐ |
+| 1 | `CONTRACTS.md` | `d08ff83`（单独 commit + push） | ☑ |
+| 2 | `tavern-suite/scripts/src/script-MVU核心状态引擎-v7.8.44-core.js`（+ `pack` 产物） | `efdf66c`（单独 commit + push） | ☑ |
+| 3 | `theater-workshop/00-shared-atomic-kernel.js` | `9404bb0`（单独 commit + push） | ☑ |
+| 4 | `theater-workshop/02-paint-engine-bundle.js` | `07e5cea`（单独 commit + push） | ☑ |
+| 5 | `theater-workshop/01-combat-bundle.js` | `ce7a8e2`（单独 commit + push） | ☑ |
+| 6 | `theater-workshop/03-noncombat-theater-bundle.js` | `ee4a4d3`（单独 commit + push） | ☑ |
+| 7 | `theater-workshop/04-paint-frontend-bundle.js` | `7c7e1c3`（单独 commit + push） | ☑ |
+| 8 | `theater-workshop/05-assembly-wire.js` + `GEMINI.md` + `CONTRACTS.md` + `OVERHAUL_PLAN.md` | 第 8 步提交（单独 commit + push） | ☑ |

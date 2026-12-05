@@ -1,0 +1,716 @@
+// =========================================================================
+// MVU 05_assembly_wire A区渲染引擎 ↔ B区像素剧场/工坊 总装接线层 (L3)
+// 版本: v1.0.0-assembly-wire
+// 层级拓扑: 00 (L1) -> 02 (L1.5) -> 01 / 03 (L2) -> 04 (UI 工坊前端) -> 05 (L3 A/B 总装接线层)
+// 职责:
+//   1. 软探测并握手 A 区 __MVU_RENDER__ / __MVU_CORE__（支持任意加载顺序、事件补接与有限轮询兜底）
+//   2. 通过 Render.setPixelTheater() 将 combat/character/check/loot/lvup/settlement/vignette 路由至 B 区剧场模块
+//   3. 桥接 __MVU_SPRITE_BANK__ / 世界观资产包变更事件 -> 自动触发剧场重绘与 A 区 Render.refresh()
+//   4. 挂载 hostWin.__MVU_MONO_THEATER__ 运行时探针（对齐 core 诊断与 render 皮肤/工坊入口）
+//   5. 防双实例热重载锁（__MVU_THEATER_ASSEMBLY_CLEANUP__ / __MVU_THEATER_ASSEMBLY_OWNER__）与完整显存回收
+// 降级约定: 任一端缺失或发生异常时绝不抛出未捕获错误，A 区平滑回落内置 12x12 像素剧场
+// =========================================================================
+/* ===== MODULE: 01-l3-assembly-wire.js ===== */
+
+const MVU_THEATER_ASSEMBLY = (() => {
+  'use strict';
+
+  const ASSEMBLY_VER = '1.0.0-assembly-wire';
+  const PREFS_KEY = 'MVU_MONO_THEATER_V4_PREFS';
+  const EVENT_RENDER_READY = 'mvu:render-ready';
+  const EVENT_CORE_READY = 'mvu:core-ready';
+  const EVENT_SUITE_IMPORTED = 'mvu:suite-config-imported';
+  const EVENT_SPRITE_CHANGED = 'mvu:sprite-bank-changed';
+  const EVENT_PACK_CHANGED = 'mvu:world-pack-changed';
+  const CLEANUP_KEY = '__MVU_THEATER_ASSEMBLY_CLEANUP__';
+  const OWNER_KEY = '__MVU_THEATER_ASSEMBLY_OWNER__';
+  const MONO_GLOBAL_KEY = '__MVU_MONO_THEATER__';
+  const STUDIO_OVERLAY_ID = 'mvu-theater-assembly-studio-overlay';
+  const MAX_POLL_TICKS = 25;
+  const POLL_INTERVAL_MS = 400;
+
+  const DEFAULT_PREFS = Object.freeze({
+    enabled: true,
+    paletteId: 'classic_mono',
+    perfTier: 'retro',
+    playbackSpeed: 1.0,
+    enableFrameBreak: true,
+    enableInvertFlash: false,
+    tickerStyle: 'tactical',
+    enableCardSkin: false
+  });
+
+  // A 区 kind -> B 区剧场模块路由表（契约基准）
+  const KIND_ROUTES = Object.freeze({
+    combat:     Object.freeze({ target: 'combat',    heightPx: 112 }),
+    character:  Object.freeze({ target: 'character', heightPx: 112 }),
+    check:      Object.freeze({ target: 'check',     heightPx: 96 }),
+    loot:       Object.freeze({ target: 'loot',      heightPx: 96 }),
+    lvup:       Object.freeze({ target: 'loot',      heightPx: 96 }),
+    settlement: Object.freeze({ target: 'loot',      heightPx: 96 }),
+    vignette:   Object.freeze({ target: 'vignette',  heightPx: 96 }),
+    arrival:    Object.freeze({ target: 'vignette',  heightPx: 96 }),
+    rest:       Object.freeze({ target: 'vignette',  heightPx: 96 }),
+    quest:      Object.freeze({ target: 'vignette',  heightPx: 96 }),
+    crisis:     Object.freeze({ target: 'vignette',  heightPx: 96 })
+  });
+
+  function resolveHostWin(preferredWin) {
+    if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') {
+      return ATOMIC_UTILS.resolveHostWin(preferredWin);
+    }
+    if (preferredWin && typeof preferredWin === 'object') {
+      try { if (preferredWin.top && preferredWin.top.localStorage) return preferredWin.top; } catch (_) {}
+      return preferredWin;
+    }
+    try { if (typeof window !== 'undefined' && window && window.top && window.top.localStorage) return window.top; } catch (_) {}
+    try { if (typeof globalThis !== 'undefined' && globalThis && globalThis.top && globalThis.top.localStorage) return globalThis.top; } catch (_) {}
+    if (typeof window !== 'undefined' && window) return window;
+    return typeof globalThis !== 'undefined' ? globalThis : {};
+  }
+
+  function pickSymbol(name, hw) {
+    try {
+      if (hw && typeof hw[name] !== 'undefined' && hw[name] !== null) return hw[name];
+    } catch (_) {}
+    try {
+      if (typeof globalThis !== 'undefined' && typeof globalThis[name] !== 'undefined' && globalThis[name] !== null) return globalThis[name];
+    } catch (_) {}
+    return null;
+  }
+
+  function getKernel(hw) {
+    if (typeof MONO_KERNEL !== 'undefined' && MONO_KERNEL) return MONO_KERNEL;
+    return pickSymbol('MONO_KERNEL', hw);
+  }
+
+  function getAssetBridge(hw) {
+    if (typeof MVU_ASSET_BRIDGE !== 'undefined' && MVU_ASSET_BRIDGE) return MVU_ASSET_BRIDGE;
+    return pickSymbol('MVU_ASSET_BRIDGE', hw);
+  }
+
+  function getCombatModule(hw) {
+    if (typeof COMBAT_MODULE !== 'undefined' && COMBAT_MODULE) return COMBAT_MODULE;
+    return pickSymbol('COMBAT_MODULE', hw);
+  }
+
+  function getNoncombatPack(hw) {
+    if (typeof NONCOMBAT_THEATER_PACK !== 'undefined' && NONCOMBAT_THEATER_PACK) return NONCOMBAT_THEATER_PACK;
+    return pickSymbol('NONCOMBAT_THEATER_PACK', hw);
+  }
+
+  function getWorkshopFrontend(hw) {
+    if (typeof MVU_WORKSHOP_FRONTEND !== 'undefined' && MVU_WORKSHOP_FRONTEND) return MVU_WORKSHOP_FRONTEND;
+    return pickSymbol('MVU_WORKSHOP_FRONTEND', hw);
+  }
+
+  function resolveModuleForKind(kind, hw) {
+    const normKind = String(kind || '').trim().toLowerCase();
+    const route = KIND_ROUTES[normKind] || null;
+    if (!route) return { normKind, route: null, mod: null };
+
+    if (route.target === 'combat') {
+      return { normKind, route, mod: getCombatModule(hw) };
+    }
+    const pack = getNoncombatPack(hw);
+    if (route.target === 'character') {
+      const mod = (pack && pack.CHARACTER_MODULE)
+        || (typeof CHARACTER_MODULE !== 'undefined' ? CHARACTER_MODULE : pickSymbol('CHARACTER_MODULE', hw));
+      return { normKind, route, mod: mod || null };
+    }
+    if (route.target === 'check') {
+      const mod = (pack && pack.CHECK_MODULE)
+        || (typeof CHECK_MODULE !== 'undefined' ? CHECK_MODULE : pickSymbol('CHECK_MODULE', hw));
+      return { normKind, route, mod: mod || null };
+    }
+    if (route.target === 'loot') {
+      const mod = (pack && pack.LOOT_MODULE)
+        || (typeof LOOT_MODULE !== 'undefined' ? LOOT_MODULE : pickSymbol('LOOT_MODULE', hw));
+      return { normKind, route, mod: mod || null };
+    }
+    if (route.target === 'vignette') {
+      const mod = (pack && pack.VIGNETTE_MODULE)
+        || (typeof VIGNETTE_MODULE !== 'undefined' ? VIGNETTE_MODULE : pickSymbol('VIGNETTE_MODULE', hw));
+      return { normKind, route, mod: mod || null };
+    }
+    return { normKind, route, mod: null };
+  }
+
+  function hasAnyTheaterModule(hw) {
+    if (!getKernel(hw) || typeof getKernel(hw).createStageController !== 'function') return false;
+    return Boolean(
+      resolveModuleForKind('combat', hw).mod ||
+      resolveModuleForKind('character', hw).mod ||
+      resolveModuleForKind('check', hw).mod ||
+      resolveModuleForKind('loot', hw).mod ||
+      resolveModuleForKind('vignette', hw).mod
+    );
+  }
+
+  // 实例状态
+  let _ownerToken = null;
+  let _hostWin = null;
+  let _hostDoc = null;
+  let _prefs = { ...DEFAULT_PREFS };
+  let _wiredRender = null;
+  let _wiredCore = null;
+  let _terminalActionUnsub = null;
+  let _pollTimer = null;
+  let _pollTicks = 0;
+  let _refreshTimer = null;
+  let _studioOverlayEl = null;
+  let _studioEscHandler = null;
+  let _active = false;
+  const _activeStages = new Set();
+
+  function isOwner() {
+    if (!_active || !_hostWin || !_ownerToken) return false;
+    try { return _hostWin[OWNER_KEY] === _ownerToken; } catch (_) { return false; }
+  }
+
+  function loadPrefs() {
+    const next = { ...DEFAULT_PREFS };
+    try {
+      const raw = _hostWin && _hostWin.localStorage ? _hostWin.localStorage.getItem(PREFS_KEY) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          for (const k of Object.keys(DEFAULT_PREFS)) {
+            if (k in parsed) next[k] = parsed[k];
+          }
+        }
+      }
+    } catch (_) {}
+    _prefs = next;
+    applyPrefsToKernel();
+    return { ..._prefs };
+  }
+
+  function savePrefs() {
+    try {
+      if (_hostWin && _hostWin.localStorage) {
+        _hostWin.localStorage.setItem(PREFS_KEY, JSON.stringify(_prefs));
+      }
+    } catch (_) {}
+  }
+
+  function applyPrefsToKernel() {
+    const K = getKernel(_hostWin);
+    if (!K || !K.prefs) return;
+    try {
+      if (_prefs.paletteId && K.PALETTES && K.PALETTES[_prefs.paletteId]) K.prefs.paletteId = _prefs.paletteId;
+      if (_prefs.perfTier === 'high' || _prefs.perfTier === 'retro' || _prefs.perfTier === 'eco') K.prefs.perfTier = _prefs.perfTier;
+      if (typeof _prefs.playbackSpeed === 'number' && Number.isFinite(_prefs.playbackSpeed)) K.prefs.playbackSpeed = _prefs.playbackSpeed;
+      K.prefs.enableFrameBreak = Boolean(_prefs.enableFrameBreak);
+      K.prefs.enableInvertFlash = Boolean(_prefs.enableInvertFlash);
+      if (typeof _prefs.tickerStyle === 'string' && _prefs.tickerStyle) K.prefs.tickerStyle = _prefs.tickerStyle;
+    } catch (_) {}
+  }
+
+  function setPref(key, val) {
+    if (!(key in DEFAULT_PREFS)) return false;
+    const prevEnabled = _prefs.enabled;
+    _prefs[key] = val;
+    savePrefs();
+    applyPrefsToKernel();
+    if (key === 'enabled' && prevEnabled !== Boolean(val)) {
+      if (_prefs.enabled) tryWireRender();
+      else unwireRender();
+    } else {
+      scheduleTheaterRefresh();
+    }
+    return true;
+  }
+
+  function getPrefs() {
+    return { ..._prefs };
+  }
+
+  function scheduleTheaterRefresh() {
+    if (!isOwner()) return;
+    if (_refreshTimer) {
+      try { clearTimeout(_refreshTimer); } catch (_) {}
+      _refreshTimer = null;
+    }
+    const setT = (_hostWin && typeof _hostWin.setTimeout === 'function') ? _hostWin.setTimeout.bind(_hostWin) : setTimeout;
+    _refreshTimer = setT(() => {
+      _refreshTimer = null;
+      if (!isOwner()) return;
+      try {
+        const K = getKernel(_hostWin);
+        if (K && typeof K.repaintAllActiveStages === 'function') K.repaintAllActiveStages();
+      } catch (_) {}
+      try {
+        const Render = _hostWin && _hostWin.__MVU_RENDER__;
+        if (Render && typeof Render.refresh === 'function') Render.refresh();
+      } catch (_) {}
+    }, 80);
+  }
+
+  function extractFloorStat(parsed, scene) {
+    const floorIdRaw = (scene && scene.floorId !== undefined) ? scene.floorId
+      : ((scene && scene.meta && scene.meta.floorId !== undefined) ? scene.meta.floorId
+        : (parsed && parsed.floorId !== undefined ? parsed.floorId : null));
+    const floorId = (floorIdRaw !== null && floorIdRaw !== '' && Number.isFinite(Number(floorIdRaw))) ? Number(floorIdRaw) : -1;
+    let statData = null;
+    try {
+      const Core = _hostWin && _hostWin.__MVU_CORE__;
+      if (Core && typeof Core.getStat === 'function') {
+        statData = floorId >= 0 ? Core.getStat(floorId) : Core.getStat();
+      }
+    } catch (_) {}
+    return { floorId, statData };
+  }
+
+  function mountTheaterStage(stageEl, kind, parsed, scene) {
+    if (!isOwner() || !stageEl) return { destroy() {} };
+    const K = getKernel(_hostWin);
+    const { normKind, route, mod } = resolveModuleForKind(kind, _hostWin);
+
+    if (!K || typeof K.createStageController !== 'function' || !mod || typeof mod.normalizeData !== 'function' || typeof mod.renderFrame !== 'function') {
+      // 对应 B 区模块缺失时的安全降级：隐藏空槽位并输出静态句柄，不阻塞聊天渲染
+      try { if (stageEl.style) stageEl.style.display = 'none'; } catch (_) {}
+      return {
+        degraded: true,
+        kind: normKind,
+        destroy() {
+          try { if (stageEl.style) stageEl.style.display = ''; } catch (_) {}
+        }
+      };
+    }
+
+    try {
+      const stageDoc = stageEl.ownerDocument || _hostDoc;
+      if (typeof K.setHostWindow === 'function') {
+        const stageWin = (stageDoc && stageDoc.defaultView) || _hostWin;
+        if (stageWin) K.setHostWindow(stageWin);
+      }
+    } catch (_) {}
+
+    const { floorId, statData } = extractFloorStat(parsed, scene);
+    const floorCtx = {
+      hostWin: _hostWin,
+      floorId,
+      statData: statData || {},
+      rawStat: statData || {},
+      isStudio: false
+    };
+
+    let stageData = null;
+    try {
+      stageData = mod.normalizeData(normKind || kind, parsed || {}, scene || {}, floorCtx);
+    } catch (_) {
+      stageData = null;
+    }
+
+    if (!stageData) {
+      try { if (stageEl.style) stageEl.style.display = 'none'; } catch (_) {}
+      return {
+        degraded: true,
+        kind: normKind,
+        destroy() {
+          try { if (stageEl.style) stageEl.style.display = ''; } catch (_) {}
+        }
+      };
+    }
+
+    const heightPx = route ? route.heightPx : 96;
+    let autoPlay = true;
+    try {
+      const Render = _hostWin && _hostWin.__MVU_RENDER__;
+      const rPrefs = Render && typeof Render.getPrefs === 'function' ? Render.getPrefs() : null;
+      if (rPrefs && typeof rPrefs.theaterAutoPlay === 'boolean') autoPlay = rPrefs.theaterAutoPlay;
+    } catch (_) {}
+
+    try {
+      if (stageEl.style) {
+        stageEl.style.display = '';
+        stageEl.style.height = heightPx + 'px';
+      }
+    } catch (_) {}
+
+    let ctrl = null;
+    try {
+      ctrl = K.createStageController(stageEl, heightPx, mod, () => stageData, null, null, {
+        autoPlay,
+        eagerPaint: true,
+        isStudio: false
+      });
+    } catch (_) {
+      ctrl = null;
+    }
+
+    if (!ctrl) {
+      try { if (stageEl.style) stageEl.style.display = 'none'; } catch (_) {}
+      return {
+        degraded: true,
+        kind: normKind,
+        destroy() {
+          try { if (stageEl.style) stageEl.style.display = ''; } catch (_) {}
+        }
+      };
+    }
+
+    if (autoPlay && ctrl.visible) {
+      try {
+        if (!ctrl.hasPainted && typeof ctrl.drawFrame === 'function') ctrl.drawFrame(false);
+        if (typeof ctrl.start === 'function') ctrl.start();
+      } catch (_) {}
+    }
+
+    let destroyed = false;
+    const handle = {
+      degraded: false,
+      kind: normKind,
+      controller: ctrl,
+      module: mod,
+      destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        _activeStages.delete(handle);
+        try { if (ctrl && typeof ctrl.destroy === 'function') ctrl.destroy(); } catch (_) {}
+        try { if (mod && typeof mod.clearCache === 'function') mod.clearCache(); } catch (_) {}
+      }
+    };
+    _activeStages.add(handle);
+    return handle;
+  }
+
+  function tryWireRender() {
+    if (!isOwner()) return false;
+    if (!_prefs.enabled) return false;
+    if (!hasAnyTheaterModule(_hostWin)) return false;
+
+    const Render = _hostWin && _hostWin.__MVU_RENDER__;
+    if (!Render || typeof Render.setPixelTheater !== 'function') return false;
+    if (_wiredRender === Render) return true;
+
+    try {
+      Render.setPixelTheater(mountTheaterStage);
+      _wiredRender = Render;
+      stopPolling();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function unwireRender() {
+    if (_wiredRender && typeof _wiredRender.setPixelTheater === 'function') {
+      try { _wiredRender.setPixelTheater(null); } catch (_) {}
+    }
+    _wiredRender = null;
+  }
+
+  function tryWireCore() {
+    if (!isOwner()) return false;
+    const Bridge = getAssetBridge(_hostWin);
+    if (Bridge && typeof Bridge.hydrate === 'function') {
+      try { Bridge.hydrate(_hostWin); } catch (_) {}
+    }
+    const Core = _hostWin && _hostWin.__MVU_CORE__;
+    if (!Core) return false;
+    if (_wiredCore === Core) return true;
+
+    if (typeof _terminalActionUnsub === 'function') {
+      try { _terminalActionUnsub(); } catch (_) {}
+      _terminalActionUnsub = null;
+    }
+    if (typeof Core.registerTerminalAction === 'function' && getWorkshopFrontend(_hostWin)) {
+      try {
+        _terminalActionUnsub = Core.registerTerminalAction('workshop_studio', {
+          label: '🎨 工坊',
+          slot: 'rail',
+          order: 30,
+          onClick: () => openStudio()
+        });
+      } catch (_) {}
+    }
+    _wiredCore = Core;
+    return true;
+  }
+
+  function closeStudio() {
+    const Frontend = getWorkshopFrontend(_hostWin);
+    if (Frontend && typeof Frontend.unmount === 'function') {
+      try { Frontend.unmount(); } catch (_) {}
+    }
+    if (_studioEscHandler && _hostDoc && typeof _hostDoc.removeEventListener === 'function') {
+      try { _hostDoc.removeEventListener('keydown', _studioEscHandler); } catch (_) {}
+    }
+    _studioEscHandler = null;
+    if (_studioOverlayEl) {
+      try { if (_studioOverlayEl.parentNode) _studioOverlayEl.parentNode.removeChild(_studioOverlayEl); } catch (_) {}
+    }
+    _studioOverlayEl = null;
+    return true;
+  }
+
+  function openStudio(opts = {}) {
+    const Frontend = getWorkshopFrontend(_hostWin);
+    if (!Frontend || typeof Frontend.mount !== 'function') {
+      return { ok: false, reason: 'missing_frontend' };
+    }
+    const doc = (opts && opts.document) || _hostDoc || (_hostWin && _hostWin.document) || (typeof document !== 'undefined' ? document : null);
+    if (!doc || !doc.body) {
+      return { ok: false, reason: 'missing_document' };
+    }
+
+    closeStudio();
+    try {
+      const existing = doc.getElementById(STUDIO_OVERLAY_ID);
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    } catch (_) {}
+
+    const overlay = doc.createElement('div');
+    overlay.id = STUDIO_OVERLAY_ID;
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483020;background:rgba(6,8,12,0.92);display:flex;flex-direction:column;overflow:hidden;';
+
+    const topbar = doc.createElement('div');
+    topbar.style.cssText = 'flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#12151c;border-bottom:1px solid rgba(217,164,65,0.45);color:#f4ead6;font:700 12px/1.2 system-ui,sans-serif;';
+    const titleSpan = doc.createElement('span');
+    titleSpan.textContent = 'MVU 像素工坊与剧场控制台';
+    const closeBtn = doc.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕ 关闭工坊';
+    closeBtn.style.cssText = 'appearance:none;border:1px solid rgba(217,164,65,0.6);background:#1f2430;color:#fff3c4;padding:4px 10px;border-radius:3px;cursor:pointer;font-size:12px;font-weight:700;';
+    closeBtn.addEventListener('click', () => closeStudio());
+    topbar.appendChild(titleSpan);
+    topbar.appendChild(closeBtn);
+
+    const bodyHost = doc.createElement('div');
+    bodyHost.style.cssText = 'flex:1 1 auto;overflow:auto;position:relative;';
+    overlay.appendChild(topbar);
+    overlay.appendChild(bodyHost);
+    doc.body.appendChild(overlay);
+    _studioOverlayEl = overlay;
+
+    try {
+      Frontend.mount(bodyHost, { ...opts, document: doc });
+    } catch (err) {
+      closeStudio();
+      return { ok: false, reason: 'mount_failed', error: String(err && err.message || err) };
+    }
+
+    _studioEscHandler = (ev) => {
+      if (ev && ev.key === 'Escape') closeStudio();
+    };
+    try { if (typeof doc.addEventListener === 'function') doc.addEventListener('keydown', _studioEscHandler); } catch (_) {}
+    return { ok: true, overlay, close: closeStudio };
+  }
+
+  function _onRenderReady() {
+    if (!isOwner()) return;
+    tryWireRender();
+  }
+
+  function _onCoreReady() {
+    if (!isOwner()) return;
+    tryWireCore();
+  }
+
+  function _onSuiteConfigImported(e) {
+    if (!isOwner()) return;
+    const keys = e && e.detail && Array.isArray(e.detail.keys) ? e.detail.keys : null;
+    if (keys && keys.length > 0 && !keys.includes(PREFS_KEY)) return;
+    const prevEnabled = _prefs.enabled;
+    loadPrefs();
+    if (prevEnabled !== _prefs.enabled) {
+      if (_prefs.enabled) tryWireRender();
+      else unwireRender();
+    } else {
+      scheduleTheaterRefresh();
+    }
+  }
+
+  function _onAssetChanged() {
+    if (!isOwner()) return;
+    scheduleTheaterRefresh();
+  }
+
+  function stopPolling() {
+    if (_pollTimer) {
+      try { clearInterval(_pollTimer); } catch (_) {}
+      _pollTimer = null;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    _pollTicks = 0;
+    const setI = (_hostWin && typeof _hostWin.setInterval === 'function') ? _hostWin.setInterval.bind(_hostWin) : setInterval;
+    _pollTimer = setI(() => {
+      if (!isOwner()) { stopPolling(); return; }
+      _pollTicks++;
+      tryWireCore();
+      const wired = tryWireRender();
+      if (wired || _pollTicks >= MAX_POLL_TICKS) stopPolling();
+    }, POLL_INTERVAL_MS);
+  }
+
+  function bindHostEvents(hw) {
+    if (!hw || typeof hw.addEventListener !== 'function') return;
+    hw.addEventListener(EVENT_RENDER_READY, _onRenderReady);
+    hw.addEventListener(EVENT_CORE_READY, _onCoreReady);
+    hw.addEventListener(EVENT_SUITE_IMPORTED, _onSuiteConfigImported);
+    hw.addEventListener(EVENT_SPRITE_CHANGED, _onAssetChanged);
+    hw.addEventListener(EVENT_PACK_CHANGED, _onAssetChanged);
+  }
+
+  function unbindHostEvents(hw) {
+    if (!hw || typeof hw.removeEventListener !== 'function') return;
+    try { hw.removeEventListener(EVENT_RENDER_READY, _onRenderReady); } catch (_) {}
+    try { hw.removeEventListener(EVENT_CORE_READY, _onCoreReady); } catch (_) {}
+    try { hw.removeEventListener(EVENT_SUITE_IMPORTED, _onSuiteConfigImported); } catch (_) {}
+    try { hw.removeEventListener(EVENT_SPRITE_CHANGED, _onAssetChanged); } catch (_) {}
+    try { hw.removeEventListener(EVENT_PACK_CHANGED, _onAssetChanged); } catch (_) {}
+  }
+
+  function getStatus() {
+    return {
+      version: ASSEMBLY_VER,
+      active: _active,
+      renderWired: Boolean(_wiredRender),
+      coreWired: Boolean(_wiredCore),
+      activeStageCount: _activeStages.size,
+      availableModules: {
+        combat: Boolean(resolveModuleForKind('combat', _hostWin).mod),
+        character: Boolean(resolveModuleForKind('character', _hostWin).mod),
+        check: Boolean(resolveModuleForKind('check', _hostWin).mod),
+        loot: Boolean(resolveModuleForKind('loot', _hostWin).mod),
+        vignette: Boolean(resolveModuleForKind('vignette', _hostWin).mod),
+        workshopFrontend: Boolean(getWorkshopFrontend(_hostWin))
+      }
+    };
+  }
+
+  function destroy() {
+    if (!_active && !_hostWin) return;
+    const hw = _hostWin;
+    const wasOwner = isOwner();
+
+    stopPolling();
+    if (_refreshTimer) {
+      try { clearTimeout(_refreshTimer); } catch (_) {}
+      _refreshTimer = null;
+    }
+
+    if (typeof _terminalActionUnsub === 'function') {
+      try { _terminalActionUnsub(); } catch (_) {}
+      _terminalActionUnsub = null;
+    }
+
+    closeStudio();
+
+    for (const h of Array.from(_activeStages)) {
+      try { h.destroy(); } catch (_) {}
+    }
+    _activeStages.clear();
+
+    unwireRender();
+    unbindHostEvents(hw);
+
+    try {
+      const cbt = getCombatModule(hw);
+      if (cbt && typeof cbt.clearCache === 'function') cbt.clearCache();
+    } catch (_) {}
+    try {
+      const nc = getNoncombatPack(hw);
+      if (nc && typeof nc.clearAllCaches === 'function') nc.clearAllCaches();
+    } catch (_) {}
+
+    if (wasOwner && hw) {
+      try {
+        if (hw[MONO_GLOBAL_KEY] && hw[MONO_GLOBAL_KEY].__ownerToken === _ownerToken) {
+          delete hw[MONO_GLOBAL_KEY];
+        }
+      } catch (_) {}
+      try { if (hw[CLEANUP_KEY] === destroy) delete hw[CLEANUP_KEY]; } catch (_) {}
+      try { if (hw[OWNER_KEY] === _ownerToken) delete hw[OWNER_KEY]; } catch (_) {}
+    }
+
+    _active = false;
+    _wiredCore = null;
+    _ownerToken = null;
+    _hostWin = null;
+    _hostDoc = null;
+  }
+
+  function init(preferredWin = null, opts = {}) {
+    const hw = resolveHostWin(preferredWin);
+    if (!hw) return getStatus();
+
+    // 防双实例热重载：清理旧实例（包括跨重载的旧版本）
+    try {
+      if (typeof hw[CLEANUP_KEY] === 'function') hw[CLEANUP_KEY]();
+    } catch (_) {}
+    if (_active) destroy();
+
+    _ownerToken = 'mvu_asm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+    _hostWin = hw;
+    _hostDoc = (opts && opts.document) || (hw && hw.document) || (typeof document !== 'undefined' ? document : null);
+    _active = true;
+
+    try { hw[OWNER_KEY] = _ownerToken; } catch (_) {}
+    try { hw[CLEANUP_KEY] = destroy; } catch (_) {}
+
+    const K = getKernel(hw);
+    if (K && typeof K.setHostWindow === 'function') {
+      try { K.setHostWindow(hw); } catch (_) {}
+    }
+
+    loadPrefs();
+    bindHostEvents(hw);
+
+    // 挂载 A 区 core / render 软探测的 __MVU_MONO_THEATER__ 运行时探针
+    const monoProbe = {
+      __ownerToken: _ownerToken,
+      version: ASSEMBLY_VER,
+      getPrefs,
+      setPref,
+      openStudio,
+      closeStudio,
+      getStatus,
+      get enableCardSkin() { return Boolean(_prefs.enableCardSkin); }
+    };
+    try { hw[MONO_GLOBAL_KEY] = monoProbe; } catch (_) {}
+
+    // 立即尝试握手 A 区 core 与 render，未就绪则启动有限次轮询 + 事件监听等待
+    tryWireCore();
+    const wiredNow = tryWireRender();
+    if (!wiredNow && opts.enablePoll !== false) {
+      startPolling();
+    }
+
+    return getStatus();
+  }
+
+  const api = Object.freeze({
+    ASSEMBLY_VER,
+    PREFS_KEY,
+    KIND_ROUTES,
+    CLEANUP_KEY,
+    OWNER_KEY,
+    init,
+    destroy,
+    getStatus,
+    getPrefs,
+    setPref,
+    openStudio,
+    closeStudio,
+    resolveModuleForKind: (kind) => resolveModuleForKind(kind, _hostWin || resolveHostWin()).mod
+  });
+
+  try {
+    if (typeof globalThis !== 'undefined') globalThis.MVU_THEATER_ASSEMBLY = api;
+  } catch (_) {}
+
+  // 自动初始化接线（如在无副作用测试中需手动控制，可事先在 globalThis.__MVU_ASSEMBLY_NO_AUTO_INIT__ = true）
+  try {
+    if (!(typeof globalThis !== 'undefined' && globalThis.__MVU_ASSEMBLY_NO_AUTO_INIT__)) {
+      init();
+    }
+  } catch (_) {}
+
+  return api;
+})();
