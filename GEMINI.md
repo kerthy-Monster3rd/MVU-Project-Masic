@@ -52,3 +52,8 @@
   - 剧场/工坊 JS 改动：`node --check theater-workshop/<file>.js`
   - 大 JSON 改动：Node `JSON.parse(...)` 校验且核对条目数无意外丢失
 - 验收全部通过且 `git diff` 确认未越界修改其他模块后，**自动 `git add`、`git commit`（清晰中文/双语提交说明）并 `git push origin main`** 完成交付闭环。
+
+---
+
+## 7. 【手机端汇报规范】
+- 每次汇报方案或结果时，**必须在回复最末尾附一个单独的 `text` 纯文字代码块汇总结论**，方便手机一键复制。
