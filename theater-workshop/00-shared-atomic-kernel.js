@@ -322,13 +322,29 @@ function drawComicText(ctx, text, x, y, fillCol, outlineCol, align = 'center', f
   else { ctx.strokeText(text, x, y); ctx.fillStyle = fillCol; ctx.fillText(text, x, y); }
   ctx.restore();
 }
-function drawCornerBadge(ctx, text, pal, tone) {
+function drawCornerBadge(ctx, text, pal, tone, maxW = null) {
   if (!text) return;
   ctx.save(); ctx.font = '800 8.5px "JetBrains Mono",monospace';
-  const tw = Math.ceil(ctx.measureText(text).width) + 8;
+  let displayTxt = String(text);
+  const hasCap = typeof maxW === 'number' && Number.isFinite(maxW) && maxW >= 24;
+  const maxTextW = hasCap ? Math.max(12, Math.floor(maxW - 8)) : null;
+  let measuredW = Math.ceil(ctx.measureText(displayTxt).width);
+  if (maxTextW !== null && measuredW > maxTextW) {
+    let lo = 1, hi = displayTxt.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(displayTxt.slice(0, mid) + '…').width <= maxTextW) lo = mid;
+      else hi = mid - 1;
+    }
+    displayTxt = displayTxt.slice(0, Math.max(1, lo)) + '…';
+    measuredW = Math.min(maxTextW, Math.ceil(ctx.measureText(displayTxt).width));
+  }
+  const tw = hasCap ? Math.min(Math.floor(maxW), measuredW + 8) : (measuredW + 8);
   ctx.fillStyle = pal.K0; ctx.fillRect(4, 4, tw, 12);
   ctx.strokeStyle = tone ? tone.mid : pal.K2; ctx.lineWidth = 1; ctx.strokeRect(4.5, 4.5, tw - 1, 11);
-  ctx.fillStyle = tone ? tone.hi : pal.K3; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, 8, 10.5);
+  ctx.fillStyle = tone ? tone.hi : pal.K3; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  if (maxTextW !== null) ctx.fillText(displayTxt, 8, 10.5, maxTextW);
+  else ctx.fillText(displayTxt, 8, 10.5);
   ctx.restore();
 }
 
@@ -750,38 +766,116 @@ function destroyKernel() {
   clearBackdropCache();
 }
 
+// === 移动端与多视口统一安全区度量与夹紧原语（L1 Zero UI） ===
+function computeStageMetrics(w, h, vw, vh) {
+  const sw = Math.max(1, Math.round(Number(w) || 320));
+  const sh = Math.max(1, Math.round(Number(h) || 96));
+  const vW = Math.max(1, Math.round(Number(vw) || Math.max(80, Math.floor(sw / 2))));
+  const vH = Math.max(1, Math.round(Number(vh) || Math.max(40, Math.floor(sh / 2))));
+  const scaleX = clamp(vW / 240, 0.56, 1.0);
+  const scaleY = clamp(vH / 56, 0.76, 1.0);
+  const scale = Math.min(scaleX, scaleY);
+  const tier = sw < 340 ? 'compact' : (sw < 460 ? 'mobile' : 'wide');
+  const isNarrow = sw < 430;
+  const isCompact = tier === 'compact';
+  const padX = clamp(Math.round(vW * 0.06), 6, 16);
+  const padTop = clamp(Math.round(vH * 0.10), 4, 8);
+  const padBot = clamp(Math.round(vH * 0.07), 3, 6);
+  const safeW = Math.max(16, vW - padX * 2);
+  const safeH = Math.max(16, vH - padTop - padBot);
+  const safeBox = {
+    x0: padX,
+    x1: Math.min(vW, padX + safeW),
+    y0: padTop,
+    y1: Math.min(vH, padTop + safeH),
+    w: safeW,
+    h: safeH
+  };
+  return {
+    w: sw, h: sh, vw: vW, vh: vH,
+    scaleX, scaleY, scale,
+    pxScale: Math.min(sw / vW, sh / vH),
+    tier, isNarrow, isCompact,
+    padX, padTop, padBot, safeBox
+  };
+}
+
+function clampToSafeBox(cx, cy, halfW, halfH, safeBox) {
+  const box = isObj(safeBox) ? safeBox : {};
+  const x0 = Number.isFinite(Number(box.x0)) ? Number(box.x0) : 0;
+  const x1 = Number.isFinite(Number(box.x1)) ? Number(box.x1) : (Number.isFinite(Number(box.vw)) ? Number(box.vw) : 240);
+  const y0 = Number.isFinite(Number(box.y0)) ? Number(box.y0) : 0;
+  const y1 = Number.isFinite(Number(box.y1)) ? Number(box.y1) : (Number.isFinite(Number(box.vh)) ? Number(box.vh) : 56);
+  const hw = Math.max(0, Number(halfW) || 0);
+  const hh = Math.max(0, Number(halfH) || 0);
+  const spanW = Math.max(1, x1 - x0);
+  const spanH = Math.max(1, y1 - y0);
+  let x, fitScaleX = 1;
+  if (hw * 2 >= spanW) {
+    x = (x0 + x1) * 0.5;
+    fitScaleX = spanW / Math.max(1, hw * 2);
+  } else {
+    x = clamp(Number(cx) || 0, x0 + hw, x1 - hw);
+  }
+  let y, fitScaleY = 1;
+  if (hh * 2 >= spanH) {
+    y = (y0 + y1) * 0.5;
+    fitScaleY = spanH / Math.max(1, hh * 2);
+  } else {
+    y = clamp(Number(cy) || 0, y0 + hh, y1 - hh);
+  }
+  return {
+    x, y,
+    fitScale: Math.min(fitScaleX, fitScaleY),
+    clampedX: x !== cx,
+    clampedY: y !== cy
+  };
+}
+
 function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo, onStateChange, opts = {}) {
   if (!_hostDoc || !stageEl) return null;
   const canvas = _hostDoc.createElement('canvas'); canvas.className = 'pixel-stage-canvas';
   const badge = _hostDoc.createElement('span'); badge.className = 'pixel-stage-badge'; badge.textContent = 'PAUSE';
   stageEl.replaceChildren(canvas, badge);
   let vCanvas = null;
+  let resizeObserver = null;
+  let resizeTimer = null;
+  let resizeFallbackBound = false;
+  let lastObsW = 0, lastObsH = 0;
   const io = _ensureLifecycleHooks();
   const autoPlay = opts.autoPlay !== undefined ? Boolean(opts.autoPlay) : true;
   const emitState = (st) => { if (typeof onStateChange === 'function') onStateChange(st); };
   const raf = (fn) => (_hostWin?.requestAnimationFrame || requestAnimationFrame)(fn);
   const caf = (id) => (_hostWin?.cancelAnimationFrame || cancelAnimationFrame)(id);
+  const setT = (fn, ms) => (_hostWin?.setTimeout || setTimeout)(fn, ms);
+  const clrT = (id) => (_hostWin?.clearTimeout || clearTimeout)(id);
 
   const ctrl = {
     canvas, visible: !io, hasPainted: false, wantPlay: autoPlay, finished: !autoPlay,
     simMs: 0, hitStopMs: 0, invertMs: 0, invertKind: 'invert', triggered: new Set(),
-    rafId: null, lastTick: 0, lastDraw: 0, slowFrames: 0,
+    rafId: null, lastTick: 0, lastDraw: 0, slowFrames: 0, lastMetrics: null,
     drawFrame(allowInvert = false) {
       const data = getStageData(); if (!data) return;
       const t0 = _hostWin?.performance?.now ? _hostWin.performance.now() : Date.now();
       const rect = stageEl.getBoundingClientRect();
-      const w = Math.max(220, Math.round(rect.width || 360)), h = Math.max(heightPx, Math.round(rect.height || heightPx));
+      const rawW = Math.round(rect.width || stageEl.clientWidth || 320);
+      const rawH = Math.round(rect.height || stageEl.clientHeight || heightPx);
+      const w = Math.max(160, rawW), h = Math.max(heightPx, rawH);
+      lastObsW = w; lastObsH = h;
       const dpr = Math.min(_hostWin?.devicePixelRatio || 1, 2), bw = Math.round(w * dpr), bh = Math.round(h * dpr);
       if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
-      const vw = Math.max(110, Math.floor(w / 2)), vh = Math.max(40, Math.floor(h / 2));
+      const vw = Math.max(80, Math.floor(w / 2)), vh = Math.max(40, Math.floor(h / 2));
       if (!vCanvas || vCanvas.width !== vw || vCanvas.height !== vh) { releaseCanvas(vCanvas); vCanvas = createOffscreen(vw, vh); }
       const ctx = canvas.getContext('2d', { alpha: false }); if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const durMs = mod.getDurationMs(data);
+      const metrics = computeStageMetrics(w, h, vw, vh);
+      ctrl.lastMetrics = metrics;
       const info = mod.renderFrame(ctx, vCanvas, { w, h }, ctrl.simMs, durMs, data, {
         invertNow: allowInvert && ctrl.invertMs > 0 && prefs.enableInvertFlash,
         invertKind: ctrl.invertKind || 'invert',
-        pal: getPal(), paletteId: prefs.paletteId, tickerStyle: prefs.tickerStyle
+        pal: getPal(), paletteId: prefs.paletteId, tickerStyle: prefs.tickerStyle,
+        metrics
       });
       ctrl.hasPainted = true;
       const elapsed = (_hostWin?.performance?.now ? _hostWin.performance.now() : Date.now()) - t0;
@@ -863,6 +957,12 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
     },
     destroy() {
       ctrl.pause();
+      if (resizeTimer) { try { clrT(resizeTimer); } catch (_) {} resizeTimer = null; }
+      if (resizeObserver) { try { resizeObserver.disconnect(); } catch (_) {} resizeObserver = null; }
+      if (resizeFallbackBound && _hostWin && typeof _hostWin.removeEventListener === 'function') {
+        try { _hostWin.removeEventListener('resize', scheduleResizeRepaint); } catch (_) {}
+        resizeFallbackBound = false;
+      }
       stageEl.removeEventListener('click', onClickStage);
       if (io) try { io.unobserve(canvas); } catch (_) {}
       controllers.delete(ctrl); ctrlByCanvas.delete(canvas);
@@ -871,6 +971,19 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
       stageEl.style.display = '';
     }
   };
+  const scheduleResizeRepaint = () => {
+    if (resizeTimer) { try { clrT(resizeTimer); } catch (_) {} }
+    resizeTimer = setT(() => {
+      resizeTimer = null;
+      if (!controllers.has(ctrl)) return;
+      const rect = stageEl.getBoundingClientRect();
+      const nw = Math.max(160, Math.round(rect.width || stageEl.clientWidth || 320));
+      const nh = Math.max(heightPx, Math.round(rect.height || stageEl.clientHeight || heightPx));
+      if (Math.abs(nw - lastObsW) < 2 && Math.abs(nh - lastObsH) < 2) return;
+      if (ctrl.visible && !_hostDoc?.hidden) ctrl.drawFrame(false);
+      else ctrl.hasPainted = false;
+    }, 120);
+  };
   const onClickStage = () => {
     if (ctrl.rafId) { ctrl.wantPlay = false; ctrl.pause(); }
     else if (!ctrl.finished && ctrl.simMs > 0) { ctrl.visible = true; ctrl.start(); }
@@ -878,6 +991,21 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
   };
   stageEl.addEventListener('click', onClickStage);
   controllers.add(ctrl); ctrlByCanvas.set(canvas, ctrl); if (io) io.observe(canvas);
+  const RO = _hostWin?.ResizeObserver || (typeof ResizeObserver === 'function' ? ResizeObserver : null);
+  if (typeof RO === 'function') {
+    try {
+      resizeObserver = new RO(() => scheduleResizeRepaint());
+      resizeObserver.observe(stageEl);
+    } catch (_) {
+      resizeObserver = null;
+    }
+  }
+  if (!resizeObserver && _hostWin && typeof _hostWin.addEventListener === 'function') {
+    try {
+      _hostWin.addEventListener('resize', scheduleResizeRepaint);
+      resizeFallbackBound = true;
+    } catch (_) {}
+  }
   if (!autoPlay) {
     const initData = getStageData();
     if (initData) ctrl.simMs = mod.getPreviewMs(initData, mod.getDurationMs(initData));
@@ -903,6 +1031,7 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
     WEAPON_ICONS_16, classifyWeaponIcon, drawMatrix16,
     PX_GLYPH_5, PX_ICON_5,
     drawPixelIcon5, measurePixelText, drawPixelText, drawPixelSeal, drawComicText, drawCornerBadge,
+    computeStageMetrics, clampToSafeBox,
     createStageController
   };
 })();
@@ -2168,14 +2297,24 @@ const MVU_ASSET_BRIDGE = ((K, A, WA) => {
       _bridgeScratchImgData.data.set(res.data);
       sCtx.putImageData(_bridgeScratchImgData, 0, 0);
       const maxBoxW = opts.maxDrawW || 40, maxBoxH = opts.maxDrawH || 40;
-      const scale = Math.min(maxBoxW / (posed.stageW || 32), maxBoxH / (posed.stageH || 32));
+      const rawScale = Math.min(maxBoxW / (posed.stageW || 32), maxBoxH / (posed.stageH || 32));
+      const scale = (opts.integerSnap && rawScale >= 1) ? Math.max(1, Math.floor(rawScale)) : rawScale;
       const drawW = Math.round((res.width / renderP) * scale);
       const drawH = Math.round((res.height / renderP) * scale);
       const hasPx = Boolean(res.bbox && res.bbox.maxY >= res.bbox.minY);
       const botRatio = hasPx ? ((res.bbox.maxY + 1) / res.height) : 0.92;
       const ctrRatio = hasPx ? (((res.bbox.minX + res.bbox.maxX) * 0.5) / res.width) : 0.5;
-      const dx = Math.round(centerX - drawW * ctrRatio);
-      const dy = Math.round(groundY - drawH * botRatio);
+      let dx = Math.round(centerX - drawW * ctrRatio);
+      let dy = Math.round(groundY - drawH * botRatio);
+      if (opts.safeRect && K.isObj(opts.safeRect)) {
+        const sr = opts.safeRect;
+        const sx0 = Number.isFinite(Number(sr.x0)) ? Number(sr.x0) : 0;
+        const sy0 = Number.isFinite(Number(sr.y0)) ? Number(sr.y0) : 0;
+        const sx1 = Number.isFinite(Number(sr.x1)) ? Number(sr.x1) : (sx0 + drawW);
+        const sy1 = Number.isFinite(Number(sr.y1)) ? Number(sr.y1) : (sy0 + drawH);
+        dx = (sx1 - sx0) >= drawW ? K.clamp(dx, sx0, sx1 - drawW) : Math.round((sx0 + sx1 - drawW) * 0.5);
+        dy = (sy1 - sy0) >= drawH ? K.clamp(dy, sy0, sy1 - drawH) : Math.round((sy0 + sy1 - drawH) * 0.5);
+      }
       mainCtx.save();
       mainCtx.imageSmoothingEnabled = false;
       if (opts.flipX) {
