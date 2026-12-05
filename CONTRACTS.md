@@ -69,10 +69,11 @@
     - `__aliases: Map<string, string>`：精确别名索引（`[scopeId::]alias -> [scopeId::]canonicalName`）
     - `resolve(rawName, opts?: { scopeId?: string, allowGlobalFallback?: boolean })`: 作用域优先、全局回退查询器
   - Key 命名约定：作用域隔离键 `${scopeId}::${name}`；全局键 `${name}`
+  - 消费方降级约定：当 `bank.resolve` 不存在（如外部仅注入了裸 `Map`）时，消费方须回退到 `Map.get()`——先查作用域键 `${scopeId}::${name}`，再查全局键 `${name}`（并兼容 `__aliases`）。
   - Entry 契约（`schema: 'MVU_CHAR_TOKEN_V2'`）：必须包含 `drawSprite(ctx, centerX, groundY, pal, tone, frameState, opts)` 渲染函数；无命中时各剧场模块自动降级为 `portrait20`（20×20 头像）
 
 ### 1.6 辅助全局钩子与防双实例锁
-- `__MVU_MONO_THEATER__`：`core` 与 `render` 软探测的外部剧场运行时（`version` / `getPrefs()` 等），缺失时优雅降级。
+- `__MVU_MONO_THEATER__`：`core` 与 `render` 软探测的外部剧场运行时（`version` / `getPrefs()` / `enableCardSkin` / `openStudio()` 等），缺失时优雅降级。**规划（OVERHAUL 第 8 步）**：由新增的 `theater-workshop/05-assembly-wire.js` 总装层提供并经 `__MVU_RENDER__.setPixelTheater` 完成 A/B 区接线；落地时在此正式登记新文件、`__MVU_THEATER_ASSEMBLY_CLEANUP__` / `__MVU_THEATER_ASSEMBLY_OWNER__` 锁键与 `kind` → 剧场模块路由表。
 - 清理与所有权锁（用于脚本热重载防重复绑定）：
   - `__MVU_RENDER_CLEANUP__` / `__MVU_RENDER_OWNER__`
   - `__MVU_MAP_ATLAS_CLEANUP__` / `__MVU_MAP_ATLAS_OWNER__`
@@ -89,9 +90,11 @@
 | 导出符号 | 层级 | 核心职责与关键接口 |
 | --- | --- | --- |
 | `MONO_KERNEL` | L1 | 离屏像素栅格、拜耳抖动、线条/火花/冲击环/卡牌/血条/像素字体与舞台控制器（`acquireGrid`, `renderGridRLE`, `drawPxLine`, `drawShockRing`, `drawBeveledCard`, `drawSegmentedBar`, `drawPortrait20`, `WEAPON_ICONS_16`, `PX_GLYPH_5`, `createStageController` 等） |
-| `ATOMIC_UTILS` | L1 | 纯函数解析与语义工具（`ORTHO_AXES`, `extractOrthoTags`, `QUALITY_RULES`, `parseQualityTier`, `classifyWeaponWeight`, `parseRollFormula`, `parseDamageBreakdown`, `parseBuffPool`, `parseUnitStatusString`, `classifyArchetype`, `inferBiomeAndAtmo`, `parseTimebarText`, `stripCampSuffix`, `normalizeWorldDomain`, `detectSettlement`, `normalizeTurnDelta`, `detectVignetteDiff`, `normalizeCharacterProfile`, `readFloorVarsSync`, `findPrevAiFloorVars`） |
+| `ATOMIC_UTILS` | L1 | 纯函数解析与语义工具（`ORTHO_AXES`, `extractOrthoTags`, `QUALITY_RULES`, `parseQualityTier`, `classifyWeaponWeight`, `parseRollFormula`, `parseDamageBreakdown`, `parseBuffPool`, `parseUnitStatusString`, `classifyArchetype`, `inferBiomeAndAtmo`, `parseTimebarText`, `stripCampSuffix`, `normalizeWorldDomain`, `detectSettlement`, `normalizeTurnDelta`, `detectVignetteDiff`, `normalizeCharacterProfile`, `readFloorVarsSync`, `findPrevAiFloorVars`, `resolveHostWin`） |
 | `WORLD_ADAPTERS` | L1 | v2.2 可拼装世界包注册表（`register`, `unregister`, `setEnabledPacks`, `enablePack`, `disablePack`, `togglePack`, `getEnabledPackIds`, `getEnabledPacks`, `composeEnvelope`, `setActive`, `getActive`, `list`, `getEffectivePalette`, `invoke`, `registerTrajectory`, `registerMaterial`, `getActiveWeaponVariants`, `findActiveWeaponVariant`, `getActiveItems`, `getActiveVfx`, `findActiveVfx`） |
 | `MVU_ASSET_BRIDGE` | L1 | v1.1.0 木牌与世界观资产包持久化/编译/广播桥（`STORAGE_KEY_PACKS`, `STORAGE_KEY_SPRITES`, `EVENT_PACK_CHANGED`, `EVENT_SPRITE_CHANGED`, `createWorldPack`, `upsertPackEntry`, `removePackEntry`, `deleteWorldPack`, `setWorldPackEnabled`, `listWorldPacks`, `getWorldPack`, `exportWorldPack`, `importWorldPack`, `saveSpriteToken`, `removeSpriteToken`, `listSpriteTokens`, `resolveSpriteToken`, `onPackChanged`, `onSpriteChanged`, `hydrate`, `destroy`） |
+
+> **统一宿主窗口读取约定（`ATOMIC_UTILS.resolveHostWin`）**：`window.top` 的读取统一经由 `00` 的 `resolveHostWin()`——`try/catch` 包裹（跨域 `SecurityError` 不外抛），仅当 `top.localStorage` 可访问时采用 `top`，否则依次回退 `window` / `globalThis`。`01`~`04` 优先调用它；`00` 缺失时各文件保留本地极简兜底（同语义），**不得**因此新增对 `00` 的硬依赖。
 
 ### 2.2 `02-paint-engine-bundle.js`（L1.5 / L2 通用 1D 绘画引擎 · Zero UI）
 内含 7 个 `/* ===== MODULE: ... ===== */` 分段：
@@ -140,9 +143,9 @@
 
 | 事件名 | 发布方 | 订阅方 | Payload (`event.detail`) 与用途 |
 | --- | --- | --- | --- |
-| `mvu:core-ready` | `core` | `render`, `atlas`, `subapi` | `{ version }` — 通知附属脚本核心引擎已就绪，触发终端按钮注册与备份键挂接 |
+| `mvu:core-ready` | `core` | `render`, `atlas`, `subapi`, `00-shared-atomic-kernel` | `{ version }` — 通知附属脚本核心引擎已就绪，触发终端按钮注册与备份键挂接；`00` 在 `hydrate()` 时 `__MVU_CORE__` 尚未就绪的情况下，收到本事件后补登记备份键（`MVU_ASSET_WORLD_PACKS_V2` / `MVU_ASSET_SPRITE_BANK_V2` / `MVU_CUSTOM_PROC_PARTS_V2`，幂等） |
 | `mvu:render-ready` | `render` | 外部皮肤/剧场扩展 | `{ version }` — 通知像素渲染引擎就绪，可挂载自定义皮肤或剧场层 |
-| `mvu:suite-config-imported` | `core` | `core`, `render`, `atlas`, `subapi`, `00-shared-atomic-kernel` | 套件配置 JSON 导入完成后通知各模块热重载偏好、规则、世界包与木牌库 |
+| `mvu:suite-config-imported` | `core` | `core`, `render`, `atlas`, `subapi`, `00-shared-atomic-kernel`, `02-paint-engine-bundle` | 套件配置 JSON 导入完成后通知各模块热重载偏好、规则、世界包与木牌库；`02`（`MVU_PART_LIB`）收到后重读 `MVU_CUSTOM_PROC_PARTS_V2` / `MVU_CUSTOM_PROC_DISABLE_BUILTIN_V2`，自定义部件库立即刷新 |
 | `mvu:world-pack-changed` | `MVU_ASSET_BRIDGE` (`00`) | 工坊前端 / 外部监听者（经 `onPackChanged`） | 世界观资产包新增/修改/启停/删除后触发，同步刷新 `WORLD_ADAPTERS` 活跃资产 |
 | `mvu:sprite-bank-changed` | `MVU_ASSET_BRIDGE` (`00`) | 工坊前端 / 外部监听者（经 `onSpriteChanged`） | 角色木牌（`__MVU_SPRITE_BANK__`）新增/覆写/删除后触发，通知舞台重绘 |
 
@@ -157,6 +160,8 @@
 | `stat_updated` | 全局最新状态快照更新时 |
 | `lore_emitted` | 执行 `_.lore('角色', '经历')` 时（驱动 `atlas.appendLore`） |
 | `roster_changed` | 角色志经 `saveChar` 更新后触发 |
+| `char_cards_extracted` | **异步事件**（`emitCoreEventAsync`，监听器按注册顺序依次 `await`，返回值汇总为数组）。`core` 从 `<character>` 标签抽取角色卡后触发，驱动 `atlas` 自动建档/覆写。Payload：`{ cards: string[], floorId, skipWbSync: boolean, ts }`；`atlas` 监听器返回 `{ changed: boolean }`，`core` 以 `r === true` 或 `r.changed` 判定是否有变更。无监听器时 `core` 回退直调 `__MVU_MAP_ATLAS__.saveChar(rawCard, { skipWbSync, floorId })` |
+| `wb_sync_requested` | **异步事件**（`emitCoreEventAsync`）。`core` 请求同步专属世界书（每轮定稿自动同步或终端“立即强制同步世界书”）时触发，驱动 `atlas.syncWorldbook`。Payload：`{ forceAll: boolean, silent: boolean, ts }`；`atlas` 监听器返回同步结果。无监听器时 `core` 回退直调 `__MVU_MAP_ATLAS__.syncWorldbook(forceAll, silent)`；两者皆缺失时终端提示“未启用地图与角色志扩展脚本” |
 
 ---
 
@@ -166,7 +171,7 @@
 
 | 存储键 | 写入方 | 读取方 | 用途与结构摘要 |
 | --- | --- | --- | --- |
-| `MVU_SUBAPI_V1_CONFIG` | `subapi` | `subapi`, `core`（套件备份）, `02-paint-engine-bundle`（`MVU_SUBAPI_PAINTER.readSharedSubApiConfig`） | 副 API 连接配置（通道模式、URL、模型、温度、提示词/开关配置；导出备份时脱敏 `apiKey`） |
+| `MVU_SUBAPI_V1_CONFIG` | `subapi` | `subapi`, `core`（套件备份）, `02-paint-engine-bundle`（`MVU_SUBAPI_PAINTER.readSharedSubApiConfig`） | 副 API 连接配置（通道模式、协议类型 `apiSource`（枚举见 §4.5）、URL、模型、温度、提示词/开关配置；导出备份时脱敏 `apiKey`） |
 | `MVU_ASSET_WORLD_PACKS_V2` | `MVU_ASSET_BRIDGE` (`00`) | `00-shared-atomic-kernel`（支持跨标签 `storage` 同步） | 自定义世界观资产包持久化数组（Schema：`MVU_WORLD_PACK_V2`） |
 | `MVU_ASSET_SPRITE_BANK_V2` | `MVU_ASSET_BRIDGE` (`00`) | `00-shared-atomic-kernel`（支持跨标签 `storage` 同步） | 角色木牌与 Rig 持久化记录（加载后编译注入 `__MVU_SPRITE_BANK__`，Schema：`MVU_CHAR_TOKEN_V2`） |
 
@@ -178,6 +183,7 @@
 | `MVU_RENDER_V1_PREFS` / `MVU_RENDER_V1_CUSTOM_RULES` / `MVU_RENDER_V1_FAB_POS` | `render`（`core` 套件备份读取） | 渲染开关/深度/主题偏好、自定义正则规则、控制台浮球位置 |
 | `MVU_ATLAS_V1_UI_PREFS` / `MVU_ATLAS_V1_FAB_POS` | `atlas`（`core` 套件备份读取） | 地图与角色志 UI 偏好与浮球位置 |
 | `MVU_SUBAPI_V1_FAB_POS` | `subapi` | 副 API 浮球位置 |
+| `MVU_MONO_THEATER_V4_PREFS` | `__MVU_MONO_THEATER__` 提供方（剧场运行时；规划由 A/B 总装层提供，见 §1.6） | 黑白木刻剧场偏好；`core` 套件备份读取（`SUITE_BACKUP_KEYS`），属原漏记补登 |
 | `stat_data` / `__mvu_turn_delta` | ST 楼层消息变量（`core` 写，`render`/`atlas`/`00` 读） | 当前楼层完整状态档案快照与当轮变更增量 |
 | `mvu_stat_json` | ST 聊天宏变量（`core` 写，世界书 `UID 7` 经 `{{getvar::mvu_stat_json}}` 注入） | 注入给主/副 API 的实时状态 JSON 唯一事实源 |
 | `__mvu_atlas_v7` / `__mvu_roster_v7` | ST 聊天变量（`atlas` 读写） | 地图地标与角色志随聊天持久化备份 |
@@ -186,8 +192,8 @@
 
 | 存储键 | 归属模块 | 说明 |
 | --- | --- | --- |
-| `MVU_CUSTOM_PROC_PARTS_V2` / `MVU_CUSTOM_PROC_DISABLE_BUILTIN_V2` | `02-paint-engine-bundle`（`MVU_PART_LIB`） | 自定义程序化部件库与内置部件禁用标志 |
-| `MVU_CHAR_SUBAPI_PAINTER_V1` | `02-paint-engine-bundle`（`MVU_SUBAPI_PAINTER`） | 绘图专用副 API 独立覆写配置与辅助提示词 |
+| `MVU_CUSTOM_PROC_PARTS_V2` / `MVU_CUSTOM_PROC_DISABLE_BUILTIN_V2` | `02-paint-engine-bundle`（`MVU_PART_LIB` 写/读） | 自定义程序化部件库与内置部件禁用标志。`MVU_CUSTOM_PROC_PARTS_V2` 由 `00`（`MVU_ASSET_BRIDGE.hydrate`）经 `__MVU_CORE__.registerBackupKey` 登记为套件备份键，`core` 在导出/导入套件配置时读写；导入后经 `mvu:suite-config-imported` 通知 `02` 热刷新部件库 |
+| `MVU_CHAR_SUBAPI_PAINTER_V1` | `02-paint-engine-bundle`（`MVU_SUBAPI_PAINTER`） | 绘图专用副 API 独立覆写配置与辅助提示词（含 `apiSource`，枚举见 §4.5） |
 | `MVU_STUDIO_PREFS_V7` | `04-paint-frontend-bundle` | 工坊界面偏好 |
 | `MVU_CQ_MASTER_BIBLE_V95` / `MVU_CQ_MASTER_SYNTAX_V95` / `MVU_CQ_MASTER_AESTH_V95` | `04-paint-frontend-bundle` | 1D 绘图主词典、语法槽与美学规范槽缓存 |
 | `MVU_STUDIO_REF_LIBRARY_V1` / `MVU_STUDIO_REF_SEEDED_V1` / `MVU_STUDIO_REF_ACTIVE_V1` | `04-paint-frontend-bundle` | 工坊参考图/范例库与激活项 |
@@ -197,6 +203,17 @@
 - `MVU_DIAGNOSTIC_V1`：全链路诊断报告（`core`）
 - `MVU_WORLD_PACK_V2` / `MVU_CHAR_TOKEN_V2`：世界观资产包与角色木牌（`00` / `01` / `03`）
 - `MVU_RIG_PART_V2` / `MVU_SEMANTIC_RULE_V1` / `MVU_ISOLATED_REF_V1` / `MVU_CHAR_BLUEPRINT_V6_HYBRID` / `MVU_CHAR_BLUEPRINT_V7_PURE` / `MVU_UNIVERSAL_1D_V3`：绘画引擎部件、语义规则与蓝图交换格式（`02`）
+
+### 4.5 副 API 协议类型 `apiSource` 枚举（跨 A/B 区共享字段）
+
+`apiSource` 是 `MVU_SUBAPI_V1_CONFIG`（`subapi` 写）与 `MVU_CHAR_SUBAPI_PAINTER_V1`（`02` `MVU_SUBAPI_PAINTER` 写）共有的配置字段，最终透传为酒馆 `custom_api.source`。**以 A 区 `subapi` 源码枚举为唯一事实来源，其他模块（含 `04` 面板下拉）只可对齐、不得自行扩展。**
+
+| 取值 | 界面标签 | 说明 |
+| --- | --- | --- |
+| `openai`（默认） | OpenAI 兼容 | 缺省或非法值一律回退此项 |
+| `claude` | Claude | Anthropic 协议 |
+| `makersuite` | Google AI Studio / Gemini | Gemini 对应的值是 `makersuite`，**不存在 `gemini` 取值** |
+| `custom` | Custom | 自定义协议 |
 
 ---
 
