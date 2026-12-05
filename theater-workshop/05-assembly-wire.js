@@ -430,15 +430,19 @@ const MVU_THEATER_ASSEMBLY = (() => {
     return true;
   }
 
+  let _studioDoc = null;
+
   function closeStudio() {
     const Frontend = getWorkshopFrontend(_hostWin);
     if (Frontend && typeof Frontend.unmount === 'function') {
       try { Frontend.unmount(); } catch (_) {}
     }
-    if (_studioEscHandler && _hostDoc && typeof _hostDoc.removeEventListener === 'function') {
-      try { _hostDoc.removeEventListener('keydown', _studioEscHandler); } catch (_) {}
+    const escDoc = _studioDoc || _hostDoc;
+    if (_studioEscHandler && escDoc && typeof escDoc.removeEventListener === 'function') {
+      try { escDoc.removeEventListener('keydown', _studioEscHandler); } catch (_) {}
     }
     _studioEscHandler = null;
+    _studioDoc = null;
     if (_studioOverlayEl) {
       try { if (_studioOverlayEl.parentNode) _studioOverlayEl.parentNode.removeChild(_studioOverlayEl); } catch (_) {}
     }
@@ -464,33 +468,56 @@ const MVU_THEATER_ASSEMBLY = (() => {
 
     const overlay = doc.createElement('div');
     overlay.id = STUDIO_OVERLAY_ID;
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483020;background:rgba(6,8,12,0.92);display:flex;flex-direction:column;overflow:hidden;';
-
-    const topbar = doc.createElement('div');
-    topbar.style.cssText = 'flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#12151c;border-bottom:1px solid rgba(217,164,65,0.45);color:#f4ead6;font:700 12px/1.2 system-ui,sans-serif;';
-    const titleSpan = doc.createElement('span');
-    titleSpan.textContent = 'MVU 像素工坊与剧场控制台';
-    const closeBtn = doc.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.textContent = '✕ 关闭工坊';
-    closeBtn.style.cssText = 'appearance:none;border:1px solid rgba(217,164,65,0.6);background:#1f2430;color:#fff3c4;padding:4px 10px;border-radius:3px;cursor:pointer;font-size:12px;font-weight:700;';
-    closeBtn.addEventListener('click', () => closeStudio());
-    topbar.appendChild(titleSpan);
-    topbar.appendChild(closeBtn);
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483020;background:rgba(8,6,8,0.92);display:flex;flex-direction:column;overflow:hidden;';
 
     const bodyHost = doc.createElement('div');
-    bodyHost.style.cssText = 'flex:1 1 auto;overflow:auto;position:relative;';
-    overlay.appendChild(topbar);
+    bodyHost.style.cssText = 'flex:1 1 auto;min-height:0;width:100%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;position:relative;';
     overlay.appendChild(bodyHost);
     doc.body.appendChild(overlay);
     _studioOverlayEl = overlay;
+    _studioDoc = doc;
+
+    const mountOpts = {
+      ...opts,
+      document: doc,
+      embedded: opts.embedded !== false,
+      onClose: () => {
+        if (typeof opts.onClose === 'function') {
+          try { opts.onClose(); } catch (_) {}
+        }
+        closeStudio();
+      }
+    };
 
     try {
-      Frontend.mount(bodyHost, { ...opts, document: doc });
+      Frontend.mount(bodyHost, mountOpts);
     } catch (err) {
       closeStudio();
       return { ok: false, reason: 'mount_failed', error: String(err && err.message || err) };
     }
+
+    // 兼容旧版/自定义前端：仅当未检测到内嵌单顶栏关闭按钮时，自动补挂轻量悬浮关闭按钮
+    try {
+      const builtInClose = typeof doc.getElementById === 'function' ? doc.getElementById('mvu-ws-close-btn') : null;
+      const hasBuiltInClose = Boolean(builtInClose && (!builtInClose.style || builtInClose.style.display !== 'none'));
+      if (!hasBuiltInClose) {
+        const fbCloseBtn = doc.createElement('button');
+        fbCloseBtn.type = 'button';
+        fbCloseBtn.textContent = '✕ 关闭工坊';
+        fbCloseBtn.style.cssText = 'position:fixed;top:max(8px,env(safe-area-inset-top,0px));right:10px;z-index:2147483022;appearance:none;border:2px solid #dc6666;background:#401313;color:#ffe0dc;padding:4px 10px;cursor:pointer;font-size:11.5px;font-weight:800;';
+        fbCloseBtn.addEventListener('click', () => closeStudio());
+        overlay.appendChild(fbCloseBtn);
+      }
+    } catch (_) {}
+
+    // 宽屏点击两侧遮罩空白区域也可快捷关闭，不影响工坊内部交互
+    try {
+      if (typeof overlay.addEventListener === 'function') {
+        overlay.addEventListener('click', (ev) => {
+          if (ev && (ev.target === overlay || ev.target === bodyHost)) closeStudio();
+        });
+      }
+    } catch (_) {}
 
     _studioEscHandler = (ev) => {
       if (ev && ev.key === 'Escape') closeStudio();

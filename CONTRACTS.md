@@ -135,9 +135,9 @@
 内含 3 个 `/* ===== MODULE: ... ===== */` 分段：
 | 导出符号 | 模块标记 | 核心职责 |
 | --- | --- | --- |
-| `MVU_WORKSHOP_TEMPLATE` | `01-ui-workshop-template.js` | 工坊静态 DOM 模板、样式表与 `ROOT_ID` 常量 |
-| `MVU_DIALOG` / `CQ_FREE_DRAW_STUDIO` | `02-ui-free-draw.js` | 工坊内模态对话框与多帧/发光混合/镜像自由精修画布（仅依赖 `CQPixelEngine`） |
-| `MVU_WORKSHOP_FRONTEND` | `03-ui-workshop-shell.js` | `v10.0.0-unified-frontend` 可挂载工作台总控制器（`FRONTEND_VER`, `mount`, `unmount`, `isMounted()`） |
+| `MVU_WORKSHOP_TEMPLATE` | `01-ui-workshop-template.js` | 工坊静态 DOM 模板、作用域隔离样式表（限定在 `#mvu-workshop-frontend-root`，含窄屏断点与移动端 Bottom-Sheet 弹窗）与 `ROOT_ID` 常量 |
+| `MVU_DIALOG` / `CQ_FREE_DRAW_STUDIO` | `02-ui-free-draw.js` | 工坊内模态对话框与多帧/发光混合/镜像/自适应 `fit` 缩放自由精修画布（仅依赖 `CQPixelEngine`） |
+| `MVU_WORKSHOP_FRONTEND` | `03-ui-workshop-shell.js` | `v10.0.0-unified-frontend` 可挂载工作台总控制器（`FRONTEND_VER`, `mount(targetContainer?, opts?)`, `unmount`, `isMounted()`；`mount` 可选 `opts.embedded` 启用嵌入式单顶栏样式、`opts.onClose` 启用顶栏内置关闭按钮 `#mvu-ws-close-btn`、`opts.title` 自定义标题，100% 向后兼容） |
 
 ### 2.6 `05-assembly-wire.js`（L3 A/B 区总装接线层）
 内含 1 个 `/* ===== MODULE: 01-l3-assembly-wire.js ===== */` 分段：
@@ -150,6 +150,7 @@
   | `check` | `NONCOMBAT_THEATER_PACK.CHECK_MODULE`（`03`） | `96px` |
   | `loot` / `lvup` / `settlement` | `NONCOMBAT_THEATER_PACK.LOOT_MODULE`（`03`） | `96px` |
   | `vignette` / `arrival` / `rest` / `quest` / `crisis` | `NONCOMBAT_THEATER_PACK.VIGNETTE_MODULE`（`03`） | `96px` |
+- **工坊浮层单顶栏整合契约（`openStudio`）**：默认以 `{ embedded: true, onClose: closeStudio }` 挂载 `04` 工坊至浮层滚动容器，由 `04` 统一承载唯一顶部栏与关闭按钮以消除移动端双顶栏重叠；若检测到外部/旧版前端未渲染内置 `#mvu-ws-close-btn`，自动补挂轻量悬浮关闭兜底按钮，并保留 `Escape` 键与宽屏外侧遮罩点击关闭。
 - **接管与降级契约**：仅在 `MONO_KERNEL.createStageController` 与至少一个 B 区剧场模块可用且 `prefs.enabled !== false` 时调用 `__MVU_RENDER__.setPixelTheater(mountFn)`；任一端缺失或异常时自动降级，A 区保持内置 12×12 像素剧场；`destroy()` 时自动调用 `setPixelTheater(null)`、解绑所有事件并清空缓存。
 
 ---
