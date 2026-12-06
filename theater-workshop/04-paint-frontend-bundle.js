@@ -846,10 +846,9 @@ const MVU_WORKSHOP_TEMPLATE = Object.freeze({
             <div class="section-div">
               <span class="sub-label">舞台背景色调</span>
               <div class="action-grid-2">
-                <button type="button" class="btn sm active" data-pal="octopath_hd2d">✦ 暖金暗底</button>
-                <button type="button" class="btn sm" data-pal="warm_ink">暖纸暗墨</button>
-                <button type="button" class="btn sm" data-pal="classic_mono">黑白版画</button>
-                <button type="button" class="btn sm" data-pal="gb_slate">冷灰掌机</button>
+                <button type="button" class="btn sm active" data-pal="octopath_hd2d">✦ HD-2D 全彩</button>
+                <button type="button" class="btn sm" data-pal="octopath_cinematic">HD-2D 深影</button>
+                <button type="button" class="btn sm" data-pal="octopath_dawn">HD-2D 晨光</button>
               </div>
             </div>
             <div class="section-div">
@@ -1922,19 +1921,10 @@ const MVU_WORKSHOP_FRONTEND = (() => {
     const Codec = MVU_SEMANTIC_CODEC;
 
     // 注册高对比暖金暗底默认舞台色板
-    if (typeof K.registerPalette === 'function') {
-      K.registerPalette('octopath_hd2d', {
-        name: '暖金暗底',
-        K0: '#0e0b08', K1: '#261d15', K2: '#846f56', K3: '#f4ead6',
-        RED:    { hi: '#ffdcd6', mid: '#cc4444', dark: '#631d1d' },
-        GOLD:   { hi: '#fff3c8', mid: '#d4a246', dark: '#6e4e18' },
-        CYAN:   { hi: '#d6f2f6', mid: '#449eb0', dark: '#1a4954' },
-        GREEN:  { hi: '#daf5de', mid: '#489e68', dark: '#1d4d2f' },
-        VIOLET: { hi: '#eddaf7', mid: '#966cc9', dark: '#452869' }
-      });
+    if (K && K.prefs) {
       K.prefs.paletteId = 'octopath_hd2d';
-      K.clearPatternCache();
-      K.clearBackdropCache();
+      if (typeof K.clearPatternCache === 'function') K.clearPatternCache();
+      if (typeof K.clearBackdropCache === 'function') K.clearBackdropCache();
     }
 
     Bridge.hydrate(win);
