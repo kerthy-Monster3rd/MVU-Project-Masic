@@ -93,7 +93,7 @@
 ### 2.1 `00-shared-atomic-kernel.js`（L1 共享原子内核 · Zero UI）
 | 导出符号 | 层级 | 核心职责与关键接口 |
 | --- | --- | --- |
-| `MONO_KERNEL` | L1 | 离屏像素栅格、拜耳抖动、线条/火花/冲击环/卡牌/血条/像素字体、多视口安全区度量与舞台控制器（`acquireGrid`, `renderGridRLE`, `drawPxLine`, `drawShockRing`, `drawBeveledCard`, `drawSegmentedBar`, `drawPortrait20`, `drawCornerBadge(ctx, text, pal, tone, maxW?)`, `WEAPON_ICONS_16`, `PX_GLYPH_5`, `computeStageMetrics`, `clampToSafeBox`, `createStageController` 等；`createStageController` 内置 `ResizeObserver` 防抖重绘并在 `fxState.metrics` 中可选透传视口度量） |
+| `MONO_KERNEL` | L1 | 离屏像素栅格、拜耳抖动、线条/火花/冲击环/卡牌/血条/像素字体、全彩 HD-2D 调色盘（`PALETTES` 移除老黑白三皮肤，默认 `octopath_hd2d`，并含 `octopath_cinematic` / `octopath_dawn` 全彩预设，保留 `K0~K3` 及五色系兼容键并扩展 `OUTLINE` / `ELEM_RAMPS` / `STAND_MATS` / `DIORAMA`；`getPal()` 对历史黑白 ID 透明回退 `octopath_hd2d`）、四层 HD-2D 昼夜烘焙背景（`getBakedBg`）、多视口安全区度量与舞台控制器（`acquireGrid`, `renderGridRLE`, `drawPxLine`, `drawShockRing`, `drawBeveledCard`, `drawSegmentedBar`, `drawPortrait20`, `drawCornerBadge(ctx, text, pal, tone, maxW?)`, `WEAPON_ICONS_16`, `PX_GLYPH_5`, `computeStageMetrics`, `clampToSafeBox`, `createStageController` 等；`createStageController` 内置 `ResizeObserver` 防抖重绘并在 `fxState.metrics` 中可选透传视口度量） |
 | `ATOMIC_UTILS` | L1 | 纯函数解析与语义工具（`ORTHO_AXES`, `extractOrthoTags`, `QUALITY_RULES`, `parseQualityTier`, `classifyWeaponWeight`, `parseRollFormula`, `parseDamageBreakdown`, `parseBuffPool`, `parseUnitStatusString`, `classifyArchetype`, `inferBiomeAndAtmo`, `parseTimebarText`, `stripCampSuffix`, `normalizeWorldDomain`, `detectSettlement`, `normalizeTurnDelta`, `detectVignetteDiff`, `normalizeCharacterProfile`, `readFloorVarsSync`, `findPrevAiFloorVars`, `resolveHostWin`） |
 | `WORLD_ADAPTERS` | L1 | v2.2 可拼装世界包注册表（`register`, `unregister`, `setEnabledPacks`, `enablePack`, `disablePack`, `togglePack`, `getEnabledPackIds`, `getEnabledPacks`, `composeEnvelope`, `setActive`, `getActive`, `list`, `getEffectivePalette`, `invoke`, `registerTrajectory`, `registerMaterial`, `getActiveWeaponVariants`, `findActiveWeaponVariant`, `getActiveItems`, `getActiveVfx`, `findActiveVfx`） |
 | `MVU_ASSET_BRIDGE` | L1 | v1.1.0 木牌与世界观资产包持久化/编译/广播桥（`STORAGE_KEY_PACKS`, `STORAGE_KEY_SPRITES`, `EVENT_PACK_CHANGED`, `EVENT_SPRITE_CHANGED`, `createWorldPack`, `upsertPackEntry`, `removePackEntry`, `deleteWorldPack`, `setWorldPackEnabled`, `listWorldPacks`, `getWorldPack`, `exportWorldPack`, `importWorldPack`, `saveSpriteToken`, `removeSpriteToken`, `listSpriteTokens`, `resolveSpriteToken`, `onPackChanged`, `onSpriteChanged`, `hydrate`, `destroy`；运行时 `drawSprite` 支持可选 `opts.integerSnap` / `opts.safeRect`） |
@@ -145,7 +145,7 @@
 - **A 区 `kind` → B 区剧场模块路由表（`KIND_ROUTES`）**：
   | A 区 `kind` | 路由 B 区模块 | 舞台默认高度 |
   | --- | --- | --- |
-  | `combat` | `COMBAT_MODULE`（`01`） | `112px` |
+  | `combat` | `COMBAT_MODULE`（`01`） | 响应式阶梯：`152px`（容器宽 `< 430px`）/ `180px`（`≥ 430px`） |
   | `character` | `NONCOMBAT_THEATER_PACK.CHARACTER_MODULE`（`03`） | `112px` |
   | `check` | `NONCOMBAT_THEATER_PACK.CHECK_MODULE`（`03`） | `96px` |
   | `loot` / `lvup` / `settlement` | `NONCOMBAT_THEATER_PACK.LOOT_MODULE`（`03`） | `96px` |
@@ -201,7 +201,7 @@
 | `MVU_RENDER_V1_PREFS` / `MVU_RENDER_V1_CUSTOM_RULES` / `MVU_RENDER_V1_FAB_POS` | `render`（`core` 套件备份读取） | 渲染开关/深度/主题偏好、自定义正则规则、控制台浮球位置 |
 | `MVU_ATLAS_V1_UI_PREFS` / `MVU_ATLAS_V1_FAB_POS` | `atlas`（`core` 套件备份读取） | 地图与角色志 UI 偏好与浮球位置 |
 | `MVU_SUBAPI_V1_FAB_POS` | `subapi` | 副 API 浮球位置 |
-| `MVU_MONO_THEATER_V4_PREFS` | `05-assembly-wire`（`MVU_THEATER_ASSEMBLY` 写/读，`core` 套件备份读取） | 黑白木刻剧场与总装层偏好（`enabled` / `paletteId` / `perfTier` / `playbackSpeed` / `enableCardSkin` 等），已纳入 `core` `SUITE_BACKUP_KEYS` |
+| `MVU_MONO_THEATER_V4_PREFS` | `05-assembly-wire`（`MVU_THEATER_ASSEMBLY` 写/读，`core` 套件备份读取） | 像素剧场与总装层偏好（`enabled` / `paletteId` 默认 `'octopath_hd2d'` 且自动迁移历史黑白 ID / `perfTier` / `playbackSpeed` / `enableCardSkin` 等），已纳入 `core` `SUITE_BACKUP_KEYS` |
 | `stat_data` / `__mvu_turn_delta` | ST 楼层消息变量（`core` 写，`render`/`atlas`/`00` 读） | 当前楼层完整状态档案快照与当轮变更增量 |
 | `mvu_stat_json` | ST 聊天宏变量（`core` 写，世界书 `UID 7` 经 `{{getvar::mvu_stat_json}}` 注入） | 注入给主/副 API 的实时状态 JSON 唯一事实源 |
 | `__mvu_atlas_v7` / `__mvu_roster_v7` | ST 聊天变量（`atlas` 读写） | 地图地标与角色志随聊天持久化备份 |
