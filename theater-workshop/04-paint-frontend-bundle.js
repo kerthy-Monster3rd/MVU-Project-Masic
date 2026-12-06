@@ -1920,11 +1920,17 @@ const MVU_WORKSHOP_FRONTEND = (() => {
     const FreeDraw = CQ_FREE_DRAW_STUDIO, SubPainter = MVU_SUBAPI_PAINTER;
     const Codec = MVU_SEMANTIC_CODEC;
 
-    // 注册高对比暖金暗底默认舞台色板
+    // 仅在 paletteId 缺失或非法时兜底至默认全彩皮肤，绝不覆盖 05 已加载的用户偏好
     if (K && K.prefs) {
-      K.prefs.paletteId = 'octopath_hd2d';
-      if (typeof K.clearPatternCache === 'function') K.clearPatternCache();
-      if (typeof K.clearBackdropCache === 'function') K.clearBackdropCache();
+      const curPal = K.prefs.paletteId;
+      const normPal = typeof K.normalizePaletteId === 'function'
+        ? K.normalizePaletteId(curPal)
+        : (curPal && K.PALETTES && K.PALETTES[curPal] ? curPal : 'octopath_hd2d');
+      if (curPal !== normPal) {
+        K.prefs.paletteId = normPal;
+        if (typeof K.clearPatternCache === 'function') K.clearPatternCache();
+        if (typeof K.clearBackdropCache === 'function') K.clearBackdropCache();
+      }
     }
 
     Bridge.hydrate(win);
