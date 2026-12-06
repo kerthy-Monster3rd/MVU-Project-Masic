@@ -839,11 +839,14 @@ function drawSmokeBlast(vCtx, cx, groundY, baseHalfW, prog, seed, pal) {
 }
 function drawFlamePillar(vCtx, cx, groundY, maxH, baseHalfW, prog, seed, pal, tone, coreTone) {
   if (prog <= 0 || prog >= 1) return;
-  // 经典实心像素燃烧火焰（3 簇闭合 K0 墨边实心火苗 + 4 帧跳跃火尖 + 炽白火心，彻底删除扭曲网点火舌）
+  // 经典实心像素燃烧火焰（3 簇闭合墨/色相边实心火苗 + 4 帧跳跃火尖 + 白金火心）
   const icx = Math.round(cx), gy = Math.round(groundY);
   const env = prog < 0.22 ? easeOutExpo(prog / 0.22) : (prog > 0.68 ? (1 - (prog - 0.68) / 0.32) : 1);
   if (env <= 0.14) return;
   const frame = Math.floor(prog * 12 + (seed & 7)) % 4;
+  const isHd = Boolean(pal && (pal.isFullColor || pal.mode === 'hd2d'));
+  const rimCol = isHd ? (tone.rim || tone.dark || pal.K0) : pal.K0;
+  const coreCol = isHd ? (tone.core || (coreTone && coreTone.core) || pal.K3) : pal.K3;
   const cHi = (coreTone || pal.GOLD).hi, cMid = (coreTone || pal.GOLD).mid;
 
   const drawClassicFlame = (fx, fBaseY, fh, fw, tipShift) => {
@@ -855,35 +858,36 @@ function drawFlamePillar(vCtx, cx, groundY, maxH, baseHalfW, prog, seed, pal, to
       const hw = Math.max(0, Math.round(w * profile));
       const ox = Math.round(fx + (t > 0.45 ? tipShift * ((t - 0.45) / 0.55) : 0));
       const py = fBaseY - r;
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(ox - hw - 1, py, hw * 2 + 3, 1);
-      vCtx.fillStyle = tone.mid; vCtx.fillRect(ox - hw, py, hw * 2 + 1, 1);
-      const midW = Math.max(0, Math.round(hw * 0.66));
-      if (t < 0.72 && midW >= 1) {
-        vCtx.fillStyle = cMid; vCtx.fillRect(ox - midW, py, midW * 2 + 1, 1);
+      vCtx.fillStyle = rimCol; vCtx.fillRect(ox - hw - 1, py, hw * 2 + 3, 1);
+      vCtx.fillStyle = isHd && t > 0.78 ? tone.dark : tone.mid; vCtx.fillRect(ox - hw, py, hw * 2 + 1, 1);
+      const midW = Math.max(0, Math.round(hw * 0.68));
+      if (t < 0.74 && midW >= 1) {
+        vCtx.fillStyle = isHd ? tone.hi : cMid; vCtx.fillRect(ox - midW, py, midW * 2 + 1, 1);
       }
-      const hiW = Math.max(0, Math.round(hw * 0.38));
-      if (t < 0.48 && hiW >= 1) {
-        vCtx.fillStyle = t < 0.26 ? pal.K3 : cHi; vCtx.fillRect(ox - hiW, py, hiW * 2 + 1, 1);
+      const hiW = Math.max(0, Math.round(hw * 0.42));
+      if (t < 0.50 && hiW >= 1) {
+        vCtx.fillStyle = t < 0.26 ? coreCol : cHi; vCtx.fillRect(ox - hiW, py, hiW * 2 + 1, 1);
       }
     }
-    // 底部封底墨线
-    vCtx.fillStyle = pal.K0; vCtx.fillRect(fx - w, fBaseY + 1, w * 2 + 1, 1);
+    // 底部封底边
+    vCtx.fillStyle = rimCol; vCtx.fillRect(fx - w, fBaseY + 1, w * 2 + 1, 1);
   };
 
-  const baseH = Math.min(20, Math.max(11, Math.round(maxH * 0.72 * env)));
-  const baseW = Math.min(7, Math.max(4, Math.round(baseHalfW * 0.85 * env)));
+  const baseH = Math.min(24, Math.max(11, Math.round(maxH * 0.76 * env)));
+  const baseW = Math.min(8, Math.max(4, Math.round(baseHalfW * 0.88 * env)));
   const tL = frame % 2 === 0 ? -2 : -1, tC = (frame === 1 ? 1 : (frame === 3 ? -1 : 0)), tR = frame % 2 === 0 ? 1 : 2;
   // 左右副火苗 + 中央主火苗实心叠层
   drawClassicFlame(icx - baseW - 1, gy - 1, baseH * 0.68, baseW * 0.70, tL);
   drawClassicFlame(icx + baseW + 1, gy - 1, baseH * 0.74, baseW * 0.72, tR);
   drawClassicFlame(icx, gy, baseH, baseW, tC);
-  // 2 枚脱离火尖升腾的实心火星
-  if (env > 0.35) {
-    for (const [k, ox] of [[0, -4], [1, 4]]) {
-      const ep = (prog * 1.8 + k * 0.45) % 1;
-      const ex = icx + ox + (k === 0 ? tL : tR), ey = Math.round(gy - baseH - 2 - ep * 8);
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(ex - 1, ey - 1, 4, 4);
-      vCtx.fillStyle = k === 0 ? cHi : pal.K3; vCtx.fillRect(ex, ey, 2, 2);
+  // 脱离火尖升腾的实心火星
+  if (env > 0.32) {
+    for (const [k, ox] of [[0, -5], [1, 5], [2, 0]]) {
+      if (!isHd && k === 2) continue;
+      const ep = (prog * 1.9 + k * 0.34) % 1;
+      const ex = icx + ox + (k === 0 ? tL : (k === 1 ? tR : tC)), ey = Math.round(gy - baseH - 2 - ep * 10);
+      vCtx.fillStyle = rimCol; vCtx.fillRect(ex - 1, ey - 1, 4, 4);
+      vCtx.fillStyle = k === 0 ? cHi : coreCol; vCtx.fillRect(ex, ey, 2, 2);
     }
   }
 }
@@ -1017,6 +1021,62 @@ function drawWrapShield(vCtx, style, cx, groundY, dir, prog, rippleP, pal, tone,
 }
 function drawCrescentSmear(vCtx, cx, cy, rx, ry, dir, prog, pal, tone, isCrit = false) {
   const icx = Math.round(cx), icy = Math.round(cy), irx = Math.max(7, Math.round(rx)), iry = Math.max(8, Math.round(ry));
+  const isHd = Boolean(pal && (pal.isFullColor || pal.mode === 'hd2d'));
+  if (isHd) {
+    // CQ 爽脆高速 Smear 弧刃：修长锋利新月，三阶饱和色带 + 1~2px 白炽前锋 + 尾端平滑削薄（绝不成块/无洞洞斑）
+    const minX = dir > 0 ? Math.max(-irx - 4, -Math.round(irx * 0.22)) : (-irx - 4);
+    const maxX = dir < 0 ? Math.min(irx + 4, Math.round(irx * 0.22)) : (irx + 4);
+    const tailCut = prog > 0.48 ? clamp((prog - 0.48) / 0.52, 0, 1) : 0;
+    const bandThick = isCrit ? 4.4 : 3.2;
+    const outerShift = dir * (isCrit ? 2.6 : 1.8);
+    const innerShift = outerShift - dir * (bandThick * (1 - tailCut * 0.65));
+    const invRx = 1 / irx, invRy = 1 / iry;
+    const invInRx = 1 / (irx * 0.88);
+    const invInRy = 1 / (iry * 0.94);
+    const rimCol = tone.rim || tone.dark || pal.K0;
+    const coreCol = tone.core || pal.K3;
+    for (let dy = -iry - 2; dy <= iry + 2; dy++) {
+      const ny = dy * invRy;
+      if (Math.abs(ny) > 1.02) continue;
+      // 随播放推进从尾端向斩击末梢收短（自上而下高速划过收尾）
+      const sweepY = (ny + 1) * 0.5;
+      if (tailCut > 0 && sweepY < tailCut * 0.85) continue;
+      const ny2 = ny * ny, nyIn2 = (dy * invInRy) * (dy * invInRy), py = icy + dy;
+      for (let dx = minX; dx <= maxX; dx++) {
+        const nxOut = (dx - outerShift) * invRx, dOut = nxOut * nxOut + ny2;
+        if (dOut <= 1.0) {
+          const nxIn = (dx - innerShift) * invInRx, dIn = nxIn * nxIn + nyIn2;
+          if (dIn >= 0.94) {
+            // 沿锋面法向由外到内：领锋白炽 -> 高光亮带 -> 饱和主色 -> 尾缘深色相收边
+            const leadFactor = clamp((dIn - 0.94) / Math.max(0.18, 1.0 - dOut + 0.25), 0, 1);
+            let col;
+            if (dOut > 0.90) col = coreCol;
+            else if (dOut > 0.76 || leadFactor > 0.72) col = tone.hi;
+            else if (dIn < 1.01) col = rimCol;
+            else if (dIn < 1.08) col = tone.dark;
+            else col = tone.mid;
+            vCtx.fillStyle = col;
+            vCtx.fillRect(icx + dx, py, 1, 1);
+          }
+        }
+      }
+    }
+    // 刀锋切点飞溅的 3~5 枚锐利带边火星
+    if (prog > 0.05 && prog < 0.74) {
+      const spCnt = isCrit ? 5 : 3;
+      const spP = easeOutCubic(clamp(prog / 0.74, 0, 1));
+      for (let s = 0; s < spCnt; s++) {
+        const ang = (dir > 0 ? 0 : Math.PI) + ((s / Math.max(1, spCnt - 1)) - 0.5) * 1.45;
+        const dist = (irx * 0.88) + spP * (isCrit ? 11 : 7);
+        const sx = Math.round(icx + Math.cos(ang) * dist);
+        const sy = Math.round(icy + Math.sin(ang) * (iry * 0.85));
+        const sz = (s % 2 === 0 && prog < 0.42) ? 2 : 1;
+        vCtx.fillStyle = rimCol; vCtx.fillRect(sx - 1, sy - 1, sz + 2, sz + 2);
+        vCtx.fillStyle = s % 2 === 0 ? coreCol : tone.hi; vCtx.fillRect(sx, sy, sz, sz);
+      }
+    }
+    return;
+  }
   const minX = dir > 0 ? Math.max(-irx - 4, -Math.round(irx * 0.35)) : (-irx - 4), maxX = dir < 0 ? Math.min(irx + 4, Math.round(irx * 0.35)) : (irx + 4);
   const dissolve = prog > 0.55 ? (prog - 0.55) / 0.45 : 0, outerShift = dir * (isCrit ? 3.5 : 2.5), innerShift = dir * (isCrit ? -4.3 : -3.1);
   const invRx = 1 / irx, invRy = 1 / iry, invInRx = 1 / (irx * 0.78), invInRy = 1 / (iry * 0.88);
@@ -1043,6 +1103,9 @@ function drawAngularLightning(vCtx, x0, y0, x1, y1, seed, pal, tone, isHeavy = f
   if (p <= 0.01 || p >= 0.99) return;
   const dx = x1 - x0, dy = y1 - y0, dist = Math.hypot(dx, dy);
   if (dist < 2) return;
+  const isHd = Boolean(pal && (pal.isFullColor || pal.mode === 'hd2d'));
+  const rimCol = isHd ? (tone.rim || pal.VIOLET.rim || pal.K0) : pal.K0;
+  const coreCol = isHd ? (tone.core || pal.K3) : pal.K3;
   const nx = -dy / dist, ny = dx / dist, ux = dx / dist, uy = dy / dist;
   const rng = makeRng(seed ^ 0x91e7);
   const segs = opts.segs || clamp(Math.round(dist / 10), 4, 8);
@@ -1096,15 +1159,15 @@ function drawAngularLightning(vCtx, x0, y0, x1, y1, seed, pal, tone, isHeavy = f
   // 判断余电断续消散阶段是否跳过某段
   const segAlive = (idx) => fadeP <= 0.15 || (((seed + idx * 13) % 7) / 7) >= fadeP * 0.85;
 
-  // Pass 1：居中黑墨描边（木刻高反差轮廓）
+  // Pass 1：色相深收边（全彩深雷紫/深靛，黑白保持原墨边）
   for (let i = 0; i < drawSegs; i++) {
     if (!segAlive(i)) continue;
     const a = pts[i], b = pts[i + 1];
-    drawCenteredPxLine(vCtx, a.x, a.y, b.x, b.y, pal.K0, inkW);
+    drawCenteredPxLine(vCtx, a.x, a.y, b.x, b.y, rimCol, inkW);
   }
   for (const br of branches) {
-    drawCenteredPxLine(vCtx, br[0].x, br[0].y, br[1].x, br[1].y, pal.K0, 3);
-    drawCenteredPxLine(vCtx, br[1].x, br[1].y, br[2].x, br[2].y, pal.K0, 2);
+    drawCenteredPxLine(vCtx, br[0].x, br[0].y, br[1].x, br[1].y, rimCol, 3);
+    drawCenteredPxLine(vCtx, br[1].x, br[1].y, br[2].x, br[2].y, rimCol, 2);
   }
 
   // Pass 2：套色等离子外弧（tone.mid / tone.hi）
@@ -1119,14 +1182,13 @@ function drawAngularLightning(vCtx, x0, y0, x1, y1, seed, pal, tone, isHeavy = f
     drawCenteredPxLine(vCtx, br[1].x, br[1].y, br[2].x, br[2].y, tone.hi, 1);
   }
 
-  // Pass 3：1px 炽白电芯 + 锐利微星芒（告别僵硬 5×5 大方块）
+  // Pass 3：1px 炽白电芯 + 锐利微星芒
   for (let i = 0; i < drawSegs; i++) {
     if (!segAlive(i)) continue;
     const a = pts[i], b = pts[i + 1];
-    if (fadeP < 0.65) drawCenteredPxLine(vCtx, a.x, a.y, b.x, b.y, pal.K3, 1);
-    // 仅在折角处点缀轻盈 1px 亮尖或 2px 十字电星
+    if (fadeP < 0.65) drawCenteredPxLine(vCtx, a.x, a.y, b.x, b.y, coreCol, 1);
     if (i > 0 && isPeak && (i % 2 === 1)) {
-      vCtx.fillStyle = pal.K3;
+      vCtx.fillStyle = coreCol;
       vCtx.fillRect(a.x, a.y, 1, 1);
       if (isHeavy) {
         vCtx.fillStyle = tone.hi;
@@ -1139,18 +1201,18 @@ function drawAngularLightning(vCtx, x0, y0, x1, y1, seed, pal, tone, isHeavy = f
   // 导通前端火花 / 落点瞬时放电星芒 / 余电跳点
   if (p < 0.22) {
     const head = pts[drawSegs];
-    drawPixelSpark(vCtx, head.x, head.y, isHeavy ? 4 : 3, pal.K3, pal.K0);
+    drawPixelSpark(vCtx, head.x, head.y, isHeavy ? 4 : 3, coreCol, rimCol);
   } else if (isPeak && !opts.noEndSpark) {
     const tail = pts[pts.length - 1];
-    drawPixelSpark(vCtx, tail.x, tail.y, isHeavy ? 4 : 2, p < 0.40 ? pal.K3 : tone.hi, pal.K0);
+    drawPixelSpark(vCtx, tail.x, tail.y, isHeavy ? 4 : 2, p < 0.40 ? coreCol : tone.hi, rimCol);
   }
   if (fadeP > 0.15) {
     for (let s = 0; s < (isHeavy ? 5 : 3); s++) {
       const pt = pts[1 + Math.floor(rng() * Math.max(1, pts.length - 2))];
       const sx = pt.x + Math.round((rng() - 0.5) * 10);
       const sy = pt.y + Math.round((rng() - 0.5) * 10);
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(sx - 1, sy - 1, 3, 3);
-      vCtx.fillStyle = (s % 2 === 0) ? pal.K3 : tone.hi; vCtx.fillRect(sx, sy, 1, 1);
+      vCtx.fillStyle = rimCol; vCtx.fillRect(sx - 1, sy - 1, 3, 3);
+      vCtx.fillStyle = (s % 2 === 0) ? coreCol : tone.hi; vCtx.fillRect(sx, sy, 1, 1);
     }
   }
 }
@@ -1770,26 +1832,29 @@ function drawSpellBarrage(vCtx, fromX, fromY, targetX, targetY, dir, prog, sc, m
 
 function drawFrostSpike(vCtx, baseX, groundY, h, halfW, tilt, pal, tone) {
   if (h < 3) return;
+  const isHd = Boolean(pal && (pal.isFullColor || pal.mode === 'hd2d'));
+  const rimCol = isHd ? (tone.rim || pal.CYAN.rim || pal.K0) : pal.K0;
+  const coreCol = isHd ? (tone.core || pal.K3) : pal.K3;
   const drawSingleCrystal = (bx, gy, ch, cw, ct) => {
     if (ch < 3) return;
     for (let r = 0; r < ch; r++) {
       const t = r / ch, span = Math.max(0, Math.round(cw * (1 - t))), cx = Math.round(bx + ct * t), py = Math.round(gy - r);
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(cx - span - 1, py, 1, 1); vCtx.fillRect(cx + span + 1, py, 1, 1);
+      vCtx.fillStyle = rimCol; vCtx.fillRect(cx - span - 1, py, 1, 1); vCtx.fillRect(cx + span + 1, py, 1, 1);
       for (let dx = -span; dx <= span; dx++) {
-        vCtx.fillStyle = (dx === -span && r > 2 && r < ch - 2) ? pal.K3 : (dx < 0 ? tone.hi : (dx === 0 ? tone.mid : tone.dark));
+        vCtx.fillStyle = (dx === -span && r > 2 && r < ch - 2) ? coreCol : (dx < 0 ? tone.hi : (dx === 0 ? tone.mid : tone.dark));
         vCtx.fillRect(cx + dx, py, 1, 1);
       }
     }
     const tipX = Math.round(bx + ct), tipY = Math.round(gy - ch);
-    vCtx.fillStyle = pal.K0; vCtx.fillRect(tipX - 1, tipY - 1, 3, 2);
-    vCtx.fillStyle = pal.K3; vCtx.fillRect(tipX, tipY, 1, 1);
+    vCtx.fillStyle = rimCol; vCtx.fillRect(tipX - 1, tipY - 1, 3, 2);
+    vCtx.fillStyle = coreCol; vCtx.fillRect(tipX, tipY, 1, 1);
   };
   // CQ 三联棱面冰晶簇：左右侧晶 + 中心主棱柱 + 地面霜盘
   fillBayer(vCtx, Math.round(baseX - 10), Math.round(groundY - 2), 20, 3, 9, tone.dark);
   drawSingleCrystal(baseX - 6, groundY, Math.round(h * 0.62), Math.max(2, halfW - 1), -3);
   drawSingleCrystal(baseX + 6, groundY, Math.round(h * 0.56), Math.max(2, halfW - 1), 4);
   drawSingleCrystal(baseX, groundY, h, halfW, tilt);
-  if (h >= 10) drawPixelSpark(vCtx, Math.round(baseX + tilt * 0.7), Math.round(groundY - h * 0.72), 2, pal.K3, pal.K0);
+  if (h >= 10) drawPixelSpark(vCtx, Math.round(baseX + tilt * 0.7), Math.round(groundY - h * 0.72), 2, coreCol, rimCol);
 }
 
 function drawHorizonOscilloscope(vCtx, vw, horizonY, tSec, oscCfg, pal) {
@@ -2256,10 +2321,10 @@ const MVU_COMBAT_PARSER = ((K, A, WA) => {
   };
 
   const INTENSITY_PROFILES = [
-    { tier: 0, key: 'graze',     label: '刮擦', scale: 0.70, debris: 4,  knock: 3,  lift: 0, shake: 0, stopMs: 0,  invMs: 0,  oscPow: 0.45, scar: false, speedLines: false },
-    { tier: 1, key: 'normal',    label: '常规', scale: 0.96, debris: 7,  knock: 7,  lift: 1, shake: 2, stopMs: 38, invMs: 0,  oscPow: 0.88, scar: false, speedLines: false },
-    { tier: 2, key: 'heavy',     label: '重创', scale: 1.18, debris: 11, knock: 11, lift: 2, shake: 4, stopMs: 68, invMs: 0,  oscPow: 1.28, scar: true,  speedLines: true  },
-    { tier: 3, key: 'devastate', label: '斩杀', scale: 1.30, debris: 15, knock: 14, lift: 3, shake: 5, stopMs: 92, invMs: 65, oscPow: 1.55, scar: true,  speedLines: true  }
+    { tier: 0, key: 'graze',     label: '刮擦', scale: 0.72, debris: 4,  knock: 3,  lift: 0, shake: 1, stopMs: 18,  invMs: 0,  oscPow: 0.45, scar: false, speedLines: false },
+    { tier: 1, key: 'normal',    label: '常规', scale: 0.96, debris: 7,  knock: 7,  lift: 1, shake: 2, stopMs: 45,  invMs: 0,  oscPow: 0.88, scar: false, speedLines: false },
+    { tier: 2, key: 'heavy',     label: '重创', scale: 1.18, debris: 11, knock: 11, lift: 2, shake: 4, stopMs: 80,  invMs: 0,  oscPow: 1.28, scar: true,  speedLines: true  },
+    { tier: 3, key: 'devastate', label: '斩杀', scale: 1.30, debris: 15, knock: 14, lift: 3, shake: 5, stopMs: 130, invMs: 65, oscPow: 1.55, scar: true,  speedLines: true  }
   ];
 
   function parseRoundHeader(roundRaw, initRaw) {
@@ -3139,11 +3204,244 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     return typeof globalThis !== 'undefined' ? globalThis : {};
   }
   function getCqEngine() {
+    if (typeof CQPixelEngine !== 'undefined' && CQPixelEngine) return CQPixelEngine;
     const hw = resolveHostWin();
     return (hw && hw.CQPixelEngine)
       || (typeof globalThis !== 'undefined' && globalThis.CQPixelEngine)
       || (typeof window !== 'undefined' && window.CQPixelEngine) || null;
   }
+  function getRigLib() {
+    if (typeof MVU_CHARACTER_RIG_LIB !== 'undefined' && MVU_CHARACTER_RIG_LIB) return MVU_CHARACTER_RIG_LIB;
+    const hw = resolveHostWin();
+    return (hw && hw.MVU_CHARACTER_RIG_LIB)
+      || (typeof globalThis !== 'undefined' && globalThis.MVU_CHARACTER_RIG_LIB)
+      || (typeof window !== 'undefined' && window.MVU_CHARACTER_RIG_LIB) || null;
+  }
+  function isHd2dPal(pal, paletteId) {
+    if (typeof K.isFullColorPal === 'function') return K.isFullColorPal(pal, paletteId);
+    return Boolean(pal && (pal.isFullColor || pal.mode === 'hd2d' || pal.hd2d));
+  }
+  const _procRigCache = new Map();
+  const MAX_PROC_RIG_CACHE = 32;
+
+  function isHumanoidArchetype(arch) {
+    const a = String(arch || 'human');
+    return a === 'human' || a === 'armored' || a === 'boss' || a === 'mage' || a === 'ranger' || a === 'cleric';
+  }
+
+  function buildUnitProcDna(unit, isDowned) {
+    const isFoe = unit.side === 'foe';
+    const seed = (Number(unit.seed) || 1) >>> 0;
+    const nameStr = String(unit.name || '') + ' ' + String(unit.roleText || '');
+    const isFem = /女|姬|妹|姐|魔女|圣女|修女|法师|弓手|精灵|莉|艾|琳|菲|露|雅|希|薇|娜/.test(nameStr) || (!isFoe && !unit.isHero && (seed & 1) === 1);
+    const headBase = isFem ? 'female' : 'male';
+    const faceSlot = isDowned ? 'downed' : (isFoe ? 'angry' : (unit.isHero ? 'determined' : 'smile'));
+    const colorTheme = isFoe
+      ? (unit.archetype === 'boss' ? 'VIOLET' : 'RED')
+      : (unit.isHero ? 'GOLD' : (unit.toneKey || 'CYAN'));
+    return {
+      seed,
+      arch: unit.archetype || 'human',
+      archetype: unit.archetype || 'human',
+      headBase,
+      faceSlot,
+      blushMode: isFem ? 'auto' : 'none',
+      poseState: isDowned ? 'downed' : (unit.altitude === 'airborne' ? 'float' : 'stand'),
+      colorTheme
+    };
+  }
+
+  function drawProcCqRigOverlay(ctx, ox, oy, ov, pal, mainSafeRect) {
+    const Engine = getCqEngine(), RigLib = getRigLib();
+    if (!Engine || !RigLib || !ctx || !ov || !ov.unit) return false;
+    if (!_cqAssetRenderer && typeof Engine.createRenderer === 'function') _cqAssetRenderer = Engine.createRenderer();
+    if (!_cqAssetRenderer || typeof _cqAssetRenderer.renderToBuffer !== 'function') return false;
+
+    const u = ov.unit;
+    const dna = buildUnitProcDna(u, Boolean(ov.downed));
+    const cacheKey = `${u.id || u.name}|${u.seed}|${ov.downed ? 1 : 0}|${dna.colorTheme}|${ov.toneKey || ''}`;
+    let cached = _procRigCache.get(cacheKey);
+    if (!cached) {
+      if (_procRigCache.size >= MAX_PROC_RIG_CACHE) {
+        const firstKey = _procRigCache.keys().next().value;
+        _procRigCache.delete(firstKey);
+      }
+      cached = RigLib.resolveRigAndPalette(dna, pal, ov.tone, dna.colorTheme, {
+        cqColorMode: 'cq_orig',
+        seed: u.seed
+      });
+      _procRigCache.set(cacheKey, cached);
+    }
+    if (!cached || !cached.rig) return false;
+
+    const frameState = {
+      tSec: ov.tSec || 0,
+      breath: ov.breath || 0,
+      strikeKick: ov.strikeKick || 0,
+      animPreset: u.altitude === 'airborne' ? 'float' : 'theater'
+    };
+    const posedRig = typeof RigLib.sampleTheaterRigPose === 'function'
+      ? RigLib.sampleTheaterRigPose(cached.rig, frameState, dna)
+      : cached.rig;
+
+    let finalOverride = cached.paletteOverride || null;
+    if (ov.hitFlash) {
+      const flashCol = ov.hitFlashTint || pal.K3 || '#fff7e8';
+      finalOverride = {};
+      for (const k of Object.keys(posedRig.palette || {})) finalOverride[k] = flashCol;
+    }
+
+    const renderP = 2;
+    const res = _cqAssetRenderer.renderToBuffer(posedRig, {
+      pixelScale: renderP,
+      paletteOverride: finalOverride,
+      outlineMode: posedRig.outlineMode || 'cq02',
+      outlineRatio: posedRig.outlineRatio || 0.20
+    });
+    if (!res || !res.width || !res.height) return false;
+    if (!_cqScratchCv) _cqScratchCv = K.createOffscreen(res.width, res.height);
+    if (!_cqScratchCv) return false;
+    if (_cqScratchCv.width !== res.width || _cqScratchCv.height !== res.height) {
+      _cqScratchCv.width = res.width; _cqScratchCv.height = res.height;
+    }
+    const sCtx = _cqScratchCv.getContext('2d');
+    if (!sCtx) return false;
+    if (!_cqScratchImgData || _cqScratchW !== res.width || _cqScratchH !== res.height) {
+      _cqScratchImgData = sCtx.createImageData(res.width, res.height);
+      _cqScratchW = res.width;
+      _cqScratchH = res.height;
+    }
+    _cqScratchImgData.data.set(res.data);
+    sCtx.putImageData(_cqScratchImgData, 0, 0);
+
+    // 按像素格对齐至立牌槽位，允许角色头饰/发冠向上自然破框 4~8px 且受 mainSafeRect 严格夹紧
+    const sx = ox + ov.slotX * 2, sy = oy + ov.slotY * 2;
+    const cellPx = ov.isCompactStage ? 1.5 : 2;
+    const drawW = Math.round((res.width / renderP) * cellPx);
+    const drawH = Math.round((res.height / renderP) * cellPx);
+    const anchorX = sx + 20;
+    const anchorY = sy + 41;
+    let dx = Math.round(anchorX - drawW * 0.5);
+    let dy = Math.round(anchorY - drawH + (ov.downed ? 6 : 2));
+    if (mainSafeRect) {
+      dx = K.clamp(dx, mainSafeRect.x0, Math.max(mainSafeRect.x0, mainSafeRect.x1 - drawW));
+      dy = K.clamp(dy, mainSafeRect.y0, Math.max(mainSafeRect.y0, mainSafeRect.y1 - drawH));
+    }
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    if (ov.isFoe) {
+      ctx.translate(Math.round(dx + drawW * 0.5), Math.round(dy + drawH * 0.5));
+      ctx.scale(-1, 1);
+      ctx.drawImage(_cqScratchCv, 0, 0, res.width, res.height, Math.round(-drawW * 0.5), Math.round(-drawH * 0.5), drawW, drawH);
+    } else {
+      ctx.drawImage(_cqScratchCv, 0, 0, res.width, res.height, dx, dy, drawW, drawH);
+    }
+    ctx.restore();
+    return true;
+  }
+
+  // Tier 3：全彩 CQ 风格非人形怪物 / 无 02 引擎兜底像素小人（4阶色相偏移、零纯黑死描边）
+  function drawHd2dFallbackUnit(vCtx, unit, ox, oy, flipX, pal, tone, opts = {}) {
+    const g = K.acquireGrid(20, 20);
+    const put = (x, y, v) => { const ix = Math.round(x), iy = Math.round(y); if (ix >= 1 && ix <= 18 && iy >= 1 && iy <= 18) g[iy * 20 + ix] = v; };
+    const fill = (x, y, w, h, v) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) put(x + dx, y + dy, v); };
+    const arch = unit.archetype || 'human';
+    const b = opts.breath ? 1 : 0;
+    const isFoe = unit.side === 'foe';
+    const rimCol = (pal.hd2d && pal.hd2d.outline) || pal.K0;
+    const flashCol = opts.hitFlashTint || pal.K3;
+    const skinHi = '#ffe8cf', skinMid = '#f4cca8', skinShd = '#cc8a78';
+    const hairHi = isFoe ? '#995c7a' : (unit.isHero ? '#ffe38a' : '#85c4e0');
+    const hairMid = isFoe ? '#5e2e49' : (unit.isHero ? '#c98836' : '#4a7da3');
+    const hairDark = isFoe ? '#361a30' : (unit.isHero ? '#6e421e' : '#294366');
+    const lut = [
+      null,
+      pal.K3,                                   // 1: 极亮暖白高光
+      tone.hi || pal.GOLD.hi,                   // 2: 主色高光
+      tone.mid || pal.GOLD.mid,                 // 3: 主色中调
+      tone.dark || pal.GOLD.dark,               // 4: 主色暗影
+      tone.rim || rimCol,                       // 5: 色相深收边
+      skinHi, skinMid, skinShd,                 // 6,7,8: 亮肤/固有肤/暖腮影
+      hairHi, hairMid, hairDark,                // 9,10,11: 发色/装甲3阶
+      '#4a2c3a',                                // 12: 瞳孔暖深棕
+      '#ff8e9e'                                 // 13: 柔和暖粉腮红
+    ];
+    if (arch === 'slime') {
+      fill(3, 13 + b, 14, 5 - b, 4); fill(4, 9 + b, 12, 8 - b, 3); fill(5, 7 + b, 10, 5, 2);
+      fill(7, 6 + b, 6, 2, 2); fill(6, 8 + b, 3, 2, 1); put(9, 8 + b, 1);
+      // 洁净萌眼 + 柔腮红
+      fill(8, 12 + b, 1, 2, 12); fill(13, 12 + b, 1, 2, 12);
+      put(7, 14 + b, 13); put(14, 14 + b, 13);
+    } else if (arch === 'spirit') {
+      const fl = opts.breath ? -1 : 0;
+      fill(5, 4 + fl, 10, 9, 3); fill(6, 3 + fl, 8, 3, 2); fill(7, 4 + fl, 3, 2, 1);
+      fill(4, 12 + fl, 12, 4, 4); fill(5, 15, 2, 3, 3); fill(9, 15, 2, 4, 2); fill(13, 15, 2, 3, 3);
+      fill(7, 7 + fl, 7, 4, 5); put(9, 8 + fl, 1); put(12, 8 + fl, 1);
+    } else if (arch === 'beast') {
+      // 3/4 朝右像素魔狼/战兽
+      fill(4, 10 + b, 10, 6, 4); fill(5, 9 + b, 9, 4, 3); fill(6, 9 + b, 5, 2, 2);
+      fill(11, 6 + b, 6, 6, 3); fill(12, 6 + b, 4, 3, 2);
+      put(11, 4 + b, 2); put(12, 5 + b, 3); put(15, 5 + b, 4);
+      fill(15, 9 + b, 3, 2, 1); put(14, 8 + b, 1); put(14, 7 + b, 12);
+      fill(5, 15, 2, 3, 4); fill(11, 15, 2, 3, 3); fill(2, 9 + b, 3, 2, 2);
+    } else if (arch === 'mech') {
+      // 蒸汽构装/铁甲机偶
+      fill(5, 4 + b, 10, 7, 10); fill(6, 4 + b, 8, 2, 9); fill(5, 9 + b, 10, 2, 11);
+      fill(7, 6 + b, 7, 3, 5); fill(9, 7 + b, 4, 1, 2); put(12, 7 + b, 1);
+      fill(4, 11 + b, 12, 6, 4); fill(6, 11 + b, 8, 5, 3); fill(8, 12 + b, 4, 3, 2); put(10, 13 + b, 1);
+      fill(5, 17, 3, 2, 11); fill(12, 17, 3, 2, 11);
+    } else {
+      // 3/4 朝右二头身 CQ 人形小人兜底（无 02 引擎时依然精致全彩）
+      // 左侧后飘披风
+      fill(2, 11 + b, 4, 6, 4); fill(3, 10 + b, 3, 5, 3);
+      // 饱满左后鼓起发型
+      fill(4, 2 + b, 11, 6, 10); fill(3, 4 + b, 4, 7, 11); fill(5, 2 + b, 7, 2, 9); put(7, 3 + b, 1);
+      // 3/4 干净萌脸
+      fill(6, 6 + b, 9, 6, 7); fill(7, 6 + b, 7, 2, 6); fill(6, 11 + b, 8, 1, 8);
+      // 刘海略右偏
+      fill(6, 5 + b, 9, 2, 10); fill(7, 5 + b, 4, 1, 9); put(14, 6 + b, 11);
+      // 1x2 眼睛 + 暖粉腮红 + 小嘴
+      fill(9, 8 + b, 1, 2, 12); fill(13, 8 + b, 1, 2, 12);
+      put(9, 8 + b, 1); put(13, 8 + b, 1);
+      put(8, 10 + b, 13); put(14, 10 + b, 13);
+      put(11, 10 + b, 8);
+      // 躯干与滚边战袍
+      fill(5, 12 + b, 10, 5, 3); fill(6, 12 + b, 6, 2, 2); fill(9, 12 + b, 2, 5, 1);
+      fill(6, 17, 3, 2, 11); fill(11, 17, 3, 2, 11);
+    }
+    const renderPal = { ...pal, K0: rimCol, K3: flashCol };
+    K.renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, renderPal, {
+      ditherLv: opts.ditherLv ?? 16,
+      hitFlash: Boolean(opts.hitFlash),
+      outline: true
+    });
+  }
+
+  // Layer 6：八方旅人电影感径向暗角聚光（冷靛紫压边、中心通透不糊脸，斩杀附带细电影遮幅）
+  function drawHd2dImpactSpotlight(ctx, w, h, focusX, focusY, strength, accentHex, letterboxPx, pal) {
+    if (!ctx || strength <= 0.01) return;
+    const vigHex = (pal && pal.hd2d && pal.hd2d.vignette) || '#121024';
+    const rInner = Math.max(26, Math.min(w, h) * 0.22);
+    const rOuter = Math.max(w, h) * 0.78;
+    ctx.save();
+    const grad = ctx.createRadialGradient(focusX, focusY, rInner, focusX, focusY, rOuter);
+    grad.addColorStop(0, 'rgba(18,16,36,0)');
+    grad.addColorStop(0.55, `rgba(18,16,36,${(strength * 0.48).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(18,16,36,${Math.min(0.72, strength * 1.15).toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    if (letterboxPx > 0) {
+      ctx.fillStyle = vigHex;
+      ctx.fillRect(0, 0, w, letterboxPx);
+      ctx.fillRect(0, h - letterboxPx, w, letterboxPx);
+      ctx.fillStyle = accentHex || pal.GOLD.hi;
+      ctx.globalAlpha = 0.78;
+      ctx.fillRect(0, letterboxPx, w, 1);
+      ctx.fillRect(0, h - letterboxPx - 1, w, 1);
+    }
+    ctx.restore();
+  }
+
   function drawCqRigAssetOnMain(ctx, rig, cx, cy, maxW, maxH, opts = {}) {
     const Engine = getCqEngine();
     if (!Engine || !rig || !ctx) return false;
@@ -3636,7 +3934,6 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
   function getTriggers(data, isStudio = false) {
     const list = [], evs = data.timeline.events, bMs = data.timeline.beatMs;
     const baseMeta = { source: isStudio ? 'studio' : 'stage', kind: data.context.kind || 'combat', floorId: data.context.floorId ?? -1 };
-    // 已移除全屏闪光，保留纯顿帧与低分像素层全屏破窗/压框强调
     const resolveEmphasisFlash = () => ({ invMs: 0, invKind: 'none' });
     evs.forEach((b, i) => {
       if (b.isSelf || b.isAssist || b.isDotTick) return;
@@ -3648,7 +3945,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
           const isLast = k === marks.length - 1;
           list.push({
             ...baseMeta, id: `mh_${i}_${k}`, atMs: i * bMs + Math.round(bMs * m),
-            stopMs: isLast ? Math.max(48, b.intensity.stopMs) : 24,
+            stopMs: isLast ? Math.max(85, b.intensity.stopMs) : 20,
             invMs: isLast ? fl.invMs : 0, invKind: fl.invKind,
             evType: isLast && b.outcome === 'crit' ? 'crit' : 'strike', beat: b
           });
@@ -3658,24 +3955,36 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const atMs = i * bMs + Math.round(bMs * hc);
       if (b.outcome === 'miss') { list.push({ ...baseMeta, id: `def_${i}`, atMs, stopMs: b.missKind === 'deflect' ? 22 : 0, invMs: 0, invKind: 'invert', evType: 'miss', beat: b }); return; }
       if (b.outcome === 'fumble') { list.push({ ...baseMeta, id: `fmb_${i}`, atMs, stopMs: 65, invMs: 0, invKind: 'none', evType: 'fumble', beat: b }); return; }
-      if (b.fullAbsorb) { list.push({ ...baseMeta, id: `abs_${i}`, atMs, stopMs: 28, invMs: 0, invKind: 'invert', evType: 'strike', beat: b }); return; }
+      if (b.fullAbsorb) { list.push({ ...baseMeta, id: `abs_${i}`, atMs, stopMs: 32, invMs: 0, invKind: 'invert', evType: 'strike', beat: b }); return; }
       const fl = resolveEmphasisFlash(b);
-      const stopMs = (b.shieldBroken || b.vehicleBroken)
-        ? Math.max(68, b.intensity.stopMs)
-        : (b.trueDmg ? Math.max(56, b.intensity.stopMs) : b.intensity.stopMs);
+      let stopMs = b.intensity.stopMs;
+      if (b.killed || b.intensityTier >= 3) stopMs = Math.max(135, stopMs);
+      else if (b.shieldBroken || b.vehicleBroken || b.outcome === 'crit') stopMs = Math.max(105, stopMs);
+      else if (b.trueDmg) stopMs = Math.max(72, stopMs);
       list.push({ ...baseMeta, id: `hit_${i}`, atMs, stopMs, invMs: fl.invMs, invKind: fl.invKind, evType: b.outcome === 'crit' ? 'crit' : 'strike', beat: b });
     });
     return list;
   }
 
+  function resolveStandeeMat(unit, pal) {
+    const st = (pal && pal.hd2d && pal.hd2d.standee) || (K.PALETTES && K.PALETTES.octopath_hd2d && K.PALETTES.octopath_hd2d.hd2d.standee);
+    if (!st) return null;
+    if (unit.side === 'foe') return st.foeObsidian;
+    if (unit.isHero || unit.toneKey === 'GOLD') return st.heroWood;
+    return st.allySilver;
+  }
+
   function drawHeavyCarvedToken(vCtx, unit, cx, groundY, curHp, curShield, curVehicle, pal, opts) {
     const narrow = Boolean(opts && opts.compact);
+    const isHd = isHd2dPal(pal, opts && opts.paletteId);
+    const sm = isHd ? resolveStandeeMat(unit, pal) : null;
     const isColossal = !unit.isSwarm && unit.sizeClass === 'colossal';
     const isCompact = !unit.isSwarm && unit.sizeClass === 'compact';
     const tw = narrow ? (isColossal ? 30 : (isCompact ? 24 : 26)) : (isColossal ? 36 : (isCompact ? 26 : 30));
     const th = narrow ? (isColossal ? 40 : (isCompact ? 34 : 36)) : (isColossal ? 46 : (isCompact ? 34 : 40));
     const baseThick = narrow ? (isColossal ? 4 : 3) : (isColossal ? 5 : 4), sideThick = narrow ? 2 : (isColossal ? 4 : 3);
     const hitFlash = Boolean(opts.hitFlash), isActive = Boolean(opts.isActive);
+    const hitFlashTint = opts.hitFlashTint || pal.K3;
     const isDowned = Boolean(opts.isDowned) || (curHp <= 0 && unit.zeroHpBehavior === 'downed');
     let ditherLv = typeof opts.ditherLv === 'number' ? opts.ditherLv : 16;
     if (curHp <= 0 && ditherLv >= 16) ditherLv = isDowned ? 9 : 13;
@@ -3683,68 +3992,105 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const airOffset = (unit.altitude === 'airborne' && curHp > 0 && !isDowned) ? (-9 + Math.round(Math.sin((opts.tSec || 0) * 4.5 + (unit.seed & 7)) * 2)) : 0;
     const liftY = Math.round((opts.liftY || 0) + airOffset), breath = Math.round(opts.breath || 0);
     const tone = K.getTone(pal, unit.toneKey), hpPct = K.clamp(curHp / Math.max(1, unit.maxHp), 0, 1), f = unit.frame, isFoe = unit.side === 'foe';
+    const rimCol = isHd && sm ? sm.rim : pal.K0;
+    const shdCol = isHd && pal.hd2d ? pal.hd2d.shadowCool : pal.K0;
 
+    // 地面接触投影（全彩 HD-2D 采用双层柔和冷紫接触影，把立牌稳稳“钉”在地上）
     const shrink = Math.min(8, Math.abs(liftY));
     const sx = Math.round(cx - tw / 2 - (isFoe ? 1 : sideThick + 1) + shrink * 0.5), sw = Math.max(10, tw + sideThick + 2 - shrink);
-    if (ditherLv >= 8) K.fillBayer(vCtx, sx, Math.round(groundY) - 1, sw, 4, liftY < -4 ? 5 : 12, pal.K0);
+    if (ditherLv >= 8) {
+      if (isHd) {
+        const outerLv = liftY < -4 ? 4 : 7;
+        const innerLv = liftY < -4 ? 7 : 13;
+        K.fillBayer(vCtx, sx - 2, Math.round(groundY) - 2, sw + 4, 5, outerLv, shdCol);
+        K.fillBayer(vCtx, sx + 1, Math.round(groundY) - 1, Math.max(6, sw - 2), 3, innerLv, rimCol);
+      } else {
+        K.fillBayer(vCtx, sx, Math.round(groundY) - 1, sw, 4, liftY < -4 ? 5 : 12, pal.K0);
+      }
+    }
 
     const x = Math.round(cx - tw / 2), y = Math.round(groundY - th - baseThick + liftY + (isDowned ? 3 : 0));
     const slotW = 22, slotH = 22, slotX = Math.round(cx - slotW / 2), slotY = y + (narrow ? (isColossal ? 3 : 2) : (isColossal ? 5 : 3));
 
+    const drawUnitInsideSlot = (tx, ty, downedFlag) => {
+      const _bk = lookupSpriteBankEntry(unit.name, opts.scopeId);
+      if (_bk && Array.isArray(opts.bankOverlays)) {
+        opts.bankOverlays.push({
+          entry: _bk, slotX: tx, slotY: ty, isFoe, hitFlash, hitFlashTint,
+          downed: downedFlag, breath: downedFlag ? 0 : breath, isActive,
+          strikeKick: downedFlag ? 0 : (opts.strikeKick || 0), tone, isHd
+        });
+        return;
+      }
+      if (isHd) {
+        // Tier 2：默认人形优先软接入 02 引擎（CQPixelEngine + MVU_CHARACTER_RIG_LIB）
+        if (isHumanoidArchetype(unit.archetype) && Array.isArray(opts.procOverlays) && getCqEngine() && getRigLib()) {
+          opts.procOverlays.push({
+            unit, slotX: tx, slotY: ty, isFoe, hitFlash, hitFlashTint,
+            downed: downedFlag, breath: downedFlag ? 0 : breath, isActive,
+            strikeKick: downedFlag ? 0 : (opts.strikeKick || 0),
+            tone, toneKey: unit.toneKey, tSec: opts.tSec || 0,
+            isCompactStage: narrow
+          });
+          return;
+        }
+        // Tier 3：非人形怪物或无 02 引擎时，由 01 内置全彩 CQ 像素渲染器兜底
+        drawHd2dFallbackUnit(vCtx, unit, tx, ty, isFoe, pal, tone, {
+          ditherLv: downedFlag ? 7 : 16, hitFlash, hitFlashTint, breath: downedFlag ? 0 : breath
+        });
+        return;
+      }
+      K.drawPortrait20(vCtx, unit.portrait, tx, ty, isFoe, pal, tone, {
+        ditherLv: downedFlag ? 5 : 16, hitFlash, glintPulse: downedFlag ? false : opts.glintPulse, breath: downedFlag ? 0 : breath
+      }, unit.archetype);
+    };
+
     if (ditherLv < 16) {
       if (isDowned) {
-        // 清晰断裂倒伏立牌：明显错位裂开（3px 暗缝 + 侧移塌落 + 缺角碎石 + 暗化残像 + 血印 DOWN 铭牌）
+        // 清晰断裂倒伏立牌：明显错位裂开 + 缺角碎石 + 暗化残像 + DOWN 铭牌
         const shiftX = narrow ? (isFoe ? 2 : -2) : (isFoe ? 4 : -4);
         const baseBot = Math.round(groundY);
         const splitY = y + Math.round(th * 0.54);
-        // 1) 下半截残座（崩角短座）
+        const bodyDark = isHd && sm ? sm.side : pal.K1;
+        const bodyHi = isHd && sm ? sm.sideHi : pal.K2;
         const lowH = Math.max(8, baseBot - splitY);
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(x - 1, splitY, tw + 2, lowH + 1);
-        vCtx.fillStyle = pal.K1; vCtx.fillRect(x, splitY + 1, tw, lowH - 1);
-        K.fillHatch(vCtx, x + 1, splitY + 2, tw - 2, Math.max(2, lowH - 3), 3, pal.K0, isFoe);
-        vCtx.fillStyle = pal.K2; vCtx.fillRect(x + 1, splitY + 1, tw - 2, 1);
-        // 2) 上半截明显错位塌落（与下半截拉开 3px 断裂空隙）
+        vCtx.fillStyle = rimCol; vCtx.fillRect(x - 1, splitY, tw + 2, lowH + 1);
+        vCtx.fillStyle = bodyDark; vCtx.fillRect(x, splitY + 1, tw, lowH - 1);
+        K.fillHatch(vCtx, x + 1, splitY + 2, tw - 2, Math.max(2, lowH - 3), 3, rimCol, isFoe);
+        vCtx.fillStyle = bodyHi; vCtx.fillRect(x + 1, splitY + 1, tw - 2, 1);
         const ux = x + shiftX, uy = y + 6, upH = Math.max(10, (splitY - 3) - uy);
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(ux - 1, uy - 1, tw + 2, upH + 2);
-        vCtx.fillStyle = pal.K1; vCtx.fillRect(ux, uy, tw, upH);
-        K.fillHatch(vCtx, ux + 1, uy + 1, tw - 2, Math.max(2, upH - 2), 3, pal.K0, !isFoe);
-        // 顶部崩碎缺角
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(ux, uy, 4, 3); vCtx.fillRect(ux + tw - 3, uy, 3, 2);
-        vCtx.fillStyle = pal.K2; vCtx.fillRect(ux + 4, uy, tw - 7, 1);
-        const _bkDown = lookupSpriteBankEntry(unit.name, opts.scopeId);
-        if (_bkDown && Array.isArray(opts.bankOverlays)) {
-          opts.bankOverlays.push({ entry: _bkDown, slotX: slotX + 1 + shiftX, slotY: slotY + 5, isFoe, hitFlash: false, downed: true, breath: 0, strikeKick: 0, tone });
-        } else {
-          K.drawPortrait20(vCtx, unit.portrait, slotX + 1 + shiftX, slotY + 5, isFoe, pal, tone, { ditherLv: 5, hitFlash: false, glintPulse: false }, unit.archetype);
-        }
-        // 3) 粗犷锯齿断口（K0 深缝 + 暗红/灰白石茬反光）+ 散落地面石块
-        K.drawJaggedLine(vCtx, ux - 1, splitY - 2, ux + tw, splitY - 5, 5, 2, unit.seed ^ 0xdead, pal.K0, 3);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(ux - 1, uy - 1, tw + 2, upH + 2);
+        vCtx.fillStyle = bodyDark; vCtx.fillRect(ux, uy, tw, upH);
+        K.fillHatch(vCtx, ux + 1, uy + 1, tw - 2, Math.max(2, upH - 2), 3, rimCol, !isFoe);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(ux, uy, 4, 3); vCtx.fillRect(ux + tw - 3, uy, 3, 2);
+        vCtx.fillStyle = bodyHi; vCtx.fillRect(ux + 4, uy, tw - 7, 1);
+        drawUnitInsideSlot(slotX + 1 + shiftX, slotY + 5, true);
+        K.drawJaggedLine(vCtx, ux - 1, splitY - 2, ux + tw, splitY - 5, 5, 2, unit.seed ^ 0xdead, rimCol, 3);
         K.drawJaggedLine(vCtx, ux, splitY - 3, ux + tw - 1, splitY - 6, 5, 2, unit.seed ^ 0xdead, pal.RED.mid, 1);
         for (const [ox, oy] of [[-12, -2], [11, -1], [-5, 0], [8, -2]]) {
-          vCtx.fillStyle = pal.K0; vCtx.fillRect(Math.round(cx) + ox - 1, baseBot + oy - 1, 4, 3);
-          vCtx.fillStyle = pal.K2; vCtx.fillRect(Math.round(cx) + ox, baseBot + oy, 2, 1);
+          vCtx.fillStyle = rimCol; vCtx.fillRect(Math.round(cx) + ox - 1, baseBot + oy - 1, 4, 3);
+          vCtx.fillStyle = bodyHi; vCtx.fillRect(Math.round(cx) + ox, baseBot + oy, 2, 1);
         }
-        // 4) 底部沉稳木刻血印封条（DOWN 铭牌）
         const tagW = 24, tagX = Math.round(cx - tagW / 2), tagY = baseBot - 9;
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(tagX - 1, tagY - 1, tagW + 2, 9);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(tagX - 1, tagY - 1, tagW + 2, 9);
         vCtx.fillStyle = pal.RED.dark; vCtx.fillRect(tagX, tagY, tagW, 7);
         vCtx.fillStyle = pal.RED.mid; vCtx.fillRect(tagX, tagY, tagW, 1); vCtx.fillRect(tagX, tagY + 6, tagW, 1);
-        K.drawPixelText(vCtx, 'DOWN', cx, tagY + 3.5, pal.K3, pal.RED.hi, pal.K0, 1, 'center');
+        K.drawPixelText(vCtx, 'DOWN', cx, tagY + 3.5, pal.K3, pal.RED.hi, rimCol, 1, 'center');
         return;
       }
       // 非智慧造物/怪物击破：自上而下崩解碎石 + 飘散像素灰烬
       const frac = ditherLv / 16;
       const remH = Math.max(2, Math.round((th + baseThick) * frac));
       const topCut = (y + th + baseThick) - remH;
-      K.fillBayer(vCtx, x, topCut, tw, remH, ditherLv, pal.K1);
-      K.fillBayer(vCtx, x + 1, topCut, tw - 2, Math.min(3, remH), Math.min(14, ditherLv + 3), pal.K2);
+      K.fillBayer(vCtx, x, topCut, tw, remH, ditherLv, isHd && sm ? sm.side : pal.K1);
+      K.fillBayer(vCtx, x + 1, topCut, tw - 2, Math.min(3, remH), Math.min(14, ditherLv + 3), isHd && sm ? sm.frameMid : pal.K2);
       const rng = K.makeRng((unit.seed ^ 0x4f1a) >>> 0);
       for (let c = 0; c < 8; c++) {
         const rise = (1 - frac) * (10 + rng() * 14);
         const px = Math.round(x + 2 + rng() * (tw - 4) + (rng() - 0.5) * (1 - frac) * 14);
         const py = Math.round(topCut - rise + (c % 2 === 0 ? 4 : -2));
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(px - 1, py - 1, 3, 3);
-        vCtx.fillStyle = c % 3 === 0 ? tone.hi : pal.K2; vCtx.fillRect(px, py, c % 2 === 0 ? 2 : 1, 1);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(px - 1, py - 1, 3, 3);
+        vCtx.fillStyle = c % 3 === 0 ? tone.hi : (isHd && sm ? sm.frameHi : pal.K2); vCtx.fillRect(px, py, c % 2 === 0 ? 2 : 1, 1);
       }
       return;
     }
@@ -3758,109 +4104,143 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       if (opts.casualtyAnimP > 0 && opts.casualtyAnimP < 1 && (opts.casualtyCount || 0) > 0) {
         const cp = opts.casualtyAnimP, dropX = Math.round(x + sDir * ((stackLayers + 1) * spreadX + 3 + cp * 10)), dropY = Math.round(y - 2 + cp * cp * 14);
         const dLv = Math.max(1, Math.round((1 - cp) * 14));
-        K.fillBayer(vCtx, dropX, dropY, tw - 2, th - 2, dLv, pal.K1);
+        K.fillBayer(vCtx, dropX, dropY, tw - 2, th - 2, dLv, isHd && sm ? sm.side : pal.K1);
         K.fillBayer(vCtx, dropX + 1, dropY + 1, tw - 4, 2, dLv, tone.mid);
       }
       if (!hitFlash) {
         for (let l = stackLayers; l >= 1; l--) {
           const jx = isOrdered ? 0 : (((unit.seed + l * 17) % 3) - 1), jy = isOrdered ? 0 : (l % 2 === 0 ? 2 : -1);
           const ox = x + sDir * (l * spreadX + 1) + jx, oy = y - l * spreadY + jy + (isCollapsed && l >= 2 ? 2 : 0);
-          vCtx.fillStyle = pal.K0; vCtx.fillRect(ox - 1, oy - 1, tw + 2, th + 2);
-          vCtx.fillStyle = pal.K1; vCtx.fillRect(ox, oy, tw, th);
-          K.fillHatch(vCtx, ox + 1, oy + 1, tw - 2, th - 2, 3, pal.K0, isFoe);
-          vCtx.fillStyle = isOrdered ? (isFoe ? tone.mid : tone.hi) : pal.K2;
+          vCtx.fillStyle = rimCol; vCtx.fillRect(ox - 1, oy - 1, tw + 2, th + 2);
+          vCtx.fillStyle = isHd && sm ? sm.side : pal.K1; vCtx.fillRect(ox, oy, tw, th);
+          K.fillHatch(vCtx, ox + 1, oy + 1, tw - 2, th - 2, 3, rimCol, isFoe);
+          vCtx.fillStyle = isOrdered ? (isFoe ? tone.mid : tone.hi) : (isHd && sm ? sm.frameMid : pal.K2);
           vCtx.fillRect(ox, oy, tw, 1); vCtx.fillRect(isFoe ? (ox + tw - 1) : ox, oy, 1, th);
         }
         if (isOrdered && !isCollapsed) {
           const fx = isFoe ? (x + tw + 1) : (x - 4), fy = y - 8;
-          vCtx.fillStyle = pal.K0; vCtx.fillRect(fx, fy, 2, 10); vCtx.fillStyle = pal.K3; vCtx.fillRect(fx, fy + 1, 1, 8);
+          vCtx.fillStyle = rimCol; vCtx.fillRect(fx, fy, 2, 10); vCtx.fillStyle = pal.K3; vCtx.fillRect(fx, fy + 1, 1, 8);
           vCtx.fillStyle = tone.mid; vCtx.fillRect(isFoe ? fx - 5 : fx + 2, fy + 1, 5, 4);
         }
       }
     }
 
+    // 实体雕花立牌侧面厚度与底部底座
+    const monoSolidFlash = hitFlash && !(isHd && sm);
     const sideX = isFoe ? (x + tw) : (x - sideThick);
-    vCtx.fillStyle = pal.K0; vCtx.fillRect(Math.min(x, sideX) - 1, y - 1, tw + sideThick + 2, th + baseThick + 2);
-    if (!hitFlash) {
-      vCtx.fillStyle = pal.K1; vCtx.fillRect(sideX, y + 1, sideThick, th + baseThick - 1);
-      K.fillHatch(vCtx, sideX, y + 2, sideThick, th + baseThick - 2, 2, pal.K0, !isFoe);
-      vCtx.fillStyle = pal.K2; vCtx.fillRect(sideX, y + 1, sideThick, 1);
+    vCtx.fillStyle = rimCol; vCtx.fillRect(Math.min(x, sideX) - 1, y - 1, tw + sideThick + 2, th + baseThick + 2);
+    if (!monoSolidFlash) {
+      vCtx.fillStyle = isHd && sm ? sm.side : pal.K1; vCtx.fillRect(sideX, y + 1, sideThick, th + baseThick - 1);
+      if (isHd && sm) {
+        vCtx.fillStyle = hitFlash ? hitFlashTint : sm.frameDark; vCtx.fillRect(sideX + (isFoe ? 0 : sideThick - 1), y + 2, 1, th + baseThick - 2);
+      } else {
+        K.fillHatch(vCtx, sideX, y + 2, sideThick, th + baseThick - 2, 2, pal.K0, !isFoe);
+      }
+      vCtx.fillStyle = hitFlash ? hitFlashTint : (isHd && sm ? sm.sideHi : pal.K2); vCtx.fillRect(sideX, y + 1, sideThick, 1);
     }
     const baseY = y + th;
-    vCtx.fillStyle = hitFlash ? pal.K3 : pal.K1; vCtx.fillRect(x, baseY, tw, baseThick);
-    if (!hitFlash) {
-      vCtx.fillStyle = pal.K2; vCtx.fillRect(x, baseY, tw, 1);
-      for (let bx = 0; bx < tw; bx++) { vCtx.fillStyle = (bx % 3 === 0) ? pal.K0 : pal.K2; vCtx.fillRect(x + bx, baseY + 1, 1, baseThick - 2); }
+    vCtx.fillStyle = monoSolidFlash ? hitFlashTint : (isHd && sm ? sm.base : pal.K1); vCtx.fillRect(x, baseY, tw, baseThick);
+    if (!monoSolidFlash) {
+      vCtx.fillStyle = hitFlash ? hitFlashTint : (isHd && sm ? sm.baseHi : pal.K2); vCtx.fillRect(x, baseY, tw, 1);
+      for (let bx = 0; bx < tw; bx++) {
+        vCtx.fillStyle = (bx % 3 === 0) ? rimCol : (isHd && sm ? sm.sideHi : pal.K2);
+        vCtx.fillRect(x + bx, baseY + 1, 1, Math.max(1, baseThick - 2));
+      }
     }
 
-    const hiEdge = hitFlash ? pal.K3 : (isActive ? tone.hi : pal.K3), midEdge = hitFlash ? pal.K3 : (isActive ? tone.mid : pal.K2);
-    vCtx.fillStyle = hitFlash ? pal.K3 : pal.K1; vCtx.fillRect(x, y, tw, th);
-    if (!hitFlash) {
-      K.fillHatch(vCtx, x + 1, y + 1, tw - 2, th - 2, 4, pal.K0, isFoe);
+    // 立牌主面板与受光工艺边框（全彩：胡桃木暖铜 / 象牙秘银 / 暗曜古铁红纹；黑白：原木刻）
+    const hiEdge = hitFlash ? hitFlashTint : (isHd && sm ? (isActive ? tone.hi : sm.frameHi) : (isActive ? tone.hi : pal.K3));
+    const midEdge = hitFlash ? hitFlashTint : (isHd && sm ? (isActive ? tone.mid : sm.frameMid) : (isActive ? tone.mid : pal.K2));
+    const faceFill = monoSolidFlash ? hitFlashTint : (isHd && sm ? sm.frameDark : pal.K1);
+    vCtx.fillStyle = faceFill; vCtx.fillRect(x, y, tw, th);
+    if (!monoSolidFlash) {
+      if (isHd && sm) {
+        // 细腻工艺木/石底纹（非生硬黑白网点）
+        vCtx.fillStyle = sm.side; vCtx.fillRect(x + 1, y + 2, tw - 2, th - 3);
+        K.fillBayer(vCtx, x + 2, y + 2, tw - 4, Math.round(th * 0.45), 4, hitFlash ? hitFlashTint : sm.sideHi);
+      } else {
+        K.fillHatch(vCtx, x + 1, y + 1, tw - 2, th - 2, 4, pal.K0, isFoe);
+      }
       if (f.chamfer === 1) {
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(x, y, 2, 2); vCtx.fillRect(x + tw - 2, y, 2, 2);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(x, y, 2, 2); vCtx.fillRect(x + tw - 2, y, 2, 2);
         vCtx.fillStyle = hiEdge; vCtx.fillRect(x + 2, y, tw - 4, 1); vCtx.fillRect(x, y + 2, 1, th - 2);
         vCtx.fillStyle = midEdge; vCtx.fillRect(x + 2, y + 1, tw - 4, 1); vCtx.fillRect(x + tw - 1, y + 2, 1, th - 2); vCtx.fillRect(x, y + th - 1, tw, 1);
       } else if (f.chamfer === 2) {
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(x + 5, y - 2, tw - 10, 2);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(x + 5, y - 2, tw - 10, 2);
         vCtx.fillStyle = midEdge; vCtx.fillRect(x + 6, y - 1, tw - 12, 1);
         vCtx.fillStyle = hiEdge; vCtx.fillRect(x, y, tw, 1); vCtx.fillRect(x, y, 1, th);
         vCtx.fillStyle = midEdge; vCtx.fillRect(x + 1, y + 1, tw - 2, 1); vCtx.fillRect(x + tw - 1, y, 1, th); vCtx.fillRect(x, y + th - 1, tw, 1);
       } else if (f.chamfer === 3) {
         vCtx.fillStyle = hiEdge; vCtx.fillRect(x, y, tw, 1); vCtx.fillRect(x, y, 1, th - 3);
         vCtx.fillStyle = midEdge; vCtx.fillRect(x + tw - 1, y, 1, th - 3); vCtx.fillRect(x + 2, y + th - 1, tw - 4, 1);
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(x, y + th - 2, 2, 2); vCtx.fillRect(x + tw - 2, y + th - 2, 2, 2);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(x, y + th - 2, 2, 2); vCtx.fillRect(x + tw - 2, y + th - 2, 2, 2);
       } else if (f.chamfer === 4) {
         vCtx.fillStyle = hiEdge; vCtx.fillRect(x + 3, y, tw - 6, 1); vCtx.fillRect(x, y + 3, 1, th - 6);
         vCtx.fillStyle = midEdge; vCtx.fillRect(x + tw - 1, y + 3, 1, th - 6); vCtx.fillRect(x + 3, y + th - 1, tw - 6, 1);
-        for (let sy = y + 7; sy < y + 22; sy += 4) { vCtx.fillStyle = pal.K0; vCtx.fillRect(x + 1, sy, 2, 1); vCtx.fillRect(x + tw - 3, sy, 2, 1); }
+        for (let sy = y + 7; sy < y + 22; sy += 4) { vCtx.fillStyle = rimCol; vCtx.fillRect(x + 1, sy, 2, 1); vCtx.fillRect(x + tw - 3, sy, 2, 1); }
       } else {
         vCtx.fillStyle = hiEdge; vCtx.fillRect(x, y, tw, 1); vCtx.fillRect(x, y, 1, th);
         vCtx.fillStyle = midEdge; vCtx.fillRect(x + 1, y + 1, tw - 2, 1); vCtx.fillRect(x + tw - 1, y, 1, th); vCtx.fillRect(x, y + th - 1, tw, 1);
       }
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(x + 1, y + 1, 2, 2); vCtx.fillRect(x + tw - 3, y + 1, 2, 2);
-      vCtx.fillStyle = hiEdge; vCtx.fillRect(x + 1, y + 1, 1, 1); vCtx.fillRect(x + tw - 3, y + 1, 1, 1);
+      // 四角装饰铆钉
+      vCtx.fillStyle = rimCol; vCtx.fillRect(x + 1, y + 1, 2, 2); vCtx.fillRect(x + tw - 3, y + 1, 2, 2);
+      vCtx.fillStyle = hitFlash ? hitFlashTint : (isHd && sm ? sm.rivet : hiEdge); vCtx.fillRect(x + 1, y + 1, 1, 1); vCtx.fillRect(x + tw - 3, y + 1, 1, 1);
       if (f.crown === 2) {
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(x + 7, y - 4, tw - 14, 4);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(x + 7, y - 4, tw - 14, 4);
         vCtx.fillStyle = tone.mid; vCtx.fillRect(x + 8, y - 2, tw - 16, 2);
         vCtx.fillStyle = tone.hi; vCtx.fillRect(Math.round(cx) - 1, y - 4, 2, 3);
       }
     }
 
-    if (!hitFlash) {
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(slotX, slotY, slotW, slotH);
-      K.fillHatch(vCtx, slotX + 2, slotY + 2, slotW - 3, slotH - 3, 3, pal.K1, f.hatch % 2 === 1);
-      vCtx.fillStyle = pal.K2; vCtx.fillRect(slotX + 1, slotY + slotH - 1, slotW - 1, 1);
+    // 牌槽背板（全彩采用深邃冷暖渐变内凹槽，让 CQ 角色 0.2s 清晰跳脱）
+    if (!monoSolidFlash) {
+      if (isHd && sm) {
+        vCtx.fillStyle = hitFlash ? hitFlashTint : rimCol; vCtx.fillRect(slotX, slotY, slotW, slotH);
+        vCtx.fillStyle = sm.slotTop; vCtx.fillRect(slotX + 1, slotY + 1, slotW - 2, Math.round(slotH * 0.52));
+        vCtx.fillStyle = sm.slotBot; vCtx.fillRect(slotX + 1, slotY + 1 + Math.round(slotH * 0.52), slotW - 2, slotH - 2 - Math.round(slotH * 0.52));
+        K.fillBayer(vCtx, slotX + 1, slotY + Math.round(slotH * 0.42), slotW - 2, 4, 6, sm.slotBot);
+        vCtx.fillStyle = hitFlash ? hitFlashTint : sm.frameMid; vCtx.fillRect(slotX + 1, slotY + slotH - 1, slotW - 2, 1);
+      } else {
+        vCtx.fillStyle = pal.K0; vCtx.fillRect(slotX, slotY, slotW, slotH);
+        K.fillHatch(vCtx, slotX + 2, slotY + 2, slotW - 3, slotH - 3, 3, pal.K1, f.hatch % 2 === 1);
+        vCtx.fillStyle = pal.K2; vCtx.fillRect(slotX + 1, slotY + slotH - 1, slotW - 1, 1);
+      }
     }
-    const _bkLive = lookupSpriteBankEntry(unit.name, opts.scopeId);
-    if (_bkLive && Array.isArray(opts.bankOverlays)) {
-      opts.bankOverlays.push({ entry: _bkLive, slotX: slotX + 1, slotY: slotY + 1 + (unit.archetype === 'slime' ? 0 : breath), isFoe, hitFlash, downed: false, breath, isActive, strikeKick: opts.strikeKick || 0, tone });
-    } else {
-      K.drawPortrait20(vCtx, unit.portrait, slotX + 1, slotY + 1 + (unit.archetype === 'slime' ? 0 : breath), isFoe, pal, tone, { ditherLv: 16, hitFlash, glintPulse: opts.glintPulse, breath }, unit.archetype);
-    }
+    drawUnitInsideSlot(slotX + 1, slotY + 1 + (unit.archetype === 'slime' ? 0 : breath), false);
 
-    if (!hitFlash && typeof opts.healSweepP === 'number' && opts.healSweepP >= 0 && opts.healSweepP <= 1) {
+    if (!monoSolidFlash && typeof opts.healSweepP === 'number' && opts.healSweepP >= 0 && opts.healSweepP <= 1) {
       const sweepTone = opts.healTone || pal.GREEN;
       const sy = Math.round(K.lerp(slotY + slotH - 4, slotY + 1, K.easeOutCubic(opts.healSweepP)));
-      // 实心三阶治愈光带（底部暗边 + 固有色带 + 1px 纯白领锋，告别单薄网点细条）
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(slotX + 1, sy + 4, slotW - 2, 1);
+      vCtx.fillStyle = rimCol; vCtx.fillRect(slotX + 1, sy + 4, slotW - 2, 1);
       vCtx.fillStyle = sweepTone.mid; vCtx.fillRect(slotX + 1, sy + 2, slotW - 2, 2);
       vCtx.fillStyle = sweepTone.hi; vCtx.fillRect(slotX + 1, sy + 1, slotW - 2, 1);
       vCtx.fillStyle = pal.K3; vCtx.fillRect(slotX + 1, sy, slotW - 2, 1);
     }
 
     const beamY = slotY + slotH + 1;
-    if (!hitFlash && beamY + 6 < y + th) {
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(x + 2, beamY, tw - 4, 2); vCtx.fillStyle = pal.K2; vCtx.fillRect(x + 3, beamY, tw - 6, 1);
+    if (!monoSolidFlash && beamY + 6 < y + th) {
+      vCtx.fillStyle = rimCol; vCtx.fillRect(x + 2, beamY, tw - 4, 2);
+      vCtx.fillStyle = isHd && sm ? sm.frameMid : pal.K2; vCtx.fillRect(x + 3, beamY, tw - 6, 1);
       const barX = x + 3, barY = beamY + 3, barW = tw - 6, barH = 4;
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(barX, barY, barW, barH);
+      vCtx.fillStyle = rimCol; vCtx.fillRect(barX, barY, barW, barH);
       const segs = isColossal ? 7 : (isCompact ? 5 : 6), lit = Math.ceil(hpPct * segs);
-      const hpHi = isFoe ? pal.RED.hi : (hpPct <= 0.35 ? pal.RED.hi : (hpPct <= 0.65 ? pal.GOLD.hi : pal.K3));
-      const hpMid = isFoe ? pal.RED.mid : (hpPct <= 0.35 ? pal.RED.mid : (hpPct <= 0.65 ? pal.GOLD.mid : pal.K2));
-      for (let s = 0; s < segs; s++) { const sx0 = barX + 1 + s * 4; if (sx0 + 3 <= barX + barW) { vCtx.fillStyle = s < lit ? hpHi : pal.K1; vCtx.fillRect(sx0, barY + 1, 3, 1); vCtx.fillStyle = s < lit ? hpMid : pal.K1; vCtx.fillRect(sx0, barY + 2, 3, 2); } }
+      const hpHi = isFoe
+        ? pal.RED.hi
+        : (hpPct <= 0.35 ? pal.RED.hi : (hpPct <= 0.65 ? pal.GOLD.hi : (isHd ? pal.GREEN.hi : pal.K3)));
+      const hpMid = isFoe
+        ? pal.RED.mid
+        : (hpPct <= 0.35 ? pal.RED.mid : (hpPct <= 0.65 ? pal.GOLD.mid : (isHd ? pal.GREEN.mid : pal.K2)));
+      const emptySeg = isHd && sm ? sm.slotBot : pal.K1;
+      for (let s = 0; s < segs; s++) {
+        const sx0 = barX + 1 + s * 4;
+        if (sx0 + 3 <= barX + barW) {
+          vCtx.fillStyle = s < lit ? hpHi : emptySeg; vCtx.fillRect(sx0, barY + 1, 3, 1);
+          vCtx.fillStyle = s < lit ? hpMid : emptySeg; vCtx.fillRect(sx0, barY + 2, 3, 2);
+        }
+      }
       if (curShield > 0) { const shLit = Math.min(segs, Math.ceil(curShield / 5)); for (let s = 0; s < shLit; s++) { vCtx.fillStyle = pal.CYAN.hi; vCtx.fillRect(barX + 1 + s * 4, barY, 3, 1); } }
       if (curVehicle > 0) { const vhLit = Math.min(segs, Math.ceil(curVehicle / 6)); for (let s = 0; s < vhLit; s++) { vCtx.fillStyle = pal.GOLD.hi; vCtx.fillRect(barX + 1 + s * 4, barY + 2, 3, 1); } }
-      if (curHp > 0 && hpPct <= 0.55) { K.drawJaggedLine(vCtx, x + 3, y + 4, x + 16, y + 19, 4, 2, unit.seed ^ 0x311, pal.K0, 1); K.drawJaggedLine(vCtx, x + 4, y + 4, x + 17, y + 19, 4, 2, unit.seed ^ 0x311, pal.K3, 1); }
+      if (curHp > 0 && hpPct <= 0.55) { K.drawJaggedLine(vCtx, x + 3, y + 4, x + 16, y + 19, 4, 2, unit.seed ^ 0x311, rimCol, 1); K.drawJaggedLine(vCtx, x + 4, y + 4, x + 17, y + 19, 4, 2, unit.seed ^ 0x311, pal.K3, 1); }
       if (curHp > 0) {
         const stList = Array.isArray(unit.statuses) ? unit.statuses : [];
         const dotSt = stList.find(s => s.kind === 'dot');
@@ -3872,30 +4252,30 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
           for (let k = 0; k < 2; k++) {
             const phase = ((opts.tSec || 0) * 1.8 + k * 0.5 + (unit.seed & 7) * 0.1) % 1;
             const px = x + (k === 0 ? 4 : tw - 6), py = Math.round(y + th - 10 - phase * 18);
-            vCtx.fillStyle = pal.K0; vCtx.fillRect(px - 1, py - 1, 3, 3);
+            vCtx.fillStyle = rimCol; vCtx.fillRect(px - 1, py - 1, 3, 3);
             vCtx.fillStyle = phase < 0.45 ? dTone.hi : dTone.mid; vCtx.fillRect(px, py, 1, 1);
           }
         }
         if (ccSt) {
           const cTone = K.getTone(pal, ccSt.toneKey || 'GOLD');
           const cx0 = Math.round(cx), cy0 = y - 5 + pulse;
-          vCtx.fillStyle = pal.K0; vCtx.fillRect(cx0 - 4, cy0 - 1, 9, 3); vCtx.fillRect(cx0 - 1, cy0 - 3, 3, 7);
+          vCtx.fillStyle = rimCol; vCtx.fillRect(cx0 - 4, cy0 - 1, 9, 3); vCtx.fillRect(cx0 - 1, cy0 - 3, 3, 7);
           vCtx.fillStyle = cTone.hi; vCtx.fillRect(cx0 - 3, cy0, 7, 1); vCtx.fillRect(cx0, cy0 - 2, 1, 5);
           vCtx.fillStyle = pal.K3; vCtx.fillRect(cx0, cy0, 1, 1);
         } else if (unit.hasDebuff) {
           const dx0 = x + tw - 6, dy0 = y + 2 + pulse;
-          vCtx.fillStyle = pal.K0; vCtx.fillRect(dx0 - 1, dy0 - 1, 7, 5);
+          vCtx.fillStyle = rimCol; vCtx.fillRect(dx0 - 1, dy0 - 1, 7, 5);
           vCtx.fillStyle = pal.VIOLET.hi; vCtx.fillRect(dx0, dy0, 5, 1); vCtx.fillRect(dx0 + 1, dy0 + 1, 3, 1); vCtx.fillRect(dx0 + 2, dy0 + 2, 1, 1);
         }
         if (buffSt && !unit.baselineLow) {
           const bx0 = x + 1, by0 = y + 2 - pulse;
-          vCtx.fillStyle = pal.K0; vCtx.fillRect(bx0 - 1, by0 - 1, 7, 5);
+          vCtx.fillStyle = rimCol; vCtx.fillRect(bx0 - 1, by0 - 1, 7, 5);
           vCtx.fillStyle = pal.GOLD.hi; vCtx.fillRect(bx0 + 2, by0, 1, 1); vCtx.fillRect(bx0 + 1, by0 + 1, 3, 1); vCtx.fillRect(bx0, by0 + 2, 5, 1);
         }
       }
       if (curHp > 0 && (unit.baselineLow || hpPct <= 0.30)) {
         const blink = Math.floor((opts.tSec || 0) * 6) % 2 === 0;
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(x - 1, y - 1, 6, 7);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(x - 1, y - 1, 6, 7);
         vCtx.fillStyle = blink ? pal.RED.hi : pal.RED.dark; vCtx.fillRect(x, y, 4, 5);
         vCtx.fillStyle = pal.K3; vCtx.fillRect(x + 1, y + 1, 2, 2); vCtx.fillRect(x + 1, y + 4, 2, 1);
       }
@@ -4722,23 +5102,27 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
   }
 
   function drawUpperPopoutSkillSlot(ctx, w, beat, beatIdx, totalBeats, beatT, inActive, pal, tone, actorShort, moveShort, pillTxt) {
-    if (!inActive || beatT >= 0.78) return;
+    const isNarrowW = w < 430;
+    const endT = isNarrowW ? 0.58 : 0.76;
+    const outStart = isNarrowW ? 0.46 : 0.62;
+    if (!inActive || beatT >= endT) return;
     const isFoeTurn = beat.side === 'foe' && !beat.isDotTick;
-    const inP = beatT < 0.14 ? K.easeOutCubic(K.clamp(beatT / 0.14, 0, 1)) : 1;
-    const outP = beatT > 0.64 ? (1 - K.easeInQuad(K.clamp((beatT - 0.64) / 0.14, 0, 1))) : 1;
+    const inP = beatT < 0.13 ? K.easeOutCubic(K.clamp(beatT / 0.13, 0, 1)) : 1;
+    const outP = beatT > outStart ? (1 - K.easeInQuad(K.clamp((beatT - outStart) / Math.max(0.08, endT - outStart), 0, 1))) : 1;
     const openAmt = Math.min(inP, outP); if (openAmt <= 0.03) return;
     ctx.save();
     const isCompactW = w < 340;
+    const slimW = isNarrowW;
     const arrow = beat.isDotTick ? '*' : (beat.isAssist ? '+' : (isFoeTurn ? '<' : '>'));
-    const actorTxt = isCompactW ? actorShort.slice(0, 4) : actorShort;
-    const moveCap = Math.max(66, Math.min(138, Math.round(w * (isCompactW ? 0.36 : 0.42))));
-    ctx.font = (isCompactW ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace'; const actorW = actorTxt ? Math.ceil(ctx.measureText(actorTxt).width) + 7 : 0;
-    ctx.font = (isCompactW ? '900 8.5px' : '900 9.5px') + ' "JetBrains Mono","PingFang SC",monospace'; const moveW = Math.min(moveCap, Math.ceil(ctx.measureText(moveShort).width));
+    const actorTxt = slimW ? actorShort.slice(0, 4) : actorShort;
+    const moveCap = Math.max(66, Math.min(138, Math.round(w * (isCompactW ? 0.36 : (isNarrowW ? 0.38 : 0.42)))));
+    ctx.font = (slimW ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace'; const actorW = actorTxt ? Math.ceil(ctx.measureText(actorTxt).width) + 7 : 0;
+    ctx.font = (slimW ? '900 8.5px' : '900 9.5px') + ' "JetBrains Mono","PingFang SC",monospace'; const moveW = Math.min(moveCap, Math.ceil(ctx.measureText(moveShort).width));
     ctx.font = '900 7.5px "JetBrains Mono",monospace'; const pillW = pillTxt ? (Math.ceil(ctx.measureText(pillTxt).width) + 11) : 0;
-    const showPips = !isCompactW && totalBeats > 1 && totalBeats <= 8;
+    const showPips = !slimW && totalBeats > 1 && totalBeats <= 8;
     const pipsW = showPips ? (totalBeats * 5 + 6) : 0, contentW = 12 + actorW + moveW + pillW + pipsW;
-    const fullW = K.clamp(contentW + 14, Math.min(110, w - 12), Math.max(110, w - 12)), barH = isCompactW ? 18 : 20, curW = Math.max(22, Math.round(K.lerp(22, fullW, openAmt)));
-    const cx = Math.round(w * 0.5), bx = cx - Math.round(curW / 2), barY = Math.round(K.lerp(3, isCompactW ? 17 : 18, openAmt));
+    const fullW = K.clamp(contentW + 14, Math.min(110, w - 12), Math.max(110, w - 12)), barH = slimW ? 16 : 20, curW = Math.max(22, Math.round(K.lerp(22, fullW, openAmt)));
+    const cx = Math.round(w * 0.5), bx = cx - Math.round(curW / 2), barY = Math.round(K.lerp(2, slimW ? 14 : 18, openAmt));
     const accent = isFoeTurn ? pal.RED : (beat.isAssist ? pal.GREEN : tone);
     ctx.globalAlpha = K.clamp(openAmt * 1.4, 0, 1);
     ctx.fillStyle = 'rgba(0,0,0,0.62)'; ctx.fillRect(bx + 2, barY + 2, curW, barH);
@@ -4747,7 +5131,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     ctx.fillStyle = pal.K0; ctx.fillRect(bx + 2, barY + 2, curW - 4, barH - 4);
     ctx.fillStyle = accent.mid; ctx.fillRect(bx, barY, curW, 1); ctx.fillRect(bx, barY + barH - 1, curW, 1);
     ctx.fillRect(bx, barY + 1, 3, barH - 2); ctx.fillRect(bx + curW - 3, barY + 1, 3, barH - 2);
-    const progW = Math.max(2, Math.round(Math.max(0, curW - 8) * K.clamp(beatT / 0.78, 0, 1)));
+    const progW = Math.max(2, Math.round(Math.max(0, curW - 8) * K.clamp(beatT / endT, 0, 1)));
     ctx.fillStyle = pal.K1; ctx.fillRect(bx + 4, barY + barH - 3, Math.max(0, curW - 8), 1);
     ctx.fillStyle = accent.mid; ctx.fillRect(bx + 4, barY + barH - 3, progW, 1);
     if (curW > 42) {
@@ -4755,8 +5139,8 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const textY = barY + Math.round((barH - 2) * 0.5); let cursorX = bx + Math.max(6, Math.round((curW - contentW) * 0.5));
       ctx.font = '900 8.5px "JetBrains Mono","PingFang SC",monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillStyle = accent.hi; ctx.fillText(arrow, cursorX, textY); cursorX += 10;
-      if (actorTxt) { ctx.font = (isCompactW ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K2; ctx.fillText(actorTxt, cursorX, textY); cursorX += Math.ceil(ctx.measureText(actorTxt).width) + 6; }
-      ctx.font = (isCompactW ? '900 8.5px' : '900 9.5px') + ' "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K3; ctx.fillText(moveShort, cursorX, textY, moveCap); cursorX += moveW + 5;
+      if (actorTxt) { ctx.font = (slimW ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K2; ctx.fillText(actorTxt, cursorX, textY); cursorX += Math.ceil(ctx.measureText(actorTxt).width) + 6; }
+      ctx.font = (slimW ? '900 8.5px' : '900 9.5px') + ' "JetBrains Mono","PingFang SC",monospace'; ctx.fillStyle = pal.K3; ctx.fillText(moveShort, cursorX, textY, moveCap); cursorX += moveW + 5;
       if (pillTxt) { ctx.font = '900 7.5px "JetBrains Mono",monospace'; const pw = Math.ceil(ctx.measureText(pillTxt).width) + 7; ctx.fillStyle = pal.K1; ctx.fillRect(cursorX, barY + Math.round((barH - 10) * 0.5), pw, 10); ctx.strokeStyle = accent.mid; ctx.lineWidth = 1; ctx.strokeRect(cursorX + 0.5, barY + Math.round((barH - 10) * 0.5) + 0.5, pw - 1, 9); ctx.fillStyle = accent.hi; ctx.fillText(pillTxt, cursorX + 3.5, textY); cursorX += pw + 5; }
       if (showPips) { for (let bi = 0; bi < totalBeats; bi++) { ctx.fillStyle = bi === beatIdx ? accent.hi : (bi < beatIdx ? pal.K2 : pal.K1); ctx.fillRect(cursorX + bi * 5, barY + 7.5, 3, 3); } }
       ctx.restore();
@@ -4773,16 +5157,20 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     return Math.ceil(tw * 0.5) + sideThick + swarmExtra;
   }
 
-  function computePositions(vw, vh, allies, foes, metrics) {
+  let _fxLayerCv = null;
+
+  function computePositions(vw, vh, allies, foes, metrics, isHd = false) {
     const narrow = Boolean(metrics && metrics.isCompact) || vw < 170;
+    const isMobile = Boolean(metrics && metrics.isNarrow) || vw < 215;
     const safeBox = (metrics && metrics.safeBox) ? metrics.safeBox : { x0: 8, x1: vw - 8, y0: 4, y1: vh - 4 };
-    const horizonY = Math.round(vh * 0.40);
-    const frontY = Math.min(vh - (narrow ? 8 : 11), safeBox.y1);
-    const backHighY = Math.max(horizonY + 5, frontY - (narrow ? 5 : 6));
+    const horizonY = Math.round(vh * (isHd ? 0.43 : 0.40));
+    const botPad = isHd ? (narrow ? 6 : (isMobile ? 7 : 9)) : (narrow ? 8 : 11);
+    const frontY = Math.min(vh - botPad, safeBox.y1);
+    const backHighY = Math.max(horizonY + 6, frontY - (narrow ? 5 : (isHd ? 8 : 6)));
     const backMidY = Math.round((frontY + backHighY) * 0.5);
     const mapSide = (list, isFoe) => {
       const count = list.length;
-      const outerMargin = Math.max(15, ...list.map(u => getUnitHalfWidth(u, narrow)));
+      const outerMargin = Math.max(16, ...list.map(u => getUnitHalfWidth(u, narrow)));
       const outerEdge = isFoe ? Math.max(Math.round(vw * 0.58), safeBox.x1 - outerMargin) : Math.min(Math.round(vw * 0.42), safeBox.x0 + outerMargin);
       const innerEdge = isFoe ? Math.round(vw * (narrow ? 0.62 : 0.65)) : Math.round(vw * (narrow ? 0.38 : 0.35));
       return list.map((u, i) => {
@@ -4808,20 +5196,35 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
   }
 
   function renderFrame(ctx, vCanvas, rect, simMs, durMs, data, fxState) {
-    const pal = WA.getEffectivePalette(fxState?.pal || K.getPal());
+    const palId = fxState?.paletteId || K.prefs.paletteId;
+    const pal = WA.getEffectivePalette(fxState?.pal || K.getPal(palId));
+    const isHd = isHd2dPal(pal, palId);
     const vw = vCanvas.width, vh = vCanvas.height, vCtx = vCanvas.getContext('2d', { alpha: false });
     if (!vCtx) return null;
     vCtx.imageSmoothingEnabled = false;
+
+    // 独立透明前景像素层（保证 Layer 5 刀光/元素特效与 Layer 7 像素飘字严格绘于 02 骨骼 CQ 角色前方，且零 Mixels）
+    if (!_fxLayerCv || _fxLayerCv.width !== vw || _fxLayerCv.height !== vh) {
+      K.releaseCanvas(_fxLayerCv);
+      _fxLayerCv = K.createOffscreen(vw, vh);
+    }
+    const fxCtx = _fxLayerCv ? _fxLayerCv.getContext('2d') : vCtx;
+    if (fxCtx && fxCtx !== vCtx) {
+      fxCtx.clearRect(0, 0, vw, vh);
+      fxCtx.imageSmoothingEnabled = false;
+    }
 
     const metrics = fxState?.metrics || (typeof K.computeStageMetrics === 'function'
       ? K.computeStageMetrics(rect.w, rect.h, vw, vh)
       : { w: rect.w, h: rect.h, vw, vh, scale: K.clamp(vw / 240, 0.56, 1), scaleX: K.clamp(vw / 240, 0.56, 1), scaleY: K.clamp(vh / 56, 0.76, 1), isNarrow: rect.w < 430, isCompact: rect.w < 340, safeBox: { x0: 8, x1: vw - 8, y0: 4, y1: vh - 4, w: vw - 16, h: vh - 8 } });
     const safeBox = metrics.safeBox;
     const isCompactStage = metrics.isCompact || vw < 170;
+    const isNarrowStage = Boolean(metrics.isNarrow) || rect.w < 430;
     const moveScale = metrics.scale;
 
     const ctx5 = data.context, ros5 = data.roster, tl5 = data.timeline, ctl5 = data.control;
     const bankOverlays = [];
+    const procOverlays = [];
     const vfxOverlays = [];
     const tSec = simMs * 0.001, totalBeats = tl5.events.length, rawIdx = Math.floor(simMs / tl5.beatMs), inActive = rawIdx < totalBeats;
     const beatIdx = Math.min(totalBeats - 1, rawIdx), beat = tl5.events[beatIdx];
@@ -4833,104 +5236,125 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const activeHazards = postImpact ? beat.hazardsAfter : beat.hazardsBefore;
     const I = beat.intensity;
 
-    const { horizonY, allyPos, foePos } = computePositions(vw, vh, ros5.allies, ros5.foes, metrics);
+    const { horizonY, allyPos, foePos } = computePositions(vw, vh, ros5.allies, ros5.foes, metrics, isHd);
     const isFumble = beat.outcome === 'fumble', isMiss = beat.outcome === 'miss', isNoHit = isMiss || isFumble, isCrit = beat.outcome === 'crit';
     const atkPos = beat.side === 'ally' ? allyPos[beat.atkIdx] : foePos[beat.atkIdx];
     const defPosList = beat.targetSide === 'foe' ? foePos : allyPos;
     const defPos = defPosList[beat.defIdx] || defPosList[0];
     const targetPositions = beat.targetIdxs.map((ti, k) => ({ ...(defPosList[ti] || defPos), ti, delay: k * 0.055 }));
 
+    // 震屏上限按 ART_DIRECTION.md §5.2 手机/桌面分档夹紧（vCanvas 2× 缩放后，最终画面偏移 <= 手机 3~4px / 桌面 5~6px）
     let shakeX = 0, shakeY = 0;
     if (inActive && !beat.isSelf && !beat.isAssist && !beat.isDotTick && beatT >= hitCut && beatT <= hitCut + 0.24) {
       const dec = 1 - (beatT - hitCut) / 0.24;
       let amp = I.shake;
       if (isNoHit) amp = (isMiss && beat.missKind === 'deflect') ? 1 : 0; else if (beat.fullAbsorb) amp = 1;
+      else if (beat.shieldBroken || beat.vehicleBroken || isCrit) amp = Math.max(amp, 4);
       if (amp > 0) {
-        const maxShakeX = isCompactStage ? 2 : 4;
-        const maxShakeY = isCompactStage ? 1 : 2;
-        shakeX = K.clamp(Math.round(Math.sin(simMs * 0.46) * amp * moveScale * dec), -maxShakeX, maxShakeX);
-        shakeY = amp >= 3 ? K.clamp(Math.round(-Math.min(2, amp * 0.5) * moveScale * dec), -maxShakeY, maxShakeY) : 0;
+        const isExec = beat.killed || I.tier >= 3;
+        const maxPx = isNarrowStage ? (isExec ? 4 : 3) : (isExec ? 6 : 5);
+        const maxVirtX = Math.max(1, Math.round(maxPx * 0.5));
+        const maxVirtY = Math.max(1, Math.round(maxPx * 0.35));
+        shakeX = K.clamp(Math.round(Math.sin(simMs * 0.46) * (amp * 0.65) * dec), -maxVirtX, maxVirtX);
+        shakeY = amp >= 3 ? K.clamp(Math.round(-Math.min(2, amp * 0.42) * dec), -maxVirtY, maxVirtY) : 0;
       }
     }
 
-    const bgCv = K.getBakedBg(vw, vh, ctx5.biome, ctx5.atmo, ctx5.indoor, ctl5.seed, pal, fxState?.paletteId || K.prefs.paletteId);
+    // === Layer 1：HD-2D 四层烘焙背景（或经典黑白木刻背景） ===
+    const bgCv = K.getBakedBg(vw, vh, ctx5.biome, ctx5.atmo, ctx5.indoor, ctl5.seed, pal, palId);
     if (bgCv) vCtx.drawImage(bgCv, 0, 0);
     else { vCtx.fillStyle = pal.K0; vCtx.fillRect(0, 0, vw, vh); }
+
+    // === Layer 2：地面交互层（焦痕 + 后景危险区 + 施法地面光环） ===
     drawGroundScars(vCtx, data, rawIdx, beatT, allyPos, foePos, pal);
     drawFieldHazards(vCtx, activeHazards, allyPos, foePos, tSec, pal, 'back');
 
-    // 万用氛围灯示波器状态路由：覆盖前摇蓄势 / 治疗 / 护盾格挡 / 控场 / 穿盾真伤 / 重创斩杀 / 危血待机全场景
     const matOscTone = resolveMaterialTone(rec.material, pal, tone);
     const isExplicitOscMat = ['thermal_flame', 'thermal_smoke', 'cryo_shard', 'voltaic_arc', 'caustic_mist', 'holy_light', 'shadow_void'].includes(rec.material);
-    const allyLowNow = ros5.allies.some((u, idx) => snap.allyHp[idx] > 0 && (snap.allyHp[idx] / Math.max(1, u.maxHp)) <= 0.30);
-    let oscCfg = {
-      tone: allyLowNow ? pal.RED : pal.GOLD,
-      mode: allyLowNow ? 'danger' : 'idle',
-      intensity: allyLowNow ? 0.65 : 0.30,
-      focusX: vw * 0.5,
-      impAge: -1,
-      wide: false
-    };
-    if (inActive) {
-      if (beat.isSelf || beat.isAssist) {
-        const isSh = beat.defenseEvent === 'support_shield';
-        oscCfg = {
-          tone: isSh ? pal.CYAN : (rec.material === 'holy_light' ? pal.GOLD : pal.GREEN),
-          mode: isSh ? 'shield' : 'gentle',
-          intensity: 0.72,
-          focusX: defPos.x,
-          impAge: beatT >= hitCut ? (beatT - hitCut) * 0.9 : -1,
-          wide: false
-        };
-      } else if (beatT < hitCut) {
-        const wp = K.clamp(beatT / Math.max(0.05, hitCut), 0, 1);
-        oscCfg = {
-          tone: beat.trueDmg ? pal.VIOLET : (isExplicitOscMat ? matOscTone : (beat.side === 'foe' ? pal.RED : tone)),
-          mode: 'windup',
-          windP: wp,
-          intensity: 0.45 + wp * 0.45 + (I.tier >= 2 ? 0.25 : 0),
-          focusX: atkPos.x,
-          impAge: -1,
-          wide: beat.isAoe
-        };
-      } else if (isNoHit) {
-        const isDefl = isMiss && (beat.missKind === 'deflect' || beat.missKind === 'resist');
-        oscCfg = {
-          tone: isFumble ? pal.RED : (beat.missKind === 'resist' ? pal.CYAN : (isDefl ? pal.GOLD : pal.K2)),
-          mode: isDefl ? 'shield' : 'idle',
-          intensity: isDefl ? 0.55 : (isFumble ? 0.35 : 0.20),
-          focusX: isFumble ? atkPos.x : defPos.x,
-          impAge: isDefl ? (beatT - hitCut) * 1.2 : -1,
-          wide: false
-        };
-      } else if (beat.isControl) {
-        oscCfg = {
-          tone: isExplicitOscMat ? matOscTone : pal.GOLD,
-          mode: 'control',
-          intensity: 0.75,
-          focusX: defPos.x,
-          impAge: (beatT - hitCut) * 1.0,
-          wide: beat.isAoe
-        };
-      } else {
-        const impTone = beat.vehicleBroken ? pal.GOLD
-          : (beat.shieldBroken || beat.fullAbsorb ? pal.CYAN
-          : (beat.trueDmg ? pal.VIOLET
-          : (isExplicitOscMat ? matOscTone : (beat.side === 'foe' ? pal.RED : (isCrit || I.tier >= 2 ? pal.GOLD : tone)))));
-        oscCfg = {
-          tone: impTone,
-          mode: beat.trueDmg ? 'true_dmg' : (beat.fullAbsorb ? 'shield' : 'impact'),
-          intensity: beat.fullAbsorb ? 0.65 : Math.max(0.75, I.oscPow + (beat.killed || beat.shieldBroken ? 0.35 : 0)),
-          focusX: defPos.x,
-          impAge: (beatT - hitCut) * 1.0,
-          wide: beat.isAoe || I.tier >= 2 || beat.killed
-        };
-      }
+    if (isHd && inActive && beatT < hitCut && !beat.isDotTick) {
+      // 全彩模式蓄力/施法地面像素光环（替代地平线示波器，凸显施法张力）
+      const wp = K.clamp(beatT / Math.max(0.05, hitCut), 0, 1);
+      const auraTone = beat.isAssist ? pal.GREEN : (isExplicitOscMat ? matOscTone : (beat.side === 'foe' ? pal.RED : tone));
+      const rX = Math.round(12 + wp * 8), rY = Math.round(3 + wp * 2);
+      K.drawShockRing(vCtx, atkPos.x, atkPos.y - 1, rX, rY, wp * 0.85, pal, auraTone);
     }
-    V.drawHorizonOscilloscope(vCtx, vw, horizonY, tSec, oscCfg, pal);
+
+    // === Layer 3：后景氛围层（双轨路由：全彩隐藏示波器改绘 HD-2D 薄雾与丁达尔光束；黑白保留原示波器） ===
+    if (isHd) {
+      if (typeof K.drawHd2dAtmosphere === 'function') {
+        K.drawHd2dAtmosphere(vCtx, vw, vh, horizonY, ctx5.biome, ctx5.atmo, ctx5.indoor, tSec, ctl5.seed, pal, { paletteId: palId, perfTier: ctl5.perfTier });
+      }
+    } else {
+      const allyLowNow = ros5.allies.some((u, idx) => snap.allyHp[idx] > 0 && (snap.allyHp[idx] / Math.max(1, u.maxHp)) <= 0.30);
+      let oscCfg = {
+        tone: allyLowNow ? pal.RED : pal.GOLD,
+        mode: allyLowNow ? 'danger' : 'idle',
+        intensity: allyLowNow ? 0.65 : 0.30,
+        focusX: vw * 0.5,
+        impAge: -1,
+        wide: false
+      };
+      if (inActive) {
+        if (beat.isSelf || beat.isAssist) {
+          const isSh = beat.defenseEvent === 'support_shield';
+          oscCfg = {
+            tone: isSh ? pal.CYAN : (rec.material === 'holy_light' ? pal.GOLD : pal.GREEN),
+            mode: isSh ? 'shield' : 'gentle',
+            intensity: 0.72,
+            focusX: defPos.x,
+            impAge: beatT >= hitCut ? (beatT - hitCut) * 0.9 : -1,
+            wide: false
+          };
+        } else if (beatT < hitCut) {
+          const wp = K.clamp(beatT / Math.max(0.05, hitCut), 0, 1);
+          oscCfg = {
+            tone: beat.trueDmg ? pal.VIOLET : (isExplicitOscMat ? matOscTone : (beat.side === 'foe' ? pal.RED : tone)),
+            mode: 'windup',
+            windP: wp,
+            intensity: 0.45 + wp * 0.45 + (I.tier >= 2 ? 0.25 : 0),
+            focusX: atkPos.x,
+            impAge: -1,
+            wide: beat.isAoe
+          };
+        } else if (isNoHit) {
+          const isDefl = isMiss && (beat.missKind === 'deflect' || beat.missKind === 'resist');
+          oscCfg = {
+            tone: isFumble ? pal.RED : (beat.missKind === 'resist' ? pal.CYAN : (isDefl ? pal.GOLD : pal.K2)),
+            mode: isDefl ? 'shield' : 'idle',
+            intensity: isDefl ? 0.55 : (isFumble ? 0.35 : 0.20),
+            focusX: isFumble ? atkPos.x : defPos.x,
+            impAge: isDefl ? (beatT - hitCut) * 1.2 : -1,
+            wide: false
+          };
+        } else if (beat.isControl) {
+          oscCfg = {
+            tone: isExplicitOscMat ? matOscTone : pal.GOLD,
+            mode: 'control',
+            intensity: 0.75,
+            focusX: defPos.x,
+            impAge: (beatT - hitCut) * 1.0,
+            wide: beat.isAoe
+          };
+        } else {
+          const impTone = beat.vehicleBroken ? pal.GOLD
+            : (beat.shieldBroken || beat.fullAbsorb ? pal.CYAN
+            : (beat.trueDmg ? pal.VIOLET
+            : (isExplicitOscMat ? matOscTone : (beat.side === 'foe' ? pal.RED : (isCrit || I.tier >= 2 ? pal.GOLD : tone)))));
+          oscCfg = {
+            tone: impTone,
+            mode: beat.trueDmg ? 'true_dmg' : (beat.fullAbsorb ? 'shield' : 'impact'),
+            intensity: beat.fullAbsorb ? 0.65 : Math.max(0.75, I.oscPow + (beat.killed || beat.shieldBroken ? 0.35 : 0)),
+            focusX: defPos.x,
+            impAge: (beatT - hitCut) * 1.0,
+            wide: beat.isAoe || I.tier >= 2 || beat.killed
+          };
+        }
+      }
+      V.drawHorizonOscilloscope(vCtx, vw, horizonY, tSec, oscCfg, pal);
+    }
 
     const getPose = (side, idx, unit) => {
-      const isLow = unit.baselineLow; const p = { dx: 0, liftY: isLow ? 1 : 0, hitFlash: false, isActive: false, afterDx: null, breath: Math.floor(tSec * (isLow ? 4.2 : 2.2) + idx) % 2 === 0 ? 0 : 1, glintPulse: Math.floor(tSec * 3.4 + (unit.seed & 7)) % 5 === 0, healSweepP: -1 };
+      const isLow = unit.baselineLow; const p = { dx: 0, liftY: isLow ? 1 : 0, hitFlash: false, hitFlashTint: pal.K3, isActive: false, afterDx: null, breath: Math.floor(tSec * (isLow ? 4.2 : 2.2) + idx) % 2 === 0 ? 0 : 1, glintPulse: Math.floor(tSec * 3.4 + (unit.seed & 7)) % 5 === 0, healSweepP: -1 };
       if (!inActive) return p;
       const atkPreHp = side === 'ally' ? beat.pre.allyHp[idx] : beat.pre.foeHp[idx];
       const isAtk = (!beat.isDotTick && beat.side === side && beat.atkIdx === idx && atkPreHp > 0);
@@ -4972,7 +5396,12 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
           const wKnock = beat.artifact?.weaponWeight === 'heavy' ? 2 : (beat.artifact?.weaponWeight === 'light' ? -1 : 0);
           const knock = Math.max(1, Math.round((I.knock + wKnock) * moveScale * K.easeOutCubic(Math.min(1, hp * 1.6)) * (1 - Math.max(0, (hp - 0.58) / 0.42))));
           p.dx = -knock * uDir; p.liftY = (I.lift > 0 && hp < 0.34) ? -Math.max(1, Math.round(I.lift * moveScale)) : 0;
-          p.hitFlash = (I.tier >= 1 || beat.trueDmg) && beatT <= hitCut + 0.08;
+          const flashDur = (isCrit || beat.shieldBroken || beat.vehicleBroken || I.tier >= 2) ? 0.11 : (I.tier >= 1 || beat.trueDmg ? 0.075 : 0.045);
+          const flashAge = beatT - hitCut;
+          p.hitFlash = flashAge >= 0 && flashAge <= flashDur;
+          if (p.hitFlash && isHd && flashAge > flashDur * 0.48) {
+            p.hitFlashTint = beat.shieldBroken ? pal.CYAN.hi : (beat.trueDmg ? pal.VIOLET.hi : ((isCrit || I.tier >= 2) ? pal.GOLD.hi : pal.K3));
+          }
         }
       }
       return p;
@@ -4992,6 +5421,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     ros5.foes.forEach((u, i) => drawQueue.push({ u, idx: i, pos: foePos[i], hp: snap.foeHp[i], sh: snap.foeSh[i], vh: snap.foeVh[i], killedHere: beat.targetSide === 'foe' && beat.killedIdxs.includes(i), pose: getPose('foe', i, u) }));
     drawQueue.sort((a, b) => a.pos.y - b.pos.y);
 
+    // === Layer 4：雕花立牌与 CQ 角色主体层（按 y 纵深排序） ===
     WA.invoke('drawStageBackdrop', vCtx, { vw, vh, horizonY, tSec, pal, K, data });
     for (const item of drawQueue) {
       let ditherLv = 16, isDowned = false;
@@ -5006,33 +5436,37 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const casualtyAnimP = (inActive && isDefSwarm && beat.swarmLoss > 0 && beatT >= hitCut) ? K.clamp((beatT - hitCut) / 0.38, 0, 1) : 0;
       if (item.pose.afterDx !== null && ditherLv >= 16) {
         const afterX = clampUnitX(item.pos.x + item.pose.afterDx, uHalfW);
-        drawHeavyCarvedToken(vCtx, item.u, afterX, item.pos.y, item.hp, item.sh, item.vh, pal, { ditherLv: 6, liftY: item.pose.liftY, tSec, compact: isCompactStage });
+        drawHeavyCarvedToken(vCtx, item.u, afterX, item.pos.y, item.hp, item.sh, item.vh, pal, { ditherLv: 6, liftY: item.pose.liftY, tSec, compact: isCompactStage, paletteId: palId });
       }
       const _atkKick = (item.pose.isActive && inActive && beatT >= cad.windEnd && beatT <= hitCut + 0.28) ? Math.sin(K.clamp((beatT - cad.windEnd) / Math.max(0.1, hitCut + 0.28 - cad.windEnd), 0, 1) * Math.PI) : 0;
       drawHeavyCarvedToken(vCtx, item.u, drawX, item.pos.y, item.hp, item.sh, item.vh, pal, {
-        bankOverlays, strikeKick: _atkKick, compact: isCompactStage,
-        ditherLv, isDowned, tSec, hitFlash: item.pose.hitFlash, isActive: item.pose.isActive,
+        bankOverlays, procOverlays, paletteId: palId, strikeKick: _atkKick, compact: isCompactStage,
+        ditherLv, isDowned, tSec, hitFlash: item.pose.hitFlash, hitFlashTint: item.pose.hitFlashTint, isActive: item.pose.isActive,
         liftY: item.pose.liftY, breath: item.pose.breath, glintPulse: item.pose.glintPulse,
         healSweepP: item.pose.healSweepP, healTone: tone, casualtyAnimP, casualtyCount: beat.swarmLoss
       });
       if (item.pose.isActive && ditherLv >= 16 && !isDowned) {
         // CQ 当前行动单位头顶跳动像素指针对（▼）+ 脚下高亮踏盘
         const bob = Math.floor(tSec * 7) % 2;
-        const ax = drawX, ay = Math.max(6, Math.round(item.pos.y - (isCompactStage ? 44 : 49) + item.pose.liftY + bob));
+        const ptrH = isHd ? (isCompactStage ? 48 : 53) : (isCompactStage ? 44 : 49);
+        const ax = drawX, ay = Math.max(11, Math.round(item.pos.y - ptrH + item.pose.liftY + bob));
         const aCol = item.u.side === 'foe' ? pal.RED : tone;
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(ax - 3, ay - 1, 7, 3); vCtx.fillRect(ax - 2, ay + 2, 5, 2); vCtx.fillRect(ax - 1, ay + 4, 3, 1);
-        vCtx.fillStyle = aCol.hi; vCtx.fillRect(ax - 2, ay, 5, 1); vCtx.fillRect(ax - 1, ay + 1, 3, 1);
-        vCtx.fillStyle = pal.K3; vCtx.fillRect(ax, ay + 2, 1, 1);
-        K.fillBayer(vCtx, Math.max(2, ax - 14), Math.round(item.pos.y) - 1, 28, 2, 10, aCol.mid);
+        const rimCol = isHd && pal.hd2d ? pal.hd2d.outline : pal.K0;
+        fxCtx.fillStyle = rimCol; fxCtx.fillRect(ax - 3, ay - 1, 7, 3); fxCtx.fillRect(ax - 2, ay + 2, 5, 2); fxCtx.fillRect(ax - 1, ay + 4, 3, 1);
+        fxCtx.fillStyle = aCol.hi; fxCtx.fillRect(ax - 2, ay, 5, 1); fxCtx.fillRect(ax - 1, ay + 1, 3, 1);
+        fxCtx.fillStyle = pal.K3; fxCtx.fillRect(ax, ay + 2, 1, 1);
+        K.fillBayer(vCtx, Math.max(2, ax - 15), Math.round(item.pos.y) - 1, 30, 2, 11, aCol.hi);
       }
-      if (ditherLv >= 16) WA.invoke('drawUnitOverlay', vCtx, { unit: item.u, cx: drawX, groundY: item.pos.y + item.pose.liftY, hp: item.hp, isActive: item.pose.isActive, tSec, pal, K });
+      if (ditherLv >= 16) WA.invoke('drawUnitOverlay', fxCtx, { unit: item.u, cx: drawX, groundY: item.pos.y + item.pose.liftY, hp: item.hp, isActive: item.pose.isActive, tSec, pal, K });
     }
 
-    drawFieldHazards(vCtx, activeHazards, allyPos, foePos, tSec, pal, 'front');
+    // === Layer 5：前景危险区 + CQ 武器与招式特效层（绘于独立透明前景像素层 fxCtx，严格覆盖于角色前方） ===
+    drawFieldHazards(fxCtx, activeHazards, allyPos, foePos, tSec, pal, 'front');
 
+    let hd2dSpotCfg = null;
     if (inActive) {
       const fxCoord = { fromX: atkPos.x, fromY: atkPos.y, targetX: defPos.x, targetY: defPos.y };
-      const customHandled = WA.invoke('drawCustomFx', vCtx, { vw, vh, beat, beatT, fx: fxCoord, pal, tone, tSec, K }) === true;
+      const customHandled = WA.invoke('drawCustomFx', fxCtx, { vw, vh, beat, beatT, fx: fxCoord, pal, tone, tSec, K }) === true;
       if (!customHandled) {
         const wMul = beat.artifact?.weaponWeight === 'heavy' ? 1.12 : (beat.artifact?.weaponWeight === 'light' ? 0.90 : 1.0);
         const stageFxScale = K.clamp(0.72 + 0.28 * moveScale, 0.72, 1.0);
@@ -5041,18 +5475,18 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         const windP = beatT < cad.windEnd ? K.clamp(beatT / Math.max(0.05, cad.windEnd), 0, 1) : -1;
         const preP = beatT < hitCut ? K.clamp((beatT - 0.08) / Math.max(0.08, hitCut - 0.08), 0, 1) : 1;
 
-        // 全屏强调特效（正交动态配色 × 中间破碎缺漏破窗斩杀 × 穿盾相位压框 × 破盾/重创压边，移动端自动夹紧不溢屏）
+        // 全屏强调：全彩模式走《八方旅人》暗角聚光 + 破盾裂芒；黑白皮肤保留经典单色破屏玻璃
         const isExecuteEmph = beat.killed || I.tier >= 3;
         const isTrueEmph = beat.trueDmg;
         const isBreakEmph = beat.shieldBroken || beat.vehicleBroken;
         const isHeavyEmph = I.tier >= 2 || isCrit;
+        const isStdEmph = I.tier === 1 && !isNoHit && !beat.fullAbsorb && !beat.isSelf && !beat.isAssist;
         const enableFrameBreak = ctl5.enableFrameBreak !== undefined ? ctl5.enableFrameBreak : K.prefs.enableFrameBreak;
-        const hasFullEmphasis = enableFrameBreak && !isNoHit && !beat.fullAbsorb && !beat.isSelf && !beat.isAssist && (isExecuteEmph || isTrueEmph || isBreakEmph || isHeavyEmph);
-        const emphDur = isExecuteEmph ? 0.42 : (isTrueEmph ? 0.32 : (isBreakEmph ? 0.28 : 0.26));
+        const hasFullEmphasis = enableFrameBreak && !isNoHit && !beat.fullAbsorb && !beat.isSelf && !beat.isAssist && (isExecuteEmph || isTrueEmph || isBreakEmph || isHeavyEmph || (isHd && isStdEmph));
+        const emphDur = isExecuteEmph ? 0.44 : (isTrueEmph ? 0.34 : (isBreakEmph ? 0.32 : (isHeavyEmph ? 0.28 : 0.20)));
         if (hasFullEmphasis && beatT >= hitCut && beatT < hitCut + emphDur) {
           const ep = K.clamp((beatT - hitCut) / emphDur, 0, 1);
           const fp = 1 - ep;
-          // 正交配色解析器：机制防抗(破盾青/爆甲金/穿盾紫) × 显式元素材质(火红/冰雷青/毒绿/光金/暗紫) × 阵营危机(敌重创我方=猩红 / 我方物理暴击斩杀=炽金)
           const isExplicitElemMat = ['thermal_flame', 'thermal_smoke', 'cryo_shard', 'voltaic_arc', 'caustic_mist', 'holy_light', 'shadow_void'].includes(rec.material);
           const matTone = resolveMaterialTone(rec.material, pal, tone);
           const eTone = beat.vehicleBroken
@@ -5064,13 +5498,45 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
                 : (isExplicitElemMat
                   ? matTone
                   : (beat.side === 'foe' ? pal.RED : ((isCrit || isExecuteEmph) ? pal.GOLD : tone)))));
-          // 若同时触发穿盾真伤与显式元素材质，副高光取元素材质色以实现双轴正交辨识
           const subTone = (isTrueEmph && isExplicitElemMat) ? matTone : eTone;
           const cy = defPos.y - 22;
 
-          if (isExecuteEmph || isBreakEmph) {
-            // === 斩杀 & 破盾/爆甲共用：锋利向心破窗边角瞬间定格 + 细碎尖锐玻璃碎屑向后暴力飞溅 ===
-            const snapDir = defPos.x >= atkPos.x ? 1 : -1; // 攻击穿透方向（即受击者背后方向）
+          if (isHd) {
+            // 全彩 HD-2D 暗角聚光量化标尺（ART_DIRECTION.md §5.2：标准 0.12 / 重斩·AOE 0.24 / 暴击·破盾 0.36 / 斩杀 0.45+电影遮幅）
+            const env = ep < 0.22 ? K.easeOutExpo(ep / 0.22) : K.clamp(1 - (ep - 0.22) / 0.78, 0, 1);
+            const peakStrength = isExecuteEmph ? 0.45 : ((isBreakEmph || isCrit || isTrueEmph) ? 0.36 : ((isHeavyEmph || beat.isAoe) ? 0.24 : 0.12));
+            hd2dSpotCfg = {
+              vx: defPos.x,
+              vy: cy,
+              strength: peakStrength * env,
+              accentHex: eTone.hi,
+              letterboxPx: isExecuteEmph ? Math.max(4, Math.round((isNarrowStage ? 6 : 9) * env)) : 0
+            };
+            // 暴击 / 破盾 / 斩杀：附带双层扩张冲击环 + 棱晶碎屑飞溅（绝不盖灰白玻璃块糊住前景）
+            if (isExecuteEmph || isBreakEmph || isCrit) {
+              K.drawShockRing(fxCtx, defPos.x, defPos.y - 2, Math.round((isExecuteEmph ? 30 : 24) * sc), Math.round(7 * sc), ep, pal, eTone);
+              if (ep < 0.55) {
+                K.drawShockRing(fxCtx, defPos.x, defPos.y - 2, Math.round((isExecuteEmph ? 18 : 14) * sc), Math.round(4 * sc), ep / 0.55, pal, pal.GOLD);
+              }
+              if (ep < 0.32) {
+                K.drawPixelSpark(fxCtx, defPos.x, cy, Math.round((isExecuteEmph ? 9 : 7) * sc * (1 - ep / 0.32) + 2), pal.K3, eTone.rim || pal.K0);
+              }
+              const snapDir = defPos.x >= atkPos.x ? 1 : -1;
+              const spRng = K.makeRng((beat.beatSeed ^ 0x5f3759df) >>> 0);
+              const spCount = isExecuteEmph ? 14 : 10;
+              const sprayP = K.easeOutExpo(K.clamp(ep / 0.75, 0, 1));
+              for (let s = 0; s < spCount; s++) {
+                const ang = (snapDir > 0 ? 0 : Math.PI) + (spRng() - 0.5) * 1.65;
+                const spd = (18 + spRng() * 44) * moveScale;
+                const px = Math.round(defPos.x + Math.cos(ang) * spd * sprayP);
+                const py = Math.round(cy + Math.sin(ang) * spd * 0.62 * sprayP + ep * ep * 12 * moveScale);
+                if (px < 2 || px > vw - 3 || py < 2 || py > vh - 3) continue;
+                K.drawSolidDiamond(fxCtx, px, py, s % 3 === 0 ? 2 : 1, pal, s % 2 === 0 ? (eTone.core || pal.K3) : eTone.hi, eTone.mid);
+              }
+            }
+          } else if (isExecuteEmph || isBreakEmph) {
+            // 黑白木刻皮肤完整保留原有经典单色破屏玻璃微雕
+            const snapDir = defPos.x >= atkPos.x ? 1 : -1;
             const isFullBreak = isExecuteEmph;
             const holeRx = K.clamp(Math.round(vw * (isFullBreak ? 0.11 : 0.13)), 11, isFullBreak ? 20 : 24);
             const holeRy = K.clamp(Math.round(vh * (isFullBreak ? 0.28 : 0.32)), 10, isFullBreak ? 18 : 21);
@@ -5082,7 +5548,6 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
             const frameFade = ep > 0.68 ? (1 - (ep - 0.68) / 0.32) : 1;
             const snapKick = ep < 0.10 ? Math.round((1 - ep / 0.10) * Math.max(1, Math.round(2 * moveScale))) : 0;
 
-            // 整数扫描线锐利三角形光栅器
             const fillPixelTri = (x0, y0, x1, y1, x2, y2, fillCol, ditherLv = 16) => {
               const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2)));
               const maxY = Math.min(vh - 1, Math.ceil(Math.max(y0, y1, y2)));
@@ -5098,22 +5563,19 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
                 }
                 if (xl <= xr) {
                   const ix0 = Math.max(0, Math.floor(xl)), ix1 = Math.min(vw - 1, Math.ceil(xr));
-                  if (ditherLv >= 16) { vCtx.fillStyle = fillCol; vCtx.fillRect(ix0, y, ix1 - ix0 + 1, 1); }
-                  else K.fillBayer(vCtx, ix0, y, ix1 - ix0 + 1, 1, ditherLv, fillCol);
+                  if (ditherLv >= 16) { fxCtx.fillStyle = fillCol; fxCtx.fillRect(ix0, y, ix1 - ix0 + 1, 1); }
+                  else K.fillBayer(fxCtx, ix0, y, ix1 - ix0 + 1, 1, ditherLv, fillCol);
                 }
               }
             };
 
-            // 1) 经典游戏纯单色破屏玻璃微雕（零彩色染色：纯 K0/K1/K2/K3 冷冽镜头玻璃，衬托洞口内彩色招式极高反差！）
             if (frameFade > 0.10) {
-              // 非均匀宽窄交错的 13 块外周碎裂玻璃片（宽片配窄锋利玻璃条，打破机械对称感，致敬经典 JRPG/动作游戏破屏）
               const outerPts = [
                 [0, 0], [Math.round(vw * 0.19), 0], [Math.round(vw * 0.44), 0], [Math.round(vw * 0.76), 0], [vw, 0],
                 [vw, Math.round(vh * 0.28)], [vw, Math.round(vh * 0.66)], [vw, vh],
                 [Math.round(vw * 0.72), vh], [Math.round(vw * 0.48), vh], [Math.round(vw * 0.18), vh], [0, vh],
                 [0, Math.round(vh * 0.56)]
               ];
-              // 参差长短向心玻璃尖牙：极深尖刺(0.70) 与 退缩凹口(1.24) 强烈错落
               const toothProfile = [0.74, 1.18, 0.70, 1.24, 0.78, 1.14, 0.72, 1.22, 0.76, 1.16, 0.70, 1.20, 0.82];
               const innerPts = outerPts.map(([ox, oy], idx) => {
                 const ang = Math.atan2(oy - epicY, ox - epicX);
@@ -5124,7 +5586,6 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
                 return [K.clamp(ix, 2, vw - 2), K.clamp(iy, 2, vh - 2)];
               });
               const n = outerPts.length;
-              // 中圈次级环形裂纹节点（经典破屏二阶碎裂纹理）
               const midRingPts = outerPts.map(([ox, oy], idx) => {
                 const t = (idx % 2 === 0) ? 0.34 : 0.46;
                 return [Math.round(K.lerp(innerPts[idx][0], ox, t)), Math.round(K.lerp(innerPts[idx][1], oy, t))];
@@ -5132,56 +5593,45 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
 
               for (let i = 0; i < n; i++) {
                 const ni = (i + 1) % n;
-                // 尾段分片错峰崩散（每片玻璃略微错开淡出，营造独立实体碎块感）
                 const stagger = ((i * 7 + (beat.beatSeed & 3)) % 5) * 0.045;
                 const pFade = ep > (0.60 + stagger) ? K.clamp(1 - (ep - (0.60 + stagger)) / 0.32, 0, 1) : 1;
                 if (pFade <= 0.08) continue;
                 const o0 = outerPts[i], o1 = outerPts[ni], in0 = innerPts[i], in1 = innerPts[ni];
-                // 纯冷灰单色玻璃明暗折射：高光受光面(K2 淡透) / 阴影玻璃面(K1) / 深暗折射面(K0)
                 const isLitPane = (i === 1 || i === 5 || i === 9 || i === 11);
                 const paneCol = isLitPane ? pal.K2 : ((i % 2 === 0) ? pal.K1 : pal.K0);
                 const baseLv = isLitPane ? (isFullBreak ? 5 : 4) : (isFullBreak ? 10 : 8);
                 const paneLv = Math.max(2, Math.round(pFade * baseLv));
                 fillPixelTri(o0[0], o0[1], o1[0], o1[1], in1[0], in1[1], paneCol, paneLv);
                 fillPixelTri(o0[0], o0[1], in1[0], in1[1], in0[0], in0[1], paneCol, paneLv);
-
-                // 受光玻璃片内嵌斜向冷白镜面反光带（经典镜头玻璃质感点睛）
                 if (isLitPane && pFade > 0.45) {
                   const s0x = Math.round(K.lerp(in0[0], o0[0], 0.25)), s0y = Math.round(K.lerp(in0[1], o0[1], 0.25));
                   const s1x = Math.round(K.lerp(in1[0], o1[0], 0.55)), s1y = Math.round(K.lerp(in1[1], o1[1], 0.55));
-                  K.drawPxLine(vCtx, s0x, s0y, s1x, s1y, pal.K3, 1);
+                  K.drawPxLine(fxCtx, s0x, s0y, s1x, s1y, pal.K3, 1);
                 }
-
-                // 径向主碎裂缝：1px 暗墨割缝 + 紧邻 1px 纯白玻璃切面反光
-                K.drawPxLine(vCtx, in0[0], in0[1], o0[0], o0[1], pal.K0, 1);
+                K.drawPxLine(fxCtx, in0[0], in0[1], o0[0], o0[1], pal.K0, 1);
                 if (pFade > 0.35 && (i % 2 === 0)) {
                   const gx = o0[0] >= epicX ? -1 : 1, gy = o0[1] >= epicY ? -1 : 1;
-                  K.drawPxLine(vCtx, in0[0] + gx, in0[1] + gy, Math.round(K.lerp(in0[0], o0[0], 0.72)) + gx, Math.round(K.lerp(in0[1], o0[1], 0.72)) + gy, ep < 0.30 ? pal.K3 : pal.K2, 1);
+                  K.drawPxLine(fxCtx, in0[0] + gx, in0[1] + gy, Math.round(K.lerp(in0[0], o0[0], 0.72)) + gx, Math.round(K.lerp(in0[1], o0[1], 0.72)) + gy, ep < 0.30 ? pal.K3 : pal.K2, 1);
                 }
-
-                // 局部次级环状龟裂横缝（仅在部分片上出现，形成真实的玻璃碎块网）
                 if (isFullBreak && pFade > 0.38 && (i % 3 !== 1)) {
                   const m0 = midRingPts[i], m1 = midRingPts[ni];
-                  K.drawPxLine(vCtx, m0[0], m0[1], m1[0], m1[1], pal.K0, 1);
-                  if (i % 2 === 0) K.drawPxLine(vCtx, m0[0], m0[1] - 1, m1[0], m1[1] - 1, pal.K2, 1);
+                  K.drawPxLine(fxCtx, m0[0], m0[1], m1[0], m1[1], pal.K0, 1);
+                  if (i % 2 === 0) K.drawPxLine(fxCtx, m0[0], m0[1] - 1, m1[0], m1[1] - 1, pal.K2, 1);
                 }
               }
 
-              // 紧扣受击敌人周身的锯齿破损洞口双层厚玻璃刃（2px K0 暗墨断口 + 1px K2 玻璃厚度 + 1px K3 极亮白刃）
               for (let i = 0; i < n; i++) {
                 const ni = (i + 1) % n;
                 const a = innerPts[i], b = innerPts[ni];
-                K.drawPxLine(vCtx, a[0], a[1], b[0], b[1], pal.K0, 2);
-                K.drawPxLine(vCtx, a[0], a[1], b[0], b[1], ep < 0.42 ? pal.K3 : pal.K2, 1);
-                // 向心尖牙最前端 1px 纯白寒光 + 微型十字反光点
+                K.drawPxLine(fxCtx, a[0], a[1], b[0], b[1], pal.K0, 2);
+                K.drawPxLine(fxCtx, a[0], a[1], b[0], b[1], ep < 0.42 ? pal.K3 : pal.K2, 1);
                 if (toothProfile[i % toothProfile.length] < 0.85) {
-                  vCtx.fillStyle = pal.K3; vCtx.fillRect(a[0], a[1], 1, 1);
-                  if (ep < 0.28 && i % 4 === 0) K.drawPixelSpark(vCtx, a[0], a[1], 2, pal.K3, pal.K0);
+                  fxCtx.fillStyle = pal.K3; fxCtx.fillRect(a[0], a[1], 1, 1);
+                  if (ep < 0.28 && i % 4 === 0) K.drawPixelSpark(fxCtx, a[0], a[1], 2, pal.K3, pal.K0);
                 }
               }
             }
 
-            // 2) 纯冷白/单色细碎尖锐玻璃碎屑向后暴力飞溅（按视口比例缩放速度，窄屏完整可见不丢帧）
             const sprayP = K.easeOutExpo(K.clamp(ep / 0.72, 0, 1));
             const gravP = ep * ep;
             const spRng = K.makeRng((beat.beatSeed ^ 0x5f3759df) >>> 0);
@@ -5200,68 +5650,69 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
                 const len = (s % 2 === 0) ? 4 : 3;
                 const tx = K.clamp(Math.round(px + Math.cos(ang) * len), 1, vw - 2);
                 const ty = K.clamp(Math.round(py + Math.sin(ang) * len), 1, vh - 2);
-                K.drawPxLine(vCtx, px, py + 1, tx, ty + 1, pal.K0, 1);
-                K.drawPxLine(vCtx, px, py, tx, ty, (s % 2 === 0) ? pal.K3 : pal.K2, 1);
+                K.drawPxLine(fxCtx, px, py + 1, tx, ty + 1, pal.K0, 1);
+                K.drawPxLine(fxCtx, px, py, tx, ty, (s % 2 === 0) ? pal.K3 : pal.K2, 1);
               } else {
-                vCtx.fillStyle = pal.K0; vCtx.fillRect(px - 1, py - 1, 4, 3);
-                vCtx.fillStyle = pal.K2; vCtx.fillRect(px, py, 2, 1);
-                vCtx.fillStyle = pal.K3; vCtx.fillRect(px + (snapDir > 0 ? 1 : 0), py, 1, 1);
+                fxCtx.fillStyle = pal.K0; fxCtx.fillRect(px - 1, py - 1, 4, 3);
+                fxCtx.fillStyle = pal.K2; fxCtx.fillRect(px, py, 2, 1);
+                fxCtx.fillStyle = pal.K3; fxCtx.fillRect(px + (snapDir > 0 ? 1 : 0), py, 1, 1);
               }
             }
           } else {
-            // === 非斩杀强调（穿盾真伤 / 破盾爆甲 / 重创暴击）：正交套色压边 + 电影遮幅 + 四角压框 ===
             const vBand = Math.max(3, Math.round((isTrueEmph ? 9 : 7) * (metrics.scaleY || moveScale)));
             const hBand = Math.max(4, Math.round(10 * (metrics.scaleX || moveScale)));
             const dLv = Math.max(2, Math.round(fp * 9));
-            K.fillBayer(vCtx, 0, 0, vw, vBand, dLv, eTone.dark);
-            K.fillBayer(vCtx, 0, vh - vBand, vw, vBand, dLv, eTone.dark);
-            K.fillBayer(vCtx, 0, vBand, hBand, vh - vBand * 2, dLv, eTone.dark);
-            K.fillBayer(vCtx, vw - hBand, vBand, hBand, vh - vBand * 2, dLv, eTone.dark);
+            K.fillBayer(fxCtx, 0, 0, vw, vBand, dLv, eTone.dark);
+            K.fillBayer(fxCtx, 0, vh - vBand, vw, vBand, dLv, eTone.dark);
+            K.fillBayer(fxCtx, 0, vBand, hBand, vh - vBand * 2, dLv, eTone.dark);
+            K.fillBayer(fxCtx, vw - hBand, vBand, hBand, vh - vBand * 2, dLv, eTone.dark);
 
             const barH = Math.max(2, Math.round((isTrueEmph ? 6 : 5) * (metrics.scaleY || 1) * K.easeOutCubic(Math.min(1, fp * 1.8))));
             if (isTrueEmph || isHeavyEmph) {
-              vCtx.fillStyle = pal.K0;
-              vCtx.fillRect(0, 0, vw, barH);
-              vCtx.fillRect(0, vh - barH, vw, barH);
-              vCtx.fillStyle = ep < 0.35 ? pal.K3 : subTone.mid;
-              vCtx.fillRect(0, barH, vw, 1);
-              vCtx.fillRect(0, vh - barH - 1, vw, 1);
+              fxCtx.fillStyle = pal.K0;
+              fxCtx.fillRect(0, 0, vw, barH);
+              fxCtx.fillRect(0, vh - barH, vw, barH);
+              fxCtx.fillStyle = ep < 0.35 ? pal.K3 : subTone.mid;
+              fxCtx.fillRect(0, barH, vw, 1);
+              fxCtx.fillRect(0, vh - barH - 1, vw, 1);
             }
             if (isTrueEmph) {
               const sweepShift = Math.round(ep * 28);
-              K.fillBayer(vCtx, (sweepShift % 16) - 8, barH + 2, vw + 8, 2, Math.max(3, Math.round(fp * 10)), eTone.mid);
-              K.fillBayer(vCtx, -(sweepShift % 16), vh - barH - 4, vw + 16, 2, Math.max(3, Math.round(fp * 10)), eTone.mid);
+              K.fillBayer(fxCtx, (sweepShift % 16) - 8, barH + 2, vw + 8, 2, Math.max(3, Math.round(fp * 10)), eTone.mid);
+              K.fillBayer(fxCtx, -(sweepShift % 16), vh - barH - 4, vw + 16, 2, Math.max(3, Math.round(fp * 10)), eTone.mid);
             }
             if (ep < 0.48) {
               const rimCol = ep < 0.22 ? pal.K3 : eTone.hi;
-              vCtx.fillStyle = rimCol;
-              vCtx.fillRect(0, 0, vw, 1); vCtx.fillRect(0, vh - 1, vw, 1);
-              vCtx.fillRect(0, 0, 2, vh); vCtx.fillRect(vw - 2, 0, 2, vh);
+              fxCtx.fillStyle = rimCol;
+              fxCtx.fillRect(0, 0, vw, 1); fxCtx.fillRect(0, vh - 1, vw, 1);
+              fxCtx.fillRect(0, 0, 2, vh); fxCtx.fillRect(vw - 2, 0, 2, vh);
             }
           }
 
-          // 目标局部 K0 描边四角冲击括弧（按安全区夹紧，杜绝边缘切角）
-          const maxBr = Math.min(Math.round(vw * 0.14), Math.round(vh * 0.32), 22);
-          const br = Math.min(maxBr, Math.round((13 + ep * (isExecuteEmph ? 10 : 7)) * moveScale));
-          const bLen = isCompactStage ? 4 : (isExecuteEmph ? 6 : 5);
-          const drawCornerBracket = (rawBx, rawBy, sx, sy) => {
-            const bx = K.clamp(Math.round(rawBx), bLen + 1, vw - bLen - 2);
-            const by = K.clamp(Math.round(rawBy), bLen + 1, vh - bLen - 2);
-            vCtx.fillStyle = pal.K0;
-            vCtx.fillRect(bx - (sx > 0 ? 1 : bLen), by - 1, bLen + 2, 3);
-            vCtx.fillRect(bx - 1, by - (sy > 0 ? 1 : bLen), 3, bLen + 2);
-            vCtx.fillStyle = (isExecuteEmph || isBreakEmph) ? (ep < 0.35 ? pal.K3 : pal.K2) : (ep < 0.30 ? pal.K3 : eTone.hi);
-            vCtx.fillRect(bx - (sx > 0 ? 0 : bLen - 1), by, bLen, 1);
-            vCtx.fillRect(bx, by - (sy > 0 ? 0 : bLen - 1), 1, bLen);
-          };
-          drawCornerBracket(defPos.x - br, cy - br, 1, 1);
-          drawCornerBracket(defPos.x + br, cy - br, -1, 1);
-          drawCornerBracket(defPos.x - br, cy + br, 1, -1);
-          drawCornerBracket(defPos.x + br, cy + br, -1, -1);
+          if (!isHd || isExecuteEmph || isBreakEmph || isCrit) {
+            const maxBr = Math.min(Math.round(vw * 0.14), Math.round(vh * 0.32), 22);
+            const br = Math.min(maxBr, Math.round((13 + ep * (isExecuteEmph ? 10 : 7)) * moveScale));
+            const bLen = isCompactStage ? 4 : (isExecuteEmph ? 6 : 5);
+            const brRim = isHd ? (eTone.rim || pal.K0) : pal.K0;
+            const drawCornerBracket = (rawBx, rawBy, sx, sy) => {
+              const bx = K.clamp(Math.round(rawBx), bLen + 1, vw - bLen - 2);
+              const by = K.clamp(Math.round(rawBy), bLen + 1, vh - bLen - 2);
+              fxCtx.fillStyle = brRim;
+              fxCtx.fillRect(bx - (sx > 0 ? 1 : bLen), by - 1, bLen + 2, 3);
+              fxCtx.fillRect(bx - 1, by - (sy > 0 ? 1 : bLen), 3, bLen + 2);
+              fxCtx.fillStyle = isHd ? (ep < 0.35 ? pal.K3 : eTone.hi) : ((isExecuteEmph || isBreakEmph) ? (ep < 0.35 ? pal.K3 : pal.K2) : (ep < 0.30 ? pal.K3 : eTone.hi));
+              fxCtx.fillRect(bx - (sx > 0 ? 0 : bLen - 1), by, bLen, 1);
+              fxCtx.fillRect(bx, by - (sy > 0 ? 0 : bLen - 1), 1, bLen);
+            };
+            drawCornerBracket(defPos.x - br, cy - br, 1, 1);
+            drawCornerBracket(defPos.x + br, cy - br, -1, 1);
+            drawCornerBracket(defPos.x - br, cy + br, 1, -1);
+            drawCornerBracket(defPos.x + br, cy + br, -1, -1);
+          }
         }
-        renderWindup(vCtx, vw, rec.windup, windP, beat, fxCoord, pal, tone, sc);
+        renderWindup(fxCtx, vw, rec.windup, windP, beat, fxCoord, pal, tone, sc);
         if (beat.isActiveSkill && windP > 0.05 && windP < 1) {
-          evalConvergeMotes(vCtx, fxCoord.fromX, fxCoord.fromY - 22, windP, 10, beat.beatSeed ^ 0x51a, pal, ctx5.worldDomain === 'fantasy' ? tone : pal.GOLD, Math.round(14 * sc));
+          evalConvergeMotes(fxCtx, fxCoord.fromX, fxCoord.fromY - 22, windP, 10, beat.beatSeed ^ 0x51a, pal, ctx5.worldDomain === 'fantasy' ? tone : pal.GOLD, Math.round(14 * sc));
         }
 
         if (beat.isMultiHit && !isNoHit && !beat.fullAbsorb && !beat.isSelf && !beat.isAssist) {
@@ -5270,11 +5721,11 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
             const mp = (beatT >= m && beatT <= m + 0.24) ? K.clamp((beatT - m) / 0.24, 0, 1) : -1;
             if (mp >= 0) {
               const subFx = { fromX: fxCoord.fromX, fromY: fxCoord.fromY, targetX: fxCoord.targetX + (k - 1) * 5, targetY: fxCoord.targetY + (k % 2 === 0 ? -3 : 4) };
-              renderTrajectoryWithMaterial(vCtx, vw, rec.trajectory, rec.material, mp, 1, beat, subFx, pal, tone, sc * (k === marks.length - 1 ? 1.02 : 0.78), k === marks.length - 1 && isHeavy, false, vfxOverlays);
-              renderImpact(vCtx, rec.impact, rec.material, mp, beat, subFx, pal, tone, sc * 0.85, k === marks.length - 1 && isHeavy);
+              renderTrajectoryWithMaterial(fxCtx, vw, rec.trajectory, rec.material, mp, 1, beat, subFx, pal, tone, sc * (k === marks.length - 1 ? 1.04 : 0.78), k === marks.length - 1 && (isHeavy || isCrit), false, vfxOverlays);
+              renderImpact(fxCtx, rec.impact, rec.material, mp, beat, subFx, pal, tone, sc * (k === marks.length - 1 ? 1.0 : 0.82), k === marks.length - 1 && (isHeavy || isCrit));
             }
           });
-          renderAftermath(vCtx, rec.aftermath, beatT >= hitCut ? (beatT - hitCut) * 1.05 : -1, beat, fxCoord, pal, tone, I.debris);
+          renderAftermath(fxCtx, rec.aftermath, beatT >= hitCut ? (beatT - hitCut) * 1.05 : -1, beat, fxCoord, pal, tone, I.debris);
         } else {
           const targets = (beat.isAoe && targetPositions.length > 1) ? targetPositions : [{ x: fxCoord.targetX, y: fxCoord.targetY, delay: 0 }];
           targets.forEach((tp, idx) => {
@@ -5282,19 +5733,20 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
             const actP = (tShift >= hitCut - 0.02 && tShift <= hitCut + cad.actDur) ? K.clamp((tShift - (hitCut - 0.02)) / cad.actDur, 0, 1) : -1;
             const impAge = tShift >= hitCut ? (tShift - hitCut) * 1.05 : -1;
             const subFx = { fromX: fxCoord.fromX, fromY: fxCoord.fromY, targetX: tp.x, targetY: tp.y };
-            renderTrajectoryWithMaterial(vCtx, vw, rec.trajectory, rec.material, actP, preP, beat, subFx, pal, tone, targets.length > 1 ? sc * 0.88 : sc, isHeavy, isNoHit, vfxOverlays);
+            renderTrajectoryWithMaterial(fxCtx, vw, rec.trajectory, rec.material, actP, preP, beat, subFx, pal, tone, targets.length > 1 ? sc * 0.88 : sc, isHeavy || isCrit, isNoHit, vfxOverlays);
             if (!isNoHit && !beat.fullAbsorb && !beat.isSelf && !beat.isAssist) {
-              renderImpact(vCtx, rec.impact, rec.material, actP, beat, subFx, pal, tone, targets.length > 1 ? sc * 0.88 : sc, isHeavy && idx === 0);
+              renderImpact(fxCtx, rec.impact, rec.material, actP, beat, subFx, pal, tone, targets.length > 1 ? sc * 0.88 : sc, (isHeavy || isCrit) && idx === 0);
             }
-            renderAftermath(vCtx, rec.aftermath, impAge, beat, subFx, pal, tone, (isNoHit || beat.fullAbsorb || beat.isSelf || beat.isAssist || beat.isControl) ? 0 : Math.floor(I.debris / targets.length));
+            renderAftermath(fxCtx, rec.aftermath, impAge, beat, subFx, pal, tone, (isNoHit || beat.fullAbsorb || beat.isSelf || beat.isAssist || beat.isControl) ? 0 : Math.floor(I.debris / targets.length));
           });
         }
-        drawDefenseOverlayVfx(vCtx, beat, beatT, hitCut, fxCoord, pal);
+        drawDefenseOverlayVfx(fxCtx, beat, beatT, hitCut, fxCoord, pal);
       }
     }
-    K.drawWeather(vCtx, vw, vh, ctx5.weather, tSec, ctl5.seed, pal, ctl5.perfTier);
+    K.drawWeather(fxCtx, vw, vh, ctx5.weather, tSec, ctl5.seed, pal, ctl5.perfTier);
 
-    // 原生像素层 HUD（集群 XN 角标 + 像素点阵数值/5x5徽记 + 像素封缄印，0伤绝不画 -0）
+    // 原生像素层 HUD（集群 XN 角标 + 像素点阵数值/5x5徽记 + 像素封缄印，全部安全区夹紧）
+    const hudRim = isHd && pal.hd2d ? pal.hd2d.outline : pal.K0;
     for (const item of drawQueue) {
       if (!item.u.isSwarm || item.hp <= 0) continue;
       const liveCnt = Math.max(1, Math.ceil((item.hp / Math.max(1, item.u.maxHp)) * Math.max(3, item.u.countMax)));
@@ -5304,78 +5756,80 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const uHalfW = item.pos.halfW || getUnitHalfWidth(item.u, isCompactStage);
       const drawX = clampUnitX(item.pos.x + item.pose.dx, uHalfW);
       const bx = K.clamp(Math.round(drawX + (item.u.side === 'foe' ? 6 : -14)), 2, vw - tw - 2);
-      const by = Math.max(6, Math.round(item.pos.y - (isCompactStage ? 42 : 47) + item.pose.liftY));
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(bx - 1, by - 1, tw + 2, 9);
-      vCtx.fillStyle = isCol ? pal.RED.mid : pal.GOLD.mid; vCtx.fillRect(bx, by, tw, 1); vCtx.fillRect(bx, by + 6, tw, 1);
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(bx, by + 1, tw, 5);
-      K.drawPixelText(vCtx, tag, bx + tw / 2, by + 3.5, isCol ? pal.RED.hi : pal.GOLD.hi, isCol ? pal.RED.mid : pal.K3, pal.K0, 1, 'center');
+      const by = Math.max(10, Math.round(item.pos.y - (isCompactStage ? 42 : 47) + item.pose.liftY));
+      fxCtx.fillStyle = hudRim; fxCtx.fillRect(bx - 1, by - 1, tw + 2, 9);
+      fxCtx.fillStyle = isCol ? pal.RED.mid : pal.GOLD.mid; fxCtx.fillRect(bx, by, tw, 1); fxCtx.fillRect(bx, by + 6, tw, 1);
+      fxCtx.fillStyle = hudRim; fxCtx.fillRect(bx, by + 1, tw, 5);
+      K.drawPixelText(fxCtx, tag, bx + tw / 2, by + 3.5, isCol ? pal.RED.hi : pal.GOLD.hi, isCol ? pal.RED.mid : pal.K3, hudRim, 1, 'center');
     }
 
     if (inActive && beatT >= hitCut && beatT <= 0.94) {
       const popT = K.clamp((beatT - hitCut) / 0.48, 0, 1);
-      // CQ 弹性上冲滞空飘字曲线（速升、滞空易读、微回落，避免生硬抛物掉回立牌）
-      const lift = Math.round(popT < 0.24 ? K.easeOutExpo(popT / 0.24) * 10 : (10 - K.easeInQuad((popT - 0.24) / 0.76) * 3));
-      const px = K.clamp(Math.round(defPos.x), Math.min(22, safeBox.x0 + 12), Math.max(22, vw - 22));
-      const py = K.clamp(Math.round(defPos.y - (isCompactStage ? 38 : 44) - lift), 12, vh - 14);
+      const lift = Math.round(popT < 0.24 ? K.easeOutExpo(popT / 0.24) * 8 : (8 - K.easeInQuad((popT - 0.24) / 0.76) * 2));
+      const px = K.clamp(Math.round(defPos.x), Math.max(20, safeBox.x0 + 14), Math.min(vw - 20, safeBox.x1 - 14));
+      const minDmgY = isNarrowStage ? 21 : 19;
+      const py = K.clamp(Math.round(defPos.y - (isNarrowStage ? 39 : 46) - lift), minDmgY, vh - 14);
 
       if (beat.isMultiHit && !isNoHit && !beat.fullAbsorb && !beat.isSelf && !beat.isAssist && beat.multiParts.length > 1) {
         const marks = [hitCut - 0.08, hitCut + 0.08, hitCut + 0.24].map(v => K.clamp(v, 0.16, 0.78));
         marks.forEach((mk, k) => {
           if (beatT < mk || beatT > mk + 0.34) return;
           const pt = K.clamp((beatT - mk) / 0.34, 0, 1);
-          const mx = K.clamp(Math.round(defPos.x + (k - 1) * Math.round(10 * moveScale)), 16, vw - 16);
-          const my = K.clamp(Math.round(defPos.y - 36 - k * 4 - Math.sin(pt * Math.PI) * 5), 12, vh - 12);
-          K.drawPixelText(vCtx, `-${beat.multiParts[k]}`, mx, my, pal.K3, k === marks.length - 1 ? tone.hi : tone.mid, pal.K0, 1, 'center');
+          const isLastHit = k === marks.length - 1;
+          const mx = K.clamp(Math.round(defPos.x + (k - 1) * Math.round(10 * moveScale)), 18, vw - 18);
+          const my = K.clamp(Math.round(defPos.y - 38 - k * 4 - Math.sin(pt * Math.PI) * 5), minDmgY, vh - 12);
+          K.drawPixelText(fxCtx, `-${beat.multiParts[k]}`, mx, my, pal.K3, isLastHit ? pal.GOLD.hi : tone.mid, hudRim, isLastHit && !isCompactStage ? 2 : 1, 'center');
         });
       } else if (beat.spawnedHazard && beat.dmg === 0) {
-        K.drawPixelSeal(vCtx, 'FIELD', px, py, popT, pal, pal.GOLD);
+        K.drawPixelSeal(fxCtx, 'FIELD', px, py, popT, pal, pal.GOLD);
       } else if (beat.isControl) {
-        K.drawPixelIcon5(vCtx, 'cc', px - 13, py - 2, pal.K3, pal.GOLD.hi, pal.K0);
-        K.drawPixelText(vCtx, 'LOCK', px + 4, py, pal.K3, pal.GOLD.hi, pal.K0, 1, 'center');
+        K.drawPixelIcon5(fxCtx, 'cc', px - 13, py - 2, pal.K3, pal.GOLD.hi, hudRim);
+        K.drawPixelText(fxCtx, 'LOCK', px + 4, py, pal.K3, pal.GOLD.hi, hudRim, 1, 'center');
       } else if (beat.defenseEvent === 'warp_apply') {
-        K.drawPixelIcon5(vCtx, 'warp', px - 13, py - 2, pal.K3, pal.VIOLET.hi, pal.K0);
-        K.drawPixelText(vCtx, 'WARP', px + 4, py, pal.K3, pal.VIOLET.hi, pal.K0, 1, 'center');
+        K.drawPixelIcon5(fxCtx, 'warp', px - 13, py - 2, pal.K3, pal.VIOLET.hi, hudRim);
+        K.drawPixelText(fxCtx, 'WARP', px + 4, py, pal.K3, pal.VIOLET.hi, hudRim, 1, 'center');
       } else if (beat.defenseEvent === 'support_shield') {
-        K.drawPixelIcon5(vCtx, 'shield', px - 13, py - 2, pal.K3, pal.CYAN.hi, pal.K0);
-        K.drawPixelText(vCtx, `+${beat.dmg}`, px + 4, py, pal.K3, pal.CYAN.hi, pal.K0, 1, 'center');
+        K.drawPixelIcon5(fxCtx, 'shield', px - 13, py - 2, pal.K3, pal.CYAN.hi, hudRim);
+        K.drawPixelText(fxCtx, `+${beat.dmg}`, px + 4, py, pal.K3, pal.CYAN.hi, hudRim, 1, 'center');
       } else if (beat.defenseEvent === 'support_heal') {
-        K.drawPixelIcon5(vCtx, 'heal', px - 13, py - 2, pal.K3, pal.GREEN.hi, pal.K0);
-        K.drawPixelText(vCtx, `+${beat.dmg}`, px + 4, py, pal.K3, pal.GREEN.hi, pal.K0, 1, 'center');
+        K.drawPixelIcon5(fxCtx, 'heal', px - 13, py - 2, pal.K3, pal.GREEN.hi, hudRim);
+        K.drawPixelText(fxCtx, `+${beat.dmg}`, px + 4, py, pal.K3, pal.GREEN.hi, hudRim, 1, 'center');
       } else if (isMiss) {
         const mLbl = beat.missKind === 'deflect' ? 'GUARD' : (beat.missKind === 'resist' ? 'RESIST' : 'MISS');
         const mCol = beat.missKind === 'deflect' ? pal.GOLD.hi : (beat.missKind === 'resist' ? pal.CYAN.hi : pal.K2);
-        K.drawPixelText(vCtx, mLbl, px, py, pal.K3, mCol, pal.K0, 1, 'center');
+        K.drawPixelText(fxCtx, mLbl, px, py, pal.K3, mCol, hudRim, 1, 'center');
       } else if (beat.outcome === 'fumble') {
-        K.drawPixelText(vCtx, 'FAIL', px, py, pal.K3, pal.RED.mid, pal.K0, 1, 'center');
+        K.drawPixelText(fxCtx, 'FAIL', px, py, pal.K3, pal.RED.mid, hudRim, 1, 'center');
       } else if (beat.fullAbsorb) {
-        K.drawPixelIcon5(vCtx, 'shield', px - 13, py - 2, pal.K3, pal.CYAN.hi, pal.K0);
-        K.drawPixelText(vCtx, `-${beat.shieldAbsorb || beat.vehicleAbsorb}`, px + 4, py, pal.CYAN.hi, pal.CYAN.mid, pal.K0, 1, 'center');
+        K.drawPixelIcon5(fxCtx, 'shield', px - 13, py - 2, pal.K3, pal.CYAN.hi, hudRim);
+        K.drawPixelText(fxCtx, `-${beat.shieldAbsorb || beat.vehicleAbsorb}`, px + 4, py, pal.CYAN.hi, pal.CYAN.mid, hudRim, 1, 'center');
       } else if (beat.dmg > 0) {
         const numStr = `-${beat.dmg}`;
-        const bigScale = (!isCompactStage && (isCrit || I.tier >= 3)) ? 2 : 1;
+        const bigScale = (!isCompactStage && (isCrit || I.tier >= 3 || beat.shieldBroken)) ? 2 : 1;
         if (isCrit && popT < 0.45) {
-          K.drawPixelSpark(vCtx, px, py, Math.round(9 * moveScale * (1 - popT)), pal.GOLD.hi, pal.K0);
+          K.drawPixelSpark(fxCtx, px, py, Math.round(9 * moveScale * (1 - popT)), pal.GOLD.hi, hudRim);
         }
-        if (beat.trueDmg) K.drawPixelIcon5(vCtx, 'true_d', px - Math.round(K.measurePixelText(numStr, bigScale) / 2) - 8, py - 2, pal.K3, pal.VIOLET.hi, pal.K0);
-        else if (isCrit) K.drawPixelIcon5(vCtx, 'crit', px - Math.round(K.measurePixelText(numStr, bigScale) / 2) - 8, py - 2, pal.K3, tone.hi, pal.K0);
-        K.drawPixelText(vCtx, numStr, px, py, pal.K3, beat.trueDmg ? pal.VIOLET.hi : ((isCrit || I.tier >= 2) ? tone.hi : tone.mid), pal.K0, bigScale, 'center');
+        if (beat.trueDmg) K.drawPixelIcon5(fxCtx, 'true_d', px - Math.round(K.measurePixelText(numStr, bigScale) / 2) - 8, py - 2, pal.K3, pal.VIOLET.hi, hudRim);
+        else if (isCrit) K.drawPixelIcon5(fxCtx, 'crit', px - Math.round(K.measurePixelText(numStr, bigScale) / 2) - 8, py - 2, pal.K3, pal.GOLD.hi, hudRim);
+        K.drawPixelText(fxCtx, numStr, px, py, pal.K3, beat.trueDmg ? pal.VIOLET.hi : ((isCrit || I.tier >= 2) ? pal.GOLD.hi : tone.hi), hudRim, bigScale, 'center');
       } else {
-        K.drawPixelText(vCtx, 'FX', px, py, pal.K3, tone.hi, pal.K0, 1, 'center');
+        K.drawPixelText(fxCtx, 'FX', px, py, pal.K3, tone.hi, hudRim, 1, 'center');
       }
 
       if (beatT >= hitCut + 0.16) {
         const sp = K.clamp((beatT - (hitCut + 0.16)) / 0.24, 0, 1);
-        const sealY = Math.round(vh * 0.50);
-        if (beat.killed) K.drawPixelSeal(vCtx, beat.zeroHpBehavior === 'downed' ? 'DOWN' : 'KO', vw * 0.5, sealY, sp, pal, tone);
-        else if (beat.vehicleBroken) K.drawPixelSeal(vCtx, 'ARMOR', vw * 0.5, sealY, sp, pal, pal.GOLD);
-        else if (beat.shieldBroken) K.drawPixelSeal(vCtx, 'BREAK', vw * 0.5, sealY, sp, pal, pal.CYAN);
-        else if (beat.trueDmg) K.drawPixelSeal(vCtx, isCrit ? 'TRUE CRIT' : 'TRUE', vw * 0.5, sealY, sp, pal, pal.VIOLET);
-        else if (isCrit) K.drawPixelSeal(vCtx, 'CRIT', vw * 0.5, sealY, sp, pal, tone);
+        const sealY = Math.round(vh * 0.48);
+        if (beat.killed) K.drawPixelSeal(fxCtx, beat.zeroHpBehavior === 'downed' ? 'DOWN' : 'KO', vw * 0.5, sealY, sp, pal, tone);
+        else if (beat.vehicleBroken) K.drawPixelSeal(fxCtx, 'ARMOR', vw * 0.5, sealY, sp, pal, pal.GOLD);
+        else if (beat.shieldBroken) K.drawPixelSeal(fxCtx, 'BREAK', vw * 0.5, sealY, sp, pal, pal.CYAN);
+        else if (beat.trueDmg) K.drawPixelSeal(fxCtx, isCrit ? 'TRUE CRIT' : 'TRUE', vw * 0.5, sealY, sp, pal, pal.VIOLET);
+        else if (isCrit) K.drawPixelSeal(fxCtx, 'CRIT', vw * 0.5, sealY, sp, pal, pal.GOLD);
       }
     }
 
+    // === 主画布 7 层合批：背景/立牌 -> 02 骨骼/木牌 CQ 角色 -> 前景刀光/元素特效/像素飘字 -> 八方暗角聚光 -> 清晰 HUD ===
     const { w, h } = rect, dw = vw * 2, dh = vh * 2, ox = Math.floor((w - dw) / 2), oy = Math.floor((h - dh) / 2);
-    const mainSafeRect = { x0: ox + 2, y0: oy + 2, x1: ox + dw - 2, y1: oy + dh - 2 };
+    const mainSafeRect = { x0: ox + 2, y0: oy + 16, x1: ox + dw - 2, y1: oy + dh - 2 };
     ctx.fillStyle = pal.K0; ctx.fillRect(0, 0, w, h);
     ctx.save(); ctx.translate(shakeX * 2, shakeY * 2); ctx.imageSmoothingEnabled = false;
     ctx.drawImage(vCanvas, 0, 0, vw, vh, ox, oy, dw, dh);
@@ -5383,7 +5837,8 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       for (const ov of bankOverlays) {
         try {
           const sx = ox + ov.slotX * 2, sy = oy + ov.slotY * 2;
-          const allowOverflow = Boolean(ov.entry.meta?.overflow);
+          // 全彩 HD-2D 模式下默认允许工坊角色大件在安全区内自然“破框”溢出立牌顶沿
+          const allowOverflow = Boolean(ov.entry.meta?.overflow) || Boolean(ov.isHd);
           ctx.save();
           if (!allowOverflow) {
             ctx.beginPath();
@@ -5392,7 +5847,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
           }
           const _sprPhase = ov.downed ? 'downed' : (ov.hitFlash ? 'hit' : (ov.strikeKick > 0.05 ? 'attack' : 'idle'));
           const _sprProg = ov.downed ? 1 : (ov.hitFlash ? 0.25 : K.clamp(ov.strikeKick || 0, 0, 1));
-          const maxBox = allowOverflow ? (isCompactStage ? 44 : 54) : 38;
+          const maxBox = allowOverflow ? (isCompactStage ? 46 : 56) : 38;
           ov.entry.drawSprite(ctx, sx + 20, sy + 39, pal, ov.tone, {
             tSec, phase: _sprPhase, progress: _sprProg,
             breath: ov.breath || 0, strikeKick: ov.strikeKick || 0
@@ -5400,6 +5855,16 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
           ctx.restore();
         } catch (_) {}
       }
+    }
+    if (procOverlays.length > 0) {
+      for (const ov of procOverlays) {
+        try {
+          drawProcCqRigOverlay(ctx, ox, oy, ov, pal, mainSafeRect);
+        } catch (_) {}
+      }
+    }
+    if (_fxLayerCv && fxCtx !== vCtx) {
+      ctx.drawImage(_fxLayerCv, 0, 0, vw, vh, ox, oy, dw, dh);
     }
     if (vfxOverlays.length > 0) {
       for (const ov of vfxOverlays) {
@@ -5411,15 +5876,29 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     }
     ctx.restore();
 
+    // === Layer 6：八方旅人式电影暗角聚光（聚焦受击点，中心透明绝不糊脸） ===
+    if (isHd && hd2dSpotCfg && hd2dSpotCfg.strength > 0.01) {
+      drawHd2dImpactSpotlight(
+        ctx, w, h,
+        ox + hd2dSpotCfg.vx * 2 + shakeX * 2,
+        oy + hd2dSpotCfg.vy * 2 + shakeY * 2,
+        hd2dSpotCfg.strength,
+        hd2dSpotCfg.accentHex,
+        hd2dSpotCfg.letterboxPx,
+        pal
+      );
+    }
+
+    // === Layer 7：高可读战况 HUD 层 ===
     ctx.save(); ctx.translate(shakeX, shakeY);
     const initTag = ctx5.round.initiativeLabel ? ` · ${ctx5.round.initiativeLabel}` : '';
-    const cornerTxt = isCompactStage
+    const cornerTxt = isNarrowStage
       ? `${ctx5.round.roundTag} // ${ros5.allies.length}V${ros5.foes.length}${initTag}`
       : `${ctx5.round.roundTag} // ${ros5.allies.length}V${ros5.foes.length} · ${ctx5.worldDomainLabel}${initTag}`;
-    const leftBadgeMaxW = Math.max(84, Math.floor(w * (isCompactStage ? 0.56 : 0.62)));
-    const rightMetaMaxW = Math.max(54, Math.floor(w * (isCompactStage ? 0.36 : 0.34)));
+    const leftBadgeMaxW = Math.max(84, Math.floor(w * (isNarrowStage ? 0.52 : 0.62)));
+    const rightMetaMaxW = Math.max(54, Math.floor(w * (isNarrowStage ? 0.40 : 0.34)));
     K.drawCornerBadge(ctx, cornerTxt, pal, tone, leftBadgeMaxW);
-    K.drawComicText(ctx, `${ctx5.biomeLabel}·${ctx5.indoor ? '室内' : ctx5.atmoLabel}·${ctx5.weatherLabel}`, w - 6, 10, pal.K2, pal.K0, 'right', (isCompactStage ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace', 2.0, rightMetaMaxW);
+    K.drawComicText(ctx, `${ctx5.biomeLabel}·${ctx5.indoor ? '室内' : ctx5.atmoLabel}·${ctx5.weatherLabel}`, w - 6, 10, isHd ? pal.K3 : pal.K2, pal.K0, 'right', (isNarrowStage ? '700 8px' : '700 8.5px') + ' "JetBrains Mono","PingFang SC",monospace', 2.2, rightMetaMaxW);
 
     const tickerStyle = fxState?.tickerStyle || 'tactical';
     if (inActive && beat.artifact) drawArtifactCutIn(ctx, beat, beatT, ox + atkPos.x * 2, oy + atkPos.y * 2, w, pal, tickerStyle === 'tactical' ? (isCompactStage ? 38 : 42) : 18, h);
@@ -5451,8 +5930,6 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     }
     ctx.restore();
 
-    // 全屏闪光已移除，避免刺眼遮挡像素细节
-
     return {
       adapterLabel: ctx5.adapterLabel,
       worldDomainLabel: ctx5.worldDomainLabel,
@@ -5463,6 +5940,13 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     };
   }
 
-  const clearCache = () => { K.clearBackdropCache(); K.releaseCanvas(_cqScratchCv); _cqScratchCv = null; _cqScratchImgData = null; _cqScratchW = 0; _cqScratchH = 0; if (_cqAssetRenderer) { try { if (typeof _cqAssetRenderer.dispose === 'function') _cqAssetRenderer.dispose(); } catch (_) {} _cqAssetRenderer = null; } };
+  const clearCache = () => {
+    K.clearBackdropCache();
+    _procRigCache.clear();
+    K.releaseCanvas(_fxLayerCv); _fxLayerCv = null;
+    K.releaseCanvas(_cqScratchCv); _cqScratchCv = null;
+    _cqScratchImgData = null; _cqScratchW = 0; _cqScratchH = 0;
+    if (_cqAssetRenderer) { try { if (typeof _cqAssetRenderer.dispose === 'function') _cqAssetRenderer.dispose(); } catch (_) {} _cqAssetRenderer = null; }
+  };
   return { BIOME_KEYS, LABELS, CADENCE_PROFILES, createNonRepeatingDeck, normalizeData, getDurationMs, getPreviewMs, getTriggers, renderFrame, clearCache };
 })(MONO_KERNEL, COMBAT_VFX_EXT, MVU_COMBAT_PARSER, WORLD_ADAPTERS, typeof ATOMIC_UTILS !== 'undefined' ? ATOMIC_UTILS : null);

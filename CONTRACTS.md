@@ -93,7 +93,7 @@
 ### 2.1 `00-shared-atomic-kernel.js`（L1 共享原子内核 · Zero UI）
 | 导出符号 | 层级 | 核心职责与关键接口 |
 | --- | --- | --- |
-| `MONO_KERNEL` | L1 | 离屏像素栅格、拜耳抖动、线条/火花/冲击环/卡牌/血条/像素字体、多视口安全区度量与舞台控制器（`acquireGrid`, `renderGridRLE`, `drawPxLine`, `drawShockRing`, `drawBeveledCard`, `drawSegmentedBar`, `drawPortrait20`, `drawCornerBadge(ctx, text, pal, tone, maxW?)`, `WEAPON_ICONS_16`, `PX_GLYPH_5`, `computeStageMetrics`, `clampToSafeBox`, `createStageController` 等；`createStageController` 内置 `ResizeObserver` 防抖重绘并在 `fxState.metrics` 中可选透传视口度量） |
+| `MONO_KERNEL` | L1 | 离屏像素栅格、调色盘注册表（内置默认全彩 `octopath_hd2d` 与保留经典黑白 `classic_mono`/`warm_ink`/`gb_slate`；`registerPalette` 内置防降级保护）、4 层 HD-2D / 黑白双轨背景烘焙、拜耳抖动、线条/火花/冲击环/卡牌/血条/像素字体、多视口安全区度量与舞台控制器（`acquireGrid`, `renderGridRLE`, `isFullColorPal`, `drawHd2dAtmosphere`, `drawPxLine`, `drawShockRing`, `drawBeveledCard`, `drawSegmentedBar`, `drawPortrait20`, `drawCornerBadge(ctx, text, pal, tone, maxW?)`, `WEAPON_ICONS_16`, `PX_GLYPH_5`, `computeStageMetrics`, `clampToSafeBox`, `createStageController` 等；`createStageController` 支持可选 `opts.resolveHeightPx(widthPx, defaultH)` 响应式阶梯高度回调、内置 `ResizeObserver` 防抖重绘并在 `fxState.metrics` 中透传视口度量） |
 | `ATOMIC_UTILS` | L1 | 纯函数解析与语义工具（`ORTHO_AXES`, `extractOrthoTags`, `QUALITY_RULES`, `parseQualityTier`, `classifyWeaponWeight`, `parseRollFormula`, `parseDamageBreakdown`, `parseBuffPool`, `parseUnitStatusString`, `classifyArchetype`, `inferBiomeAndAtmo`, `parseTimebarText`, `stripCampSuffix`, `normalizeWorldDomain`, `detectSettlement`, `normalizeTurnDelta`, `detectVignetteDiff`, `normalizeCharacterProfile`, `readFloorVarsSync`, `findPrevAiFloorVars`, `resolveHostWin`） |
 | `WORLD_ADAPTERS` | L1 | v2.2 可拼装世界包注册表（`register`, `unregister`, `setEnabledPacks`, `enablePack`, `disablePack`, `togglePack`, `getEnabledPackIds`, `getEnabledPacks`, `composeEnvelope`, `setActive`, `getActive`, `list`, `getEffectivePalette`, `invoke`, `registerTrajectory`, `registerMaterial`, `getActiveWeaponVariants`, `findActiveWeaponVariant`, `getActiveItems`, `getActiveVfx`, `findActiveVfx`） |
 | `MVU_ASSET_BRIDGE` | L1 | v1.1.0 木牌与世界观资产包持久化/编译/广播桥（`STORAGE_KEY_PACKS`, `STORAGE_KEY_SPRITES`, `EVENT_PACK_CHANGED`, `EVENT_SPRITE_CHANGED`, `createWorldPack`, `upsertPackEntry`, `removePackEntry`, `deleteWorldPack`, `setWorldPackEnabled`, `listWorldPacks`, `getWorldPack`, `exportWorldPack`, `importWorldPack`, `saveSpriteToken`, `removeSpriteToken`, `listSpriteTokens`, `resolveSpriteToken`, `onPackChanged`, `onSpriteChanged`, `hydrate`, `destroy`；运行时 `drawSprite` 支持可选 `opts.integerSnap` / `opts.safeRect`） |
@@ -119,7 +119,7 @@
 | --- | --- | --- |
 | `COMBAT_VFX_EXT` | `01-combat-vfx-ext.js` | 武器具现、弹道、斩痕、雷电、魔法阵、寒冰尖刺、水平示波器等像素特效原语 |
 | `MVU_COMBAT_PARSER` | `02-l2a-combat-parser.js` | 战斗 `<fight>` 原始块与结构化场景归一化（`ORTHO_AXES`, `WEAPON_ARCHETYPES`, `WEAPON_VARIANTS`, `resolveSemantics`, `normalizeCombatScene`, `parseRawFightBlock`, `calcLiveSwarmCount`） |
-| `COMBAT_MODULE` | `03-l2b-combat-renderer.js` | 战斗剧场主渲染器（`BIOME_KEYS`, `LABELS`, `CADENCE_PROFILES`, `normalizeData`, `getDurationMs`, `getPreviewMs`, `getTriggers`, `renderFrame`, `clearCache`） |
+| `COMBAT_MODULE` | `03-l2b-combat-renderer.js` | 战斗剧场主渲染器（`BIOME_KEYS`, `LABELS`, `CADENCE_PROFILES`, `normalizeData`, `getDurationMs`, `getPreviewMs`, `getTriggers`, `renderFrame`, `clearCache`）；支持全彩 HD-2D 与经典黑白双轨渲染、前景立牌 3 级分层路由（Tier 1 `__MVU_SPRITE_BANK__` → Tier 2 软探测接入 `02` 的 `MVU_CHARACTER_RIG_LIB` + `CQPixelEngine` → Tier 3 内置全彩 CQ 兜底 / 黑白 `drawPortrait20`）、独立像素前景特效层 7 层合批与八方暗角聚光 |
 
 ### 2.4 `03-noncombat-theater-bundle.js`（L2 非战像素剧场包 · Zero UI）
 内含 8 个 `/* ===== MODULE: ... ===== */` 分段（`08`~`15`），统一汇总导出于冻结对象 `NONCOMBAT_THEATER_PACK`（`PACK_VER: '1.1.0-noncombat-pack'`）：
@@ -145,7 +145,7 @@
 - **A 区 `kind` → B 区剧场模块路由表（`KIND_ROUTES`）**：
   | A 区 `kind` | 路由 B 区模块 | 舞台默认高度 |
   | --- | --- | --- |
-  | `combat` | `COMBAT_MODULE`（`01`） | `112px` |
+  | `combat` | `COMBAT_MODULE`（`01`） | 响应式阶梯：`180px`（桌面 `≥430px`） / `152px`（手机窄屏 `<430px`，经 `compactHeightPx` + `breakpointPx` + `MONO_KERNEL.createStageController` `resolveHeightPx` 实现） |
   | `character` | `NONCOMBAT_THEATER_PACK.CHARACTER_MODULE`（`03`） | `112px` |
   | `check` | `NONCOMBAT_THEATER_PACK.CHECK_MODULE`（`03`） | `96px` |
   | `loot` / `lvup` / `settlement` | `NONCOMBAT_THEATER_PACK.LOOT_MODULE`（`03`） | `96px` |
@@ -201,7 +201,7 @@
 | `MVU_RENDER_V1_PREFS` / `MVU_RENDER_V1_CUSTOM_RULES` / `MVU_RENDER_V1_FAB_POS` | `render`（`core` 套件备份读取） | 渲染开关/深度/主题偏好、自定义正则规则、控制台浮球位置 |
 | `MVU_ATLAS_V1_UI_PREFS` / `MVU_ATLAS_V1_FAB_POS` | `atlas`（`core` 套件备份读取） | 地图与角色志 UI 偏好与浮球位置 |
 | `MVU_SUBAPI_V1_FAB_POS` | `subapi` | 副 API 浮球位置 |
-| `MVU_MONO_THEATER_V4_PREFS` | `05-assembly-wire`（`MVU_THEATER_ASSEMBLY` 写/读，`core` 套件备份读取） | 黑白木刻剧场与总装层偏好（`enabled` / `paletteId` / `perfTier` / `playbackSpeed` / `enableCardSkin` 等），已纳入 `core` `SUITE_BACKUP_KEYS` |
+| `MVU_MONO_THEATER_V4_PREFS` | `05-assembly-wire`（`MVU_THEATER_ASSEMBLY` 写/读，`core` 套件备份读取） | 像素剧场与总装层偏好（`enabled` / `paletteId`（默认 `'octopath_hd2d'` 全彩 HD-2D，兼容保留用户已存 `'classic_mono'` / `'warm_ink'` / `'gb_slate'`） / `perfTier` / `playbackSpeed` / `enableCardSkin` 等），已纳入 `core` `SUITE_BACKUP_KEYS` |
 | `stat_data` / `__mvu_turn_delta` | ST 楼层消息变量（`core` 写，`render`/`atlas`/`00` 读） | 当前楼层完整状态档案快照与当轮变更增量 |
 | `mvu_stat_json` | ST 聊天宏变量（`core` 写，世界书 `UID 7` 经 `{{getvar::mvu_stat_json}}` 注入） | 注入给主/副 API 的实时状态 JSON 唯一事实源 |
 | `__mvu_atlas_v7` / `__mvu_roster_v7` | ST 聊天变量（`atlas` 读写） | 地图地标与角色志随聊天持久化备份 |

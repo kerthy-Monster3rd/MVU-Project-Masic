@@ -31,7 +31,7 @@ const MVU_THEATER_ASSEMBLY = (() => {
 
   const DEFAULT_PREFS = Object.freeze({
     enabled: true,
-    paletteId: 'classic_mono',
+    paletteId: 'octopath_hd2d',
     perfTier: 'retro',
     playbackSpeed: 1.0,
     enableFrameBreak: true,
@@ -40,9 +40,9 @@ const MVU_THEATER_ASSEMBLY = (() => {
     enableCardSkin: false
   });
 
-  // A 区 kind -> B 区剧场模块路由表（契约基准）
+  // A 区 kind -> B 区剧场模块路由表（契约基准；combat 遵循 ART_DIRECTION.md §6 响应式阶梯高度）
   const KIND_ROUTES = Object.freeze({
-    combat:     Object.freeze({ target: 'combat',    heightPx: 112 }),
+    combat:     Object.freeze({ target: 'combat',    heightPx: 180, compactHeightPx: 152, breakpointPx: 430 }),
     character:  Object.freeze({ target: 'character', heightPx: 112 }),
     check:      Object.freeze({ target: 'check',     heightPx: 96 }),
     loot:       Object.freeze({ target: 'loot',      heightPx: 96 }),
@@ -54,6 +54,15 @@ const MVU_THEATER_ASSEMBLY = (() => {
     quest:      Object.freeze({ target: 'vignette',  heightPx: 96 }),
     crisis:     Object.freeze({ target: 'vignette',  heightPx: 96 })
   });
+
+  function resolveRouteHeightPx(route, widthPx) {
+    if (!route) return 96;
+    const bp = Number(route.breakpointPx) || 0;
+    const compactH = Number(route.compactHeightPx) || 0;
+    const w = Number(widthPx) || 0;
+    if (bp > 0 && compactH > 0 && w > 0 && w < bp) return compactH;
+    return Number(route.heightPx) || 96;
+  }
 
   function resolveHostWin(preferredWin) {
     if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') {
@@ -314,7 +323,13 @@ const MVU_THEATER_ASSEMBLY = (() => {
       };
     }
 
-    const heightPx = route ? route.heightPx : 96;
+    let initW = 0;
+    try {
+      const r0 = typeof stageEl.getBoundingClientRect === 'function' ? stageEl.getBoundingClientRect() : null;
+      initW = Math.round((r0 && r0.width) || stageEl.clientWidth || (_hostWin && _hostWin.innerWidth) || 0);
+    } catch (_) {}
+    const heightPx = resolveRouteHeightPx(route, initW);
+    const hasResponsiveH = Boolean(route && route.compactHeightPx && route.breakpointPx);
     let autoPlay = true;
     try {
       const Render = _hostWin && _hostWin.__MVU_RENDER__;
@@ -334,7 +349,8 @@ const MVU_THEATER_ASSEMBLY = (() => {
       ctrl = K.createStageController(stageEl, heightPx, mod, () => stageData, null, null, {
         autoPlay,
         eagerPaint: true,
-        isStudio: false
+        isStudio: false,
+        resolveHeightPx: hasResponsiveH ? (wPx) => resolveRouteHeightPx(route, wPx) : undefined
       });
     } catch (_) {
       ctrl = null;
