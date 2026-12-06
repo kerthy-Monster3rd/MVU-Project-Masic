@@ -5275,12 +5275,21 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       } else if (beat.dmg > 0) {
         const numStr = `-${beat.dmg}`;
         const bigScale = (!isCompactStage && (isCrit || I.tier >= 3)) ? 2 : 1;
+        const numW = K.measurePixelText(numStr, bigScale);
+        const halfW = Math.ceil(numW / 2);
+        const leftExt = halfW + ((beat.trueDmg || isCrit) ? 9 : 2);
+        const rightExt = halfW + 2;
+        const halfH = Math.ceil((5 * bigScale) / 2) + 2;
+        const minNumX = safeBox.x0 + leftExt;
+        const maxNumX = safeBox.x1 - rightExt;
+        const numPx = minNumX <= maxNumX ? K.clamp(Math.round(defPos.x), minNumX, maxNumX) : Math.round((safeBox.x0 + safeBox.x1) * 0.5);
+        const numPy = K.clamp(py, Math.max(12, safeBox.y0 + halfH), Math.max(12, safeBox.y1 - halfH));
         if (isCrit && popT < 0.45) {
-          K.drawPixelSpark(vCtx, px, py, Math.round(9 * moveScale * (1 - popT)), pal.GOLD.hi, pal.K0);
+          K.drawPixelSpark(vCtx, numPx, numPy, Math.round(9 * moveScale * (1 - popT)), pal.GOLD.hi, pal.K0);
         }
-        if (beat.trueDmg) K.drawPixelIcon5(vCtx, 'true_d', px - Math.round(K.measurePixelText(numStr, bigScale) / 2) - 8, py - 2, pal.K3, pal.VIOLET.hi, pal.K0);
-        else if (isCrit) K.drawPixelIcon5(vCtx, 'crit', px - Math.round(K.measurePixelText(numStr, bigScale) / 2) - 8, py - 2, pal.K3, tone.hi, pal.K0);
-        K.drawPixelText(vCtx, numStr, px, py, pal.K3, beat.trueDmg ? pal.VIOLET.hi : ((isCrit || I.tier >= 2) ? tone.hi : tone.mid), pal.K0, bigScale, 'center');
+        if (beat.trueDmg) K.drawPixelIcon5(vCtx, 'true_d', numPx - halfW - 8, numPy - 2, pal.K3, pal.VIOLET.hi, pal.K0);
+        else if (isCrit) K.drawPixelIcon5(vCtx, 'crit', numPx - halfW - 8, numPy - 2, pal.K3, tone.hi, pal.K0);
+        K.drawPixelText(vCtx, numStr, numPx, numPy, pal.K3, beat.trueDmg ? pal.VIOLET.hi : ((isCrit || I.tier >= 2) ? tone.hi : tone.mid), pal.K0, bigScale, 'center');
       } else {
         K.drawPixelText(vCtx, 'FX', px, py, pal.K3, tone.hi, pal.K0, 1, 'center');
       }
