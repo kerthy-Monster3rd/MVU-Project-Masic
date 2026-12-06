@@ -3229,26 +3229,577 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     return a === 'human' || a === 'armored' || a === 'boss' || a === 'mage' || a === 'ranger' || a === 'cleric';
   }
 
-  function buildUnitProcDna(unit, isDowned) {
+  function classifyCqHeroProfile(unit) {
     const isFoe = unit.side === 'foe';
     const seed = (Number(unit.seed) || 1) >>> 0;
-    const nameStr = String(unit.name || '') + ' ' + String(unit.roleText || '');
-    const isFem = /女|姬|妹|姐|魔女|圣女|修女|法师|弓手|精灵|莉|艾|琳|菲|露|雅|希|薇|娜/.test(nameStr) || (!isFoe && !unit.isHero && (seed & 1) === 1);
-    const headBase = isFem ? 'female' : 'male';
-    const faceSlot = isDowned ? 'downed' : (isFoe ? 'angry' : (unit.isHero ? 'determined' : 'smile'));
-    const colorTheme = isFoe
-      ? (unit.archetype === 'boss' ? 'VIOLET' : 'RED')
-      : (unit.isHero ? 'GOLD' : (unit.toneKey || 'CYAN'));
+    const text = `${unit.name || ''} ${unit.roleText || ''} ${unit.weaponLabel || ''} ${unit.archetype || ''}`.toLowerCase();
+    const isBoss = unit.archetype === 'boss' || unit.sizeClass === 'colossal' || /领主|魔王|霸主|首领|boss|lord|king|帝|皇/.test(text);
+    const isMage = unit.archetype === 'mage' || /法|魔导|术士|巫|杖|秘法|贤者|魔女|莉|艾琳|露娜|mage|wizard|witch|staff|wand/.test(text);
+    const isCleric = unit.archetype === 'cleric' || /牧|圣女|祭司|修女|神官|治疗|圣光|cleric|priest|healer/.test(text);
+    const isRanger = unit.archetype === 'ranger' || /弓|游侠|猎|刺客|盗|匕|枪手|狙|ranger|archer|rogue|assassin|bow|dagger/.test(text);
+    const isKnight = unit.archetype === 'armored' || /骑|剑|战|盾|枪|枪兵|锤|斧|勇者|亚瑟|knight|paladin|warrior|sword|blade|lance/.test(text);
+
+    let roleClass = 'knight';
+    if (isFoe) {
+      if (isBoss) roleClass = 'boss_lord';
+      else if (isMage) roleClass = 'dark_mage';
+      else if (isRanger) roleClass = 'ranger';
+      else roleClass = 'dark_knight';
+    } else {
+      if (isMage) roleClass = 'mage';
+      else if (isCleric) roleClass = 'cleric';
+      else if (isRanger) roleClass = 'ranger';
+      else if (isKnight || unit.isHero) roleClass = 'knight';
+      else roleClass = ['knight', 'mage', 'ranger', 'cleric'][seed % 4];
+    }
+
+    let weaponStyle = 'sword';
+    if (/杖|魔杖|法杖|staff|wand/.test(text) || roleClass === 'mage' || roleClass === 'dark_mage') weaponStyle = 'staff';
+    else if (/圣|锤|权杖|scepter|mace|hammer/.test(text) || roleClass === 'cleric') weaponStyle = (/锤|hammer/.test(text) ? 'hammer' : 'scepter');
+    else if (/枪|矛|戟|lance|spear|halberd/.test(text)) weaponStyle = 'spear';
+    else if (/弓|弩|bow/.test(text) || roleClass === 'ranger') weaponStyle = 'bow';
+    else if (roleClass === 'boss_lord') weaponStyle = 'dark_greatsword';
+    else if (roleClass === 'dark_knight') weaponStyle = 'dark_blade';
+    else weaponStyle = 'greatsword';
+
+    const isFem = /女|姬|妹|姐|魔女|圣女|修女|法师|弓手|精灵|莉|艾|琳|菲|露|雅|希|薇|娜/.test(text)
+      || roleClass === 'mage' || roleClass === 'cleric'
+      || (!isFoe && !unit.isHero && (seed & 1) === 1);
+
+    return { roleClass, weaponStyle, isFem, isFoe, isBoss };
+  }
+
+  function buildUnitProcDna(unit, isDowned) {
+    const prof = classifyCqHeroProfile(unit);
+    const seed = (Number(unit.seed) || 1) >>> 0;
+    const headBase = prof.isFem ? 'female' : 'male';
+    const faceSlot = isDowned ? 'downed' : (prof.isFoe ? (prof.isBoss ? 'glow' : 'cold') : (unit.isHero ? 'determined' : 'smile'));
+    const colorTheme = prof.isFoe
+      ? (prof.roleClass === 'boss_lord' || prof.roleClass === 'dark_mage' ? 'VIOLET' : 'RED')
+      : (prof.roleClass === 'mage' ? 'CYAN' : (prof.roleClass === 'cleric' ? 'GREEN' : (unit.isHero ? 'GOLD' : (unit.toneKey || 'CYAN'))));
     return {
       seed,
       arch: unit.archetype || 'human',
       archetype: unit.archetype || 'human',
       headBase,
       faceSlot,
-      blushMode: isFem ? 'auto' : 'none',
+      blushMode: prof.isFem && !prof.isFoe ? 'auto' : 'none',
       poseState: isDowned ? 'downed' : (unit.altitude === 'airborne' ? 'float' : 'stand'),
-      colorTheme
+      colorTheme,
+      roleClass: prof.roleClass,
+      weaponStyle: prof.weaponStyle
     };
+  }
+
+  // 真实《克鲁赛德战记 (CQ)》风格英雄装配器：在不改动 02 内核的前提下，注入高辨识职业头饰/鲜活 4 阶色盘/披风肩甲/挥动大武器
+  function enhanceCqHeroRig(baseRig, dna, unit, Engine, isDowned) {
+    if (!baseRig || !Engine || !Array.isArray(baseRig.layers)) return baseRig;
+    const roleClass = dna.roleClass || 'knight';
+    const weaponStyle = dna.weaponStyle || 'greatsword';
+    const seed = (Number(unit.seed) || 1) >>> 0;
+
+    // 1) 真实 CQ 清亮高饱和 4 阶色相偏移色盘（告别素灰村民感）
+    const CQ_PROFILES = {
+      knight:      { hair: '#f2c14e', eye: '#3b82f6', skin: '#fce0c4', garb: '#2e63b8', trim: '#f0b840', accent: '#e04848', metal: '#dce5f2' },
+      mage:        { hair: '#73b3f0', eye: '#7c5cff', skin: '#fde5ce', garb: '#394ba8', trim: '#f2c44d', accent: '#ff5e78', metal: '#e6d8a8' },
+      ranger:      { hair: '#d97236', eye: '#34c77b', skin: '#f8dac0', garb: '#2e7d52', trim: '#e0a943', accent: '#f26b4e', metal: '#cfd9e3' },
+      cleric:      { hair: '#f5d27a', eye: '#38bdf8', skin: '#fee6d2', garb: '#e8e4f0', trim: '#eab338', accent: '#36c98e', metal: '#f5dc82' },
+      dark_knight: { hair: '#4a3d59', eye: '#ff3b52', skin: '#ebd0c4', garb: '#3b2e4a', trim: '#d9384a', accent: '#ff5266', metal: '#8892ab' },
+      dark_mage:   { hair: '#9a6be0', eye: '#ff4d88', skin: '#edd8dc', garb: '#382357', trim: '#c768ff', accent: '#ff5e8c', metal: '#b8a8d9' },
+      boss_lord:   { hair: '#d6c8eb', eye: '#ff3b5c', skin: '#e8ccd2', garb: '#2f1e47', trim: '#ebad38', accent: '#ff4265', metal: '#c4b8db' }
+    };
+    const pSpec = CQ_PROFILES[roleClass] || CQ_PROFILES.knight;
+    const dim = (hex) => (isDowned ? K.mixHex(hex, '#181422', 0.45) : hex);
+    const makeR = (hex, hiS, loS) => Engine.deriveCQRamp(hex, { hueShiftHi: hiS || 12, hueShiftLo: loS || 16 });
+    // 同职业不同角色微微色相偏移，避免撞衫
+    const altHair = (seed % 3 === 1 && !unit.isHero && roleClass === 'knight') ? '#d95b43'
+      : ((seed % 3 === 2 && roleClass === 'mage') ? '#c47cf0' : pSpec.hair);
+    const hairR = makeR(altHair, 12, 16);
+    const garbR = makeR(pSpec.garb, 10, 16);
+    const trimR = makeR(pSpec.trim, 10, 14);
+    const accR  = makeR(pSpec.accent, 10, 16);
+    const metR  = makeR(pSpec.metal, 6, 14);
+    const eyeR  = makeR(pSpec.eye, 8, 14);
+
+    const rig = {
+      ...baseRig,
+      outlineMode: 'cq02',
+      outlineRatio: 0.22,
+      palette: Object.assign({}, baseRig.palette || {}, {
+        K: { hex: '#261b2e' },
+        W: { hex: dim('#fffdf5') },
+        S: { hex: dim(metR.hi) }, M: { hex: dim(metR.mid) }, D: { hex: dim(metR.dark) }, O: { hex: dim(metR.selout) },
+        H: { hex: dim(hairR.hi) }, h: { hex: dim(hairR.mid) }, d: { hex: dim(hairR.dark) }, u: { hex: dim(hairR.selout) },
+        G: { hex: dim(garbR.hi) }, g: { hex: dim(garbR.mid) }, c: { hex: dim(garbR.dark) }, b: { hex: dim(garbR.selout) },
+        T: { hex: dim(trimR.hi) }, t: { hex: dim(trimR.mid) }, r: { hex: dim(trimR.dark) }, x: { hex: dim(trimR.selout) },
+        A: { hex: dim(accR.hi) },  a: { hex: dim(accR.mid) },  v: { hex: dim(accR.dark) },  z: { hex: dim(accR.selout) },
+        e: { hex: dim(eyeR.mid) }, q: { hex: dim(eyeR.dark) }
+      }),
+      layers: baseRig.layers.map(L => Object.assign({}, L))
+    };
+
+    // 2) 按职业升级躯干铠甲/法袍/圣衣层次（含金属肩甲、胸徽与腰带金扣）
+    const TORSO_BY_CLASS = {
+      knight: [
+        '.OSGTTWWTTGSO.',
+        'OSMGGgIIgGGMSO',
+        '.bGGgTWWtGGGb.',
+        '.bggGTWWtGggb.',
+        '.bgccTWWtccgb.',
+        '.bxTTTTTTTTxb.',
+        '.bGgccTTccgGb.',
+        '..bGcggggcGb..',
+        '...bSS..SSb...',
+        '...OD....DO...',
+        '...KK....KK...'
+      ],
+      mage: [
+        '.xTTGGWWGGTTx.',
+        'xTGGgAAAAgGGTx',
+        '.bGggTTttggGb.',
+        '.bggcTAatccgb.',
+        '.bgccTTTTccgb.',
+        'bGGccgTTgccGGb',
+        'bGcccgTTgcccGb',
+        'bTccggTTggccTb',
+        '..bxT....Txb..',
+        '...KK....KK...',
+        '...KK....KK...'
+      ],
+      ranger: [
+        '..zAAATTAAAz..',
+        '.zAaaGTTgaaAz.',
+        '.bGGggTTggGGb.',
+        '.bggcTTTTcggb.',
+        '.bgccGTTgccgb.',
+        '.bGgcTTTTcgGb.',
+        '..bGccccccGb..',
+        '..bGcc..ccGb..',
+        '...cc....cc...',
+        '...KK....KK...',
+        '...KK....KK...'
+      ],
+      cleric: [
+        '.xTTIWWWWITT x'.replace(' ', ''),
+        'xTIIgTAatgIITx',
+        '.bIIgTTTTgIIb.',
+        '.bIIcTAatcIIb.',
+        '.bIccTTTTccIb.',
+        'bGAccTTTTccAGb',
+        'bGAccTTTTccAGb',
+        '.bTccTTTTccTb.',
+        '..bII....IIb..',
+        '...KK....KK...',
+        '...KK....KK...'
+      ],
+      dark_knight: [
+        '.ODMGTTTTGMDO.',
+        'ODDMgaAAagMDDO',
+        '.ODggTAAtggDO.',
+        '.bggcAAAAcggb.',
+        '.bMccTTTTccMb.',
+        '.bDMcTTTTcMDb.',
+        '.bGgccTTccgGb.',
+        '..bDMc..cMDb..',
+        '...OD....DO...',
+        '...KK....KK...',
+        '...KK....KK...'
+      ],
+      dark_mage: [
+        '.xTTgAAAAgTTx.',
+        'xTGGcAaaAcGGTx',
+        '.bGggTTTTggGb.',
+        '.bggcAaaAcggb.',
+        'bGGccTTTTccGGb',
+        'bGcccgTTgcccGb',
+        'bTcccgAAgcccTb',
+        '.bxcc....ccxb.',
+        '...KK....KK...',
+        '...KK....KK...',
+        '...KK....KK...'
+      ],
+      boss_lord: [
+        'OTSMgAAAAgMSTO',
+        'ODDMgTWWtGMDD0'.replace('0', 'O'),
+        '.bMGgTAAtGGMb.',
+        '.bggcTTTTcggb.',
+        'bGGccTAAtccGGb',
+        'bTcccTTTTcccTb',
+        'bTccgTTTTgccTb',
+        '.bxccTTTTccxb.',
+        '...OD....DO...',
+        '...KK....KK...',
+        '...KK....KK...'
+      ]
+    };
+    const torsoLayer = rig.layers.find(L => L.id === 'torso');
+    if (torsoLayer && TORSO_BY_CLASS[roleClass]) {
+      torsoLayer.grid = TORSO_BY_CLASS[roleClass];
+      if (isDowned) {
+        torsoLayer.grid = torsoLayer.grid.slice(0, 9).concat(['...KKK..KKK...', '...KKK..KKK...']);
+      }
+    }
+
+    // 3) 披风/大围巾（统一挂在 torso 后方 Z12，随呼吸与冲刺飞扬）
+    const CAPE_GRIDS = {
+      knight: [
+        '.....zAAaz',
+        '....zaAAav',
+        '...zaaAavv',
+        '..zaaaavvz',
+        '.zaaavvvz.',
+        'zaavvvvvz.',
+        'zavvvvvz..',
+        '.zvvvvz...',
+        '..zzzz....'
+      ],
+      boss_lord: [
+        '....xTTAAz',
+        '...xTAAAav',
+        '..xTAAaavv',
+        '.xTAAaavvz',
+        'xTAAavvvvz',
+        'xTAavvvvvz',
+        'xTavvvvvz.',
+        '.xTvvvvz..',
+        '..xzzzz...'
+      ],
+      dark_knight: [
+        '.....zAAaz',
+        '....zaAAvz',
+        '...zavvvvz',
+        '..zavvvvz.',
+        '.zavvvvz..',
+        'zav.vvz...',
+        'zv..vz....',
+        '....z.....',
+        '..........'
+      ],
+      ranger: [
+        '....zAAAAz',
+        '...zaAAavz',
+        '..zaaavvz.',
+        '.zaavvz...',
+        'zavvz.....',
+        '.zzz......'
+      ]
+    };
+    const capeGrid = CAPE_GRIDS[roleClass];
+    if (capeGrid) {
+      const existingCape = rig.layers.find(L => L.id === 'acc_back');
+      if (existingCape) {
+        existingCape.grid = capeGrid;
+        existingCape.x = 33;
+        existingCape.y = 43;
+        existingCape.pivotX = 0.85;
+        existingCape.pivotY = 0.15;
+      } else {
+        rig.layers.push({
+          id: 'acc_back', name: 'CQ披风', boneRole: 'cape', parentId: 'torso', attachSocket: 'origin70', zIndex: 12,
+          x: 33, y: 43, angle: 0, scaleX: 1, scaleY: 1, pivotX: 0.85, pivotY: 0.15,
+          blendMode: 'normal', skipOutline: false, flipX: false, flipY: false, opacity: 1, visible: true, locked: false,
+          grid: capeGrid
+        });
+      }
+    }
+
+    // 4) CQ 标志性大特征头饰（pivotX:0.5, pivotY:1.0 贴紧前额 y=35 / 面甲 y=39，绝不悬空！）
+    const HEADWEAR_SPECS = {
+      knight: {
+        // 银金飞翼骑士战盔额冠 + 红羽缨（贴紧额线 y=36，露脸保眼区 y=36..38）
+        x: 38, y: 36,
+        grid: [
+          '.....zAAaz......',
+          '....zaAAavz.....',
+          '...xTSSSSSTx....',
+          '..OSTMTTTMSO....',
+          '.WSOMTTTTMOWS...',
+          '.WSSOMTTTMMSSW..',
+          '..OSMTTTTMSO....',
+          '...OMDTTDMO.....',
+          '....O....O......'
+        ]
+      },
+      mage: {
+        // CQ 经典宽檐翘尖魔法帽 + 金带宝石星扣（帽檐紧贴眉线 y=35，帽尖帅气破框！）
+        x: 38, y: 35,
+        grid: [
+          '......bGGb........',
+          '.....bGGGgb.......',
+          '....bGGgggb.......',
+          '....bGGggcgb......',
+          '...bGGggccgb......',
+          '..bGGggcccggb.....',
+          '..xTTTAAATTTx.....',
+          '.bGGTTTTTTTTGb....',
+          'bGGGgccccccgGGb...',
+          '.bbb........bbb...'
+        ]
+      },
+      dark_mage: {
+        x: 38, y: 35,
+        grid: [
+          '.....bAAb.........',
+          '....bGGGgb........',
+          '...bGGggcgb.......',
+          '...bGGggccgb......',
+          '..bGGggcccggb.....',
+          '..xTTTAAATTTx.....',
+          '.bGGTTTTTTTTGb....',
+          'bGGGgccccccgGGb...',
+          '.bbb........bbb...'
+        ]
+      },
+      ranger: {
+        // 游侠尖羽猎帽
+        x: 38, y: 35,
+        grid: [
+          '..zAAz..........',
+          '...zAaz.........',
+          '...bGGGGGbb.....',
+          '..bGGgggggGb....',
+          '.bGGggTTTTgGb...',
+          'bGGggccccccgGb..',
+          '.bbb.......bbb..'
+        ]
+      },
+      cleric: {
+        // 圣职双翼金冠 + 悬浮圣环
+        x: 38, y: 35,
+        grid: [
+          '...xTTTTTTTx....',
+          '..xTWWWWWWWTx...',
+          '................',
+          '.WW.xTAAaTx.WW..',
+          'WWxTTATTTATTxWW.',
+          '.WWxTttttttTxWW.',
+          '....xxxxxxxx....'
+        ]
+      },
+      dark_knight: {
+        // 暗黑双角重铁战盔 + 猩红羽缨 + 发光红眼缝（面甲恰好覆于眼区 y=36..38）
+        x: 38, y: 39,
+        grid: [
+          '..S.........S...',
+          '.OSM..zAz..MSO..',
+          '.ODMOzAAAzOMDO..',
+          '..ODMMTTTMDO....',
+          '..ODDMTTMDDO....',
+          '..ODDDTTDDDO....',
+          '..ODKAAAAKDO....',
+          '..ODDDTTDDDO....',
+          '...OODDDDDO.....'
+        ]
+      },
+      boss_lord: {
+        // 魔王领主三尖暗金皇冠 + 悬浮紫红宝石
+        x: 38, y: 35,
+        grid: [
+          '..T...W...T.....',
+          '.xTx.xAx.xTx....',
+          '.xTTxTAAxTTx....',
+          '..xTTTTTTTTx....',
+          '.ODxTTAAaTTxDO..',
+          '.ODMxTTTTTTxMDO.',
+          '..ODMMTTTTMMDO..',
+          '...OD......DO...'
+        ]
+      }
+    };
+    const hwSpec = HEADWEAR_SPECS[roleClass];
+    if (hwSpec) {
+      rig.layers.push({
+        id: 'cq_headwear', name: 'CQ头饰·' + roleClass, boneRole: 'accessory', parentId: 'head_base', attachSocket: 'origin70', zIndex: 45,
+        x: hwSpec.x, y: hwSpec.y, angle: 0, scaleX: 1, scaleY: 1, pivotX: 0.5, pivotY: 1.0,
+        blendMode: 'normal', skipOutline: false, flipX: false, flipY: false, opacity: 1, visible: true, locked: false,
+        grid: hwSpec.grid
+      });
+    }
+
+    // 5) CQ 标志性夸张手持大件武器（剑柄/杖柄 pivot 牢牢握在右手 x=43, y=46，随攻击真实挥砍！）
+    const WEAPON_SPECS = {
+      greatsword: {
+        x: 43, y: 46, pivotX: 0.45, pivotY: 0.85,
+        grid: [
+          '...W..',
+          '..WS..',
+          '..WSM.',
+          '.WSSM.',
+          '.WSMD.',
+          '.WSMD.',
+          '.WSMD.',
+          '.WSMD.',
+          '.WSMD.',
+          '.WSMD.',
+          '.WSMD.',
+          '.WSMD.',
+          'xTTTTx',
+          '.xTtx.',
+          '..rK..',
+          '..rK..',
+          '..TT..'
+        ]
+      },
+      staff: {
+        x: 43, y: 46, pivotX: 0.45, pivotY: 0.85,
+        grid: [
+          '..TT..',
+          '.TAAT.',
+          'TAWWAT',
+          'TAaaAT',
+          '.TAAT.',
+          '..TT..',
+          '..xT..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..TT..'
+        ]
+      },
+      scepter: {
+        x: 43, y: 46, pivotX: 0.45, pivotY: 0.85,
+        grid: [
+          '..W...',
+          'W.T.W.',
+          'WTTTW.',
+          '.TAT..',
+          '..T...',
+          '..r...',
+          '..r...',
+          '..r...',
+          '..r...',
+          '..r...',
+          '..r...',
+          '..r...',
+          '..T...'
+        ]
+      },
+      spear: {
+        x: 43, y: 46, pivotX: 0.45, pivotY: 0.82,
+        grid: [
+          '..W...',
+          '.WSM..',
+          '.WSM..',
+          'WSSMD.',
+          '.TAA..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..rr..',
+          '..SS..'
+        ]
+      },
+      hammer: {
+        x: 43, y: 46, pivotX: 0.45, pivotY: 0.85,
+        grid: [
+          'OSSTTSO',
+          'WSMTTMD',
+          'WSMTTMD',
+          'ODDTDD0'.replace('0', 'O'),
+          '...r...',
+          '...r...',
+          '...r...',
+          '...r...',
+          '...r...',
+          '...r...',
+          '...r...',
+          '...T...'
+        ]
+      },
+      bow: {
+        x: 43, y: 45, pivotX: 0.35, pivotY: 0.55,
+        grid: [
+          'TT....',
+          '.rT...',
+          '..rT..',
+          '..Wr..',
+          '..WrT.',
+          '..WrT.',
+          '..Wr..',
+          '..rT..',
+          '.rT...',
+          'TT....'
+        ]
+      },
+      dark_blade: {
+        x: 43, y: 46, pivotX: 0.45, pivotY: 0.85,
+        grid: [
+          '...A..',
+          '..AD..',
+          '.AAD..',
+          '.AMDO.',
+          '.AMDO.',
+          '.AMDO.',
+          '.AMDO.',
+          '.AMDO.',
+          '.AMDO.',
+          '.AMDO.',
+          '.AMDO.',
+          'xTAAtx',
+          '.xTtx.',
+          '..KK..',
+          '..KK..',
+          '..AA..'
+        ]
+      },
+      dark_greatsword: {
+        x: 43, y: 46, pivotX: 0.45, pivotY: 0.85,
+        grid: [
+          '...W..',
+          '..WA..',
+          '.WAAO.',
+          '.WAMO.',
+          'WAAAMO',
+          '.WAMO.',
+          '.WAMO.',
+          '.WAMO.',
+          '.WAMO.',
+          '.WAMO.',
+          '.WAMO.',
+          '.WAMO.',
+          'xTAAtx',
+          'xTTTtx',
+          '..KK..',
+          '..KK..',
+          '..TT..'
+        ]
+      }
+    };
+    const wpSpec = WEAPON_SPECS[weaponStyle] || WEAPON_SPECS.greatsword;
+    if (wpSpec && !isDowned) {
+      rig.layers.push({
+        id: 'cq_weapon', name: 'CQ武器·' + weaponStyle, boneRole: 'weapon', parentId: 'torso', attachSocket: 'origin70', zIndex: 50,
+        x: wpSpec.x, y: wpSpec.y, angle: 0, scaleX: 1, scaleY: 1,
+        pivotX: wpSpec.pivotX, pivotY: wpSpec.pivotY,
+        blendMode: 'normal', skipOutline: false, flipX: false, flipY: false, opacity: 1, visible: true, locked: false,
+        grid: wpSpec.grid
+      });
+    }
+
+    rig.layers.sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+    const fitted = Engine.autoFitRigStage(rig, { minW: 32, minH: 34, padX: 2, padTop: 2, padBottom: 1 });
+    for (const L of fitted.layers) {
+      L.x = Math.round(Number(L.x) || 0);
+      L.y = Math.round(Number(L.y) || 0);
+    }
+    const norm = Engine.normalizeRig(fitted);
+    // 记录躯干在规范化画布中的水平中心，供立牌槽位精准对中（大武器向外自然破框不偏心）
+    const normTorso = norm.layers.find(L => L.id === 'torso');
+    const torsoW = normTorso && Array.isArray(normTorso.grid) && normTorso.grid[0] ? normTorso.grid[0].length : 14;
+    norm._torsoCenterX = normTorso ? ((Number(normTorso.x) || 0) + torsoW * 0.5) : ((norm.stageW || 32) * 0.5);
+    return norm;
   }
 
   function drawProcCqRigOverlay(ctx, ox, oy, ov, pal, mainSafeRect) {
@@ -3259,17 +3810,23 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
 
     const u = ov.unit;
     const dna = buildUnitProcDna(u, Boolean(ov.downed));
-    const cacheKey = `${u.id || u.name}|${u.seed}|${ov.downed ? 1 : 0}|${dna.colorTheme}|${ov.toneKey || ''}`;
+    const cacheKey = `${u.id || u.name}|${u.seed}|${ov.downed ? 1 : 0}|${dna.roleClass}|${dna.weaponStyle}|${dna.colorTheme}`;
     let cached = _procRigCache.get(cacheKey);
     if (!cached) {
       if (_procRigCache.size >= MAX_PROC_RIG_CACHE) {
         const firstKey = _procRigCache.keys().next().value;
         _procRigCache.delete(firstKey);
       }
-      cached = RigLib.resolveRigAndPalette(dna, pal, ov.tone, dna.colorTheme, {
+      const baseRes = RigLib.resolveRigAndPalette(dna, pal, ov.tone, dna.colorTheme, {
         cqColorMode: 'cq_orig',
         seed: u.seed
       });
+      if (baseRes && baseRes.rig) {
+        const enhanced = enhanceCqHeroRig(baseRes.rig, dna, u, Engine, Boolean(ov.downed));
+        cached = { rig: enhanced, paletteOverride: null };
+      } else {
+        cached = baseRes;
+      }
       _procRigCache.set(cacheKey, cached);
     }
     if (!cached || !cached.rig) return false;
@@ -3284,9 +3841,31 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       ? RigLib.sampleTheaterRigPose(cached.rig, frameState, dna)
       : cached.rig;
 
+    // 强化 CQ 武器前摇高举 + 挥砍大力前劈 & 披风猎猎飞扬
+    if (posedRig && Array.isArray(posedRig.layers)) {
+      const windP = ov.windP || 0;
+      const kick = ov.strikeKick || 0;
+      for (const L of posedRig.layers) {
+        if (L.boneRole === 'weapon') {
+          if (kick > 0.04) {
+            L.angle = Math.round(K.lerp(-36, 56, K.easeOutExpo(kick)));
+            L.x = Math.round((Number(L.x) || 0) + kick * 2);
+          } else if (windP > 0.05) {
+            L.angle = Math.round(-36 * K.easeOutCubic(windP));
+            L.y = Math.round((Number(L.y) || 0) - windP * 1.5);
+          } else {
+            L.angle = Math.round(Math.sin((ov.tSec || 0) * 3.2 + (u.seed & 7)) * 4);
+          }
+        } else if (L.boneRole === 'cape') {
+          L.angle = Math.round(Math.sin((ov.tSec || 0) * 4.6 + (u.seed & 7)) * 5 - kick * 12);
+        }
+      }
+    }
+
+    // 受击闪白利落 1 帧白闪（hitFlashStage === 1），第 2 帧回归清晰全彩小人避免糊成白/黄块
     let finalOverride = cached.paletteOverride || null;
-    if (ov.hitFlash) {
-      const flashCol = ov.hitFlashTint || pal.K3 || '#fff7e8';
+    if (ov.hitFlash && (ov.hitFlashStage || 1) === 1) {
+      const flashCol = pal.K3 || '#fff8eb';
       finalOverride = {};
       for (const k of Object.keys(posedRig.palette || {})) finalOverride[k] = flashCol;
     }
@@ -3296,7 +3875,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       pixelScale: renderP,
       paletteOverride: finalOverride,
       outlineMode: posedRig.outlineMode || 'cq02',
-      outlineRatio: posedRig.outlineRatio || 0.20
+      outlineRatio: posedRig.outlineRatio || 0.22
     });
     if (!res || !res.width || !res.height) return false;
     if (!_cqScratchCv) _cqScratchCv = K.createOffscreen(res.width, res.height);
@@ -3314,15 +3893,19 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     _cqScratchImgData.data.set(res.data);
     sCtx.putImageData(_cqScratchImgData, 0, 0);
 
-    // 按像素格对齐至立牌槽位，允许角色头饰/发冠向上自然破框 4~8px 且受 mainSafeRect 严格夹紧
+    // 按躯干中心精准对齐立牌内槽，允许 CQ 大头饰/大武器自然向上/向前破框且严守 mainSafeRect
     const sx = ox + ov.slotX * 2, sy = oy + ov.slotY * 2;
     const cellPx = ov.isCompactStage ? 1.5 : 2;
-    const drawW = Math.round((res.width / renderP) * cellPx);
-    const drawH = Math.round((res.height / renderP) * cellPx);
-    const anchorX = sx + 20;
-    const anchorY = sy + 41;
-    let dx = Math.round(anchorX - drawW * 0.5);
-    let dy = Math.round(anchorY - drawH + (ov.downed ? 6 : 2));
+    const logicalW = res.width / renderP;
+    const logicalH = res.height / renderP;
+    const drawW = Math.round(logicalW * cellPx);
+    const drawH = Math.round(logicalH * cellPx);
+    const torsoRelX = (typeof cached.rig._torsoCenterX === 'number') ? (cached.rig._torsoCenterX / Math.max(1, logicalW)) : 0.5;
+    const anchorX = sx + Math.round((ov.slotInnerW || 18) * 1.0);
+    const anchorY = sy + Math.round((ov.slotInnerH || 18) * 2.0) + 1;
+    const effRelX = ov.isFoe ? (1 - torsoRelX) : torsoRelX;
+    let dx = Math.round(anchorX - drawW * effRelX);
+    let dy = Math.round(anchorY - drawH + (ov.downed ? 6 : 1));
     if (mainSafeRect) {
       dx = K.clamp(dx, mainSafeRect.x0, Math.max(mainSafeRect.x0, mainSafeRect.x1 - drawW));
       dy = K.clamp(dy, mainSafeRect.y0, Math.max(mainSafeRect.y0, mainSafeRect.y1 - drawH));
@@ -3340,7 +3923,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     return true;
   }
 
-  // Tier 3：全彩 CQ 风格非人形怪物 / 无 02 引擎兜底像素小人（4阶色相偏移、零纯黑死描边）
+  // Tier 3：全彩 CQ 风格非人形怪物 / 无 02 引擎兜底像素小人（4阶色相偏移、高辨识怪兽细节、零纯黑死描边）
   function drawHd2dFallbackUnit(vCtx, unit, ox, oy, flipX, pal, tone, opts = {}) {
     const g = K.acquireGrid(20, 20);
     const put = (x, y, v) => { const ix = Math.round(x), iy = Math.round(y); if (ix >= 1 && ix <= 18 && iy >= 1 && iy <= 18) g[iy * 20 + ix] = v; };
@@ -3349,11 +3932,12 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const b = opts.breath ? 1 : 0;
     const isFoe = unit.side === 'foe';
     const rimCol = (pal.hd2d && pal.hd2d.outline) || pal.K0;
-    const flashCol = opts.hitFlashTint || pal.K3;
+    const flashCol = pal.K3 || '#fff8eb';
+    const onlyFirstFlash = Boolean(opts.hitFlash) && (opts.hitFlashStage || 1) === 1;
     const skinHi = '#ffe8cf', skinMid = '#f4cca8', skinShd = '#cc8a78';
-    const hairHi = isFoe ? '#995c7a' : (unit.isHero ? '#ffe38a' : '#85c4e0');
-    const hairMid = isFoe ? '#5e2e49' : (unit.isHero ? '#c98836' : '#4a7da3');
-    const hairDark = isFoe ? '#361a30' : (unit.isHero ? '#6e421e' : '#294366');
+    const hairHi = isFoe ? '#ff7a8a' : (unit.isHero ? '#ffe38a' : '#85c4e0');
+    const hairMid = isFoe ? '#b8324a' : (unit.isHero ? '#d49030' : '#4a7da3');
+    const hairDark = isFoe ? '#4d1a2e' : (unit.isHero ? '#6e421e' : '#294366');
     const lut = [
       null,
       pal.K3,                                   // 1: 极亮暖白高光
@@ -3367,79 +3951,176 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       '#ff8e9e'                                 // 13: 柔和暖粉腮红
     ];
     if (arch === 'slime') {
+      // 果冻史莱姆（晶莹反光泡泡 + 小王冠水滴）
       fill(3, 13 + b, 14, 5 - b, 4); fill(4, 9 + b, 12, 8 - b, 3); fill(5, 7 + b, 10, 5, 2);
-      fill(7, 6 + b, 6, 2, 2); fill(6, 8 + b, 3, 2, 1); put(9, 8 + b, 1);
-      // 洁净萌眼 + 柔腮红
+      fill(7, 5 + b, 6, 3, 2); fill(6, 7 + b, 3, 2, 1); put(9, 7 + b, 1); put(13, 10 + b, 1);
       fill(8, 12 + b, 1, 2, 12); fill(13, 12 + b, 1, 2, 12);
+      put(8, 12 + b, 1); put(13, 12 + b, 1);
       put(7, 14 + b, 13); put(14, 14 + b, 13);
     } else if (arch === 'spirit') {
+      // 幽灵巫师（尖兜帽 + 发光邪眼 + 飘浮鬼火）
       const fl = opts.breath ? -1 : 0;
-      fill(5, 4 + fl, 10, 9, 3); fill(6, 3 + fl, 8, 3, 2); fill(7, 4 + fl, 3, 2, 1);
-      fill(4, 12 + fl, 12, 4, 4); fill(5, 15, 2, 3, 3); fill(9, 15, 2, 4, 2); fill(13, 15, 2, 3, 3);
-      fill(7, 7 + fl, 7, 4, 5); put(9, 8 + fl, 1); put(12, 8 + fl, 1);
+      fill(7, 2 + fl, 6, 3, 2); fill(5, 4 + fl, 10, 8, 3); fill(4, 11 + fl, 12, 4, 4);
+      fill(5, 14, 2, 4, 3); fill(9, 14, 2, 5, 2); fill(13, 14, 2, 4, 3);
+      fill(7, 6 + fl, 7, 4, 5); fill(9, 7 + fl, 1, 2, 9); fill(12, 7 + fl, 1, 2, 9);
+      put(9, 7 + fl, 1); put(12, 7 + fl, 1);
+      put(3, 7 - fl, 2); put(16, 9 + fl, 1);
     } else if (arch === 'beast') {
-      // 3/4 朝右像素魔狼/战兽
-      fill(4, 10 + b, 10, 6, 4); fill(5, 9 + b, 9, 4, 3); fill(6, 9 + b, 5, 2, 2);
-      fill(11, 6 + b, 6, 6, 3); fill(12, 6 + b, 4, 3, 2);
-      put(11, 4 + b, 2); put(12, 5 + b, 3); put(15, 5 + b, 4);
-      fill(15, 9 + b, 3, 2, 1); put(14, 8 + b, 1); put(14, 7 + b, 12);
-      fill(5, 15, 2, 3, 4); fill(11, 15, 2, 3, 3); fill(2, 9 + b, 3, 2, 2);
+      // 3/4 朝右幽影魔狼（尖耳 + 竖立背鬃 + 发光红瞳 + 利爪）
+      fill(3, 10 + b, 11, 6, 4); fill(4, 8 + b, 10, 5, 3); fill(5, 8 + b, 6, 2, 2);
+      // 颈部尖刺鬃毛
+      put(7, 6 + b, 2); put(9, 7 + b, 2);
+      fill(11, 5 + b, 6, 7, 3); fill(12, 5 + b, 4, 3, 2);
+      put(11, 3 + b, 2); put(12, 4 + b, 3); put(15, 4 + b, 4);
+      fill(15, 9 + b, 3, 2, 1); put(16, 11 + b, 1);
+      fill(13, 7 + b, 2, 1, 9); put(14, 7 + b, 1);
+      fill(5, 15, 2, 3, 4); fill(11, 15, 2, 3, 3); fill(2, 8 + b, 3, 3, 2);
     } else if (arch === 'mech') {
-      // 蒸汽构装/铁甲机偶
-      fill(5, 4 + b, 10, 7, 10); fill(6, 4 + b, 8, 2, 9); fill(5, 9 + b, 10, 2, 11);
-      fill(7, 6 + b, 7, 3, 5); fill(9, 7 + b, 4, 1, 2); put(12, 7 + b, 1);
-      fill(4, 11 + b, 12, 6, 4); fill(6, 11 + b, 8, 5, 3); fill(8, 12 + b, 4, 3, 2); put(10, 13 + b, 1);
+      // 符文魔像/铁甲构装（厚重铆钉肩甲 + 发光符文核心）
+      fill(5, 3 + b, 10, 7, 10); fill(6, 3 + b, 8, 2, 9); fill(5, 8 + b, 10, 2, 11);
+      fill(7, 5 + b, 7, 3, 5); fill(9, 6 + b, 4, 1, 2); put(12, 6 + b, 1);
+      // 宽大肩甲
+      fill(2, 9 + b, 4, 5, 10); fill(2, 9 + b, 3, 2, 9);
+      fill(14, 9 + b, 4, 5, 10); fill(15, 9 + b, 3, 2, 9);
+      fill(5, 10 + b, 10, 7, 4); fill(6, 10 + b, 8, 6, 3);
+      fill(8, 11 + b, 4, 4, 2); fill(9, 12 + b, 2, 2, 1);
       fill(5, 17, 3, 2, 11); fill(12, 17, 3, 2, 11);
     } else {
-      // 3/4 朝右二头身 CQ 人形小人兜底（无 02 引擎时依然精致全彩）
-      // 左侧后飘披风
+      // 3/4 朝右二头身 CQ 人形小人兜底（无 02 引擎时依然精致全彩带头冠/披风）
       fill(2, 11 + b, 4, 6, 4); fill(3, 10 + b, 3, 5, 3);
-      // 饱满左后鼓起发型
       fill(4, 2 + b, 11, 6, 10); fill(3, 4 + b, 4, 7, 11); fill(5, 2 + b, 7, 2, 9); put(7, 3 + b, 1);
-      // 3/4 干净萌脸
       fill(6, 6 + b, 9, 6, 7); fill(7, 6 + b, 7, 2, 6); fill(6, 11 + b, 8, 1, 8);
-      // 刘海略右偏
       fill(6, 5 + b, 9, 2, 10); fill(7, 5 + b, 4, 1, 9); put(14, 6 + b, 11);
-      // 1x2 眼睛 + 暖粉腮红 + 小嘴
       fill(9, 8 + b, 1, 2, 12); fill(13, 8 + b, 1, 2, 12);
       put(9, 8 + b, 1); put(13, 8 + b, 1);
       put(8, 10 + b, 13); put(14, 10 + b, 13);
       put(11, 10 + b, 8);
-      // 躯干与滚边战袍
       fill(5, 12 + b, 10, 5, 3); fill(6, 12 + b, 6, 2, 2); fill(9, 12 + b, 2, 5, 1);
       fill(6, 17, 3, 2, 11); fill(11, 17, 3, 2, 11);
     }
     const renderPal = { ...pal, K0: rimCol, K3: flashCol };
     K.renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, renderPal, {
       ditherLv: opts.ditherLv ?? 16,
-      hitFlash: Boolean(opts.hitFlash),
+      hitFlash: onlyFirstFlash,
       outline: true
     });
   }
 
-  // Layer 6：八方旅人电影感径向暗角聚光（冷靛紫压边、中心通透不糊脸，斩杀附带细电影遮幅）
-  function drawHd2dImpactSpotlight(ctx, w, h, focusX, focusY, strength, accentHex, letterboxPx, pal) {
+  // Layer 6：八方旅人电影感径向暗角聚光（彻底去除上下黑边，冷靛紫柔和压边、中心完全通透不糊脸）
+  function drawHd2dImpactSpotlight(ctx, w, h, focusX, focusY, strength, accentHex, pal) {
     if (!ctx || strength <= 0.01) return;
-    const vigHex = (pal && pal.hd2d && pal.hd2d.vignette) || '#121024';
-    const rInner = Math.max(26, Math.min(w, h) * 0.22);
+    const rInner = Math.max(28, Math.min(w, h) * 0.24);
     const rOuter = Math.max(w, h) * 0.78;
     ctx.save();
     const grad = ctx.createRadialGradient(focusX, focusY, rInner, focusX, focusY, rOuter);
     grad.addColorStop(0, 'rgba(18,16,36,0)');
-    grad.addColorStop(0.55, `rgba(18,16,36,${(strength * 0.48).toFixed(3)})`);
-    grad.addColorStop(1, `rgba(18,16,36,${Math.min(0.72, strength * 1.15).toFixed(3)})`);
+    grad.addColorStop(0.56, `rgba(18,16,36,${(strength * 0.44).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(18,16,36,${Math.min(0.68, strength * 1.12).toFixed(3)})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
-    if (letterboxPx > 0) {
-      ctx.fillStyle = vigHex;
-      ctx.fillRect(0, 0, w, letterboxPx);
-      ctx.fillRect(0, h - letterboxPx, w, letterboxPx);
-      ctx.fillStyle = accentHex || pal.GOLD.hi;
-      ctx.globalAlpha = 0.78;
-      ctx.fillRect(0, letterboxPx, w, 1);
-      ctx.fillRect(0, h - letterboxPx - 1, w, 1);
-    }
     ctx.restore();
+  }
+
+  // Layer 5/6：全彩晶化破屏 + 斜向裂空斩痕（彻底取代上下黑边，继承原版破屏爆发张力且零灰底污脏）
+  function drawHd2dShatterSlash(fxCtx, vw, vh, epicX, epicY, ep, isExecute, isBreak, snapDir, beatSeed, pal, eTone, moveScale) {
+    const rimCol = (pal.hd2d && pal.hd2d.outline) || pal.K0;
+    const coreCol = eTone.core || pal.K3 || '#fff8eb';
+    const hiCol = eTone.hi || pal.GOLD.hi;
+    const midCol = eTone.mid || pal.GOLD.mid;
+    const rng = K.makeRng((beatSeed ^ 0x9e3779b9) >>> 0);
+    const fade = ep > 0.62 ? K.clamp(1 - (ep - 0.62) / 0.38, 0, 1) : 1;
+    if (fade <= 0.06) return;
+
+    // 1) 轻透棱镜高光晶面（极低透明度冷白/暖金折射三角，绝不糊前景）
+    const grow = K.easeOutExpo(K.clamp(ep / 0.22, 0, 1));
+    const rayCount = isExecute ? 10 : (isBreak ? 8 : 6);
+    const rays = [];
+    for (let i = 0; i < rayCount; i++) {
+      const baseAng = (i / rayCount) * Math.PI * 2 + (rng() - 0.5) * 0.28;
+      const dist = (isExecute ? 54 : (isBreak ? 42 : 30)) * (0.72 + rng() * 0.55) * moveScale * grow;
+      const ex = K.clamp(Math.round(epicX + Math.cos(baseAng) * dist), 1, vw - 2);
+      const ey = K.clamp(Math.round(epicY + Math.sin(baseAng) * dist * 0.68), 1, vh - 2);
+      rays.push({ ang: baseAng, ex, ey, len: dist });
+    }
+    fxCtx.save();
+    for (let i = 0; i < rayCount; i += 2) {
+      const a = rays[i], b = rays[(i + 1) % rayCount];
+      fxCtx.fillStyle = (i % 4 === 0) ? coreCol : hiCol;
+      fxCtx.globalAlpha = (isExecute ? 0.16 : 0.12) * fade;
+      fxCtx.beginPath();
+      fxCtx.moveTo(epicX, epicY);
+      fxCtx.lineTo(a.ex, a.ey);
+      fxCtx.lineTo(b.ex, b.ey);
+      fxCtx.closePath();
+      fxCtx.fill();
+    }
+    fxCtx.restore();
+
+    // 2) 放射状锯齿全彩晶裂纹（暗彩极细 anchor + 属性高光 + 冷白利芯）
+    for (let i = 0; i < rayCount; i++) {
+      const r = rays[i];
+      const segs = isExecute ? 4 : 3;
+      const jit = isExecute ? 3 : 2;
+      K.drawJaggedLine(fxCtx, epicX, epicY, r.ex, r.ey, segs, jit, (beatSeed + i * 97) >>> 0, rimCol, 2);
+      K.drawJaggedLine(fxCtx, epicX, epicY, r.ex, r.ey, segs, jit, (beatSeed + i * 97) >>> 0, ep < 0.34 ? coreCol : hiCol, 1);
+      // 末梢晶刺分支
+      if (isExecute && i % 2 === 0 && fade > 0.35) {
+        const mx = Math.round(K.lerp(epicX, r.ex, 0.58)), my = Math.round(K.lerp(epicY, r.ey, 0.58));
+        const bAng = r.ang + (i % 4 === 0 ? 0.55 : -0.55);
+        const bx = K.clamp(Math.round(mx + Math.cos(bAng) * 11 * moveScale), 1, vw - 2);
+        const by = K.clamp(Math.round(my + Math.sin(bAng) * 8 * moveScale), 1, vh - 2);
+        K.drawPxLine(fxCtx, mx, my, bx, by, hiCol, 1);
+      }
+    }
+
+    // 3) 斩杀（Execute / KO）独享：贯穿舞台的斜向高反差「裂空终结斩痕」（破盾大暴击为锋锐细刃，真斩杀 KO 拉满宽幅裂屏！）
+    if (isExecute) {
+      const slashAng = snapDir > 0 ? -0.34 : 0.34;
+      const halfSpan = Math.round(Math.max(vw * 0.56, 78) * K.easeOutExpo(K.clamp(ep / 0.18, 0, 1)));
+      const sx0 = Math.round(epicX - Math.cos(slashAng) * halfSpan);
+      const sy0 = Math.round(epicY - Math.sin(slashAng) * halfSpan);
+      const sx1 = Math.round(epicX + Math.cos(slashAng) * halfSpan);
+      const sy1 = Math.round(epicY + Math.sin(slashAng) * halfSpan);
+      const isFullKo = isExecute === 2;
+      const bandW = isFullKo
+        ? (ep < 0.22 ? 5 : (ep < 0.48 ? 3 : 1))
+        : (ep < 0.20 ? 3 : (ep < 0.42 ? 2 : 1));
+      K.drawCenteredPxLine(fxCtx, sx0, sy0, sx1, sy1, rimCol, bandW + 2);
+      K.drawCenteredPxLine(fxCtx, sx0, sy0, sx1, sy1, midCol, bandW);
+      if (bandW >= 3) K.drawCenteredPxLine(fxCtx, sx0, sy0, sx1, sy1, hiCol, Math.max(1, bandW - 1));
+      K.drawPxLine(fxCtx, sx0, sy0, sx1, sy1, coreCol, 1);
+      // 斩痕沿线迸发十字星芒与错位电火
+      if (ep < 0.55) {
+        for (let k = -2; k <= 2; k++) {
+          const t = 0.5 + k * 0.17;
+          const kx = Math.round(K.lerp(sx0, sx1, t));
+          const ky = Math.round(K.lerp(sy0, sy1, t));
+          if (kx > 2 && kx < vw - 3 && ky > 2 && ky < vh - 3) {
+            K.drawPixelSpark(fxCtx, kx, ky, k === 0 ? 5 : 2, coreCol, rimCol);
+          }
+        }
+      }
+    }
+
+    // 4) 高速飞溅棱晶碎片 + 细锐晶针
+    const sprayP = K.easeOutExpo(K.clamp(ep / 0.72, 0, 1));
+    const spCount = isExecute ? 18 : (isBreak ? 14 : 10);
+    for (let s = 0; s < spCount; s++) {
+      const ang = (snapDir > 0 ? 0 : Math.PI) + (rng() - 0.5) * 1.95;
+      const spd = ((isExecute ? 30 : 22) + rng() * 50) * moveScale;
+      const px = Math.round(epicX + Math.cos(ang) * spd * sprayP);
+      const py = Math.round(epicY + Math.sin(ang) * spd * 0.62 * sprayP + ep * ep * 12 * moveScale);
+      if (px < 2 || px > vw - 3 || py < 2 || py > vh - 3) continue;
+      if (s % 3 === 0) {
+        const len = isExecute ? 4 : 3;
+        const tx = K.clamp(Math.round(px + Math.cos(ang) * len), 1, vw - 2);
+        const ty = K.clamp(Math.round(py + Math.sin(ang) * len), 1, vh - 2);
+        K.drawPxLine(fxCtx, px, py + 1, tx, ty + 1, rimCol, 1);
+        K.drawPxLine(fxCtx, px, py, tx, ty, s % 2 === 0 ? coreCol : hiCol, 1);
+      } else {
+        K.drawSolidDiamond(fxCtx, px, py, (isExecute && s % 4 === 1) ? 2 : 1, pal, s % 2 === 0 ? coreCol : hiCol, midCol);
+      }
+    }
   }
 
   function drawCqRigAssetOnMain(ctx, rig, cx, cy, maxW, maxH, opts = {}) {
@@ -3980,10 +4661,20 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const sm = isHd ? resolveStandeeMat(unit, pal) : null;
     const isColossal = !unit.isSwarm && unit.sizeClass === 'colossal';
     const isCompact = !unit.isSwarm && unit.sizeClass === 'compact';
-    const tw = narrow ? (isColossal ? 30 : (isCompact ? 24 : 26)) : (isColossal ? 36 : (isCompact ? 26 : 30));
-    const th = narrow ? (isColossal ? 40 : (isCompact ? 34 : 36)) : (isColossal ? 46 : (isCompact ? 34 : 40));
-    const baseThick = narrow ? (isColossal ? 4 : 3) : (isColossal ? 5 : 4), sideThick = narrow ? 2 : (isColossal ? 4 : 3);
+    const tw = isHd
+      ? (narrow ? (isColossal ? 28 : (isCompact ? 22 : 24)) : (isColossal ? 32 : (isCompact ? 24 : 26)))
+      : (narrow ? (isColossal ? 30 : (isCompact ? 24 : 26)) : (isColossal ? 36 : (isCompact ? 26 : 30)));
+    const th = isHd
+      ? (narrow ? (isColossal ? 38 : (isCompact ? 32 : 34)) : (isColossal ? 42 : (isCompact ? 33 : 36)))
+      : (narrow ? (isColossal ? 40 : (isCompact ? 34 : 36)) : (isColossal ? 46 : (isCompact ? 34 : 40)));
+    const baseThick = isHd
+      ? (narrow ? (isColossal ? 3 : 2) : (isColossal ? 4 : 3))
+      : (narrow ? (isColossal ? 4 : 3) : (isColossal ? 5 : 4));
+    const sideThick = isHd
+      ? (isColossal ? 3 : 2)
+      : (narrow ? 2 : (isColossal ? 4 : 3));
     const hitFlash = Boolean(opts.hitFlash), isActive = Boolean(opts.isActive);
+    const hitFlashStage = opts.hitFlashStage || (hitFlash ? 1 : 0);
     const hitFlashTint = opts.hitFlashTint || pal.K3;
     const isDowned = Boolean(opts.isDowned) || (curHp <= 0 && unit.zeroHpBehavior === 'downed');
     let ditherLv = typeof opts.ditherLv === 'number' ? opts.ditherLv : 16;
@@ -4010,33 +4701,39 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     }
 
     const x = Math.round(cx - tw / 2), y = Math.round(groundY - th - baseThick + liftY + (isDowned ? 3 : 0));
-    const slotW = 22, slotH = 22, slotX = Math.round(cx - slotW / 2), slotY = y + (narrow ? (isColossal ? 3 : 2) : (isColossal ? 5 : 3));
+    const slotW = isHd ? Math.max(18, tw - 4) : 22;
+    const slotH = isHd ? (narrow ? 20 : 21) : 22;
+    const slotX = Math.round(cx - slotW / 2), slotY = y + (narrow ? (isColossal ? 3 : 2) : (isColossal ? 4 : 3));
 
     const drawUnitInsideSlot = (tx, ty, downedFlag) => {
       const _bk = lookupSpriteBankEntry(unit.name, opts.scopeId);
       if (_bk && Array.isArray(opts.bankOverlays)) {
         opts.bankOverlays.push({
-          entry: _bk, slotX: tx, slotY: ty, isFoe, hitFlash, hitFlashTint,
+          entry: _bk, slotX: tx, slotY: ty, isFoe, hitFlash: hitFlash && hitFlashStage === 1, hitFlashTint,
           downed: downedFlag, breath: downedFlag ? 0 : breath, isActive,
           strikeKick: downedFlag ? 0 : (opts.strikeKick || 0), tone, isHd
         });
         return;
       }
       if (isHd) {
-        // Tier 2：默认人形优先软接入 02 引擎（CQPixelEngine + MVU_CHARACTER_RIG_LIB）
+        // Tier 2：默认人形优先软接入 02 引擎（CQPixelEngine + MVU_CHARACTER_RIG_LIB + CQ 职业头饰/武器增强）
         if (isHumanoidArchetype(unit.archetype) && Array.isArray(opts.procOverlays) && getCqEngine() && getRigLib()) {
           opts.procOverlays.push({
-            unit, slotX: tx, slotY: ty, isFoe, hitFlash, hitFlashTint,
+            unit, slotX: tx, slotY: ty, slotInnerW: slotW - 2, slotInnerH: slotH - 2,
+            isFoe, hitFlash, hitFlashStage, hitFlashTint,
             downed: downedFlag, breath: downedFlag ? 0 : breath, isActive,
             strikeKick: downedFlag ? 0 : (opts.strikeKick || 0),
+            windP: downedFlag ? 0 : (opts.windP || 0),
             tone, toneKey: unit.toneKey, tSec: opts.tSec || 0,
             isCompactStage: narrow
           });
           return;
         }
         // Tier 3：非人形怪物或无 02 引擎时，由 01 内置全彩 CQ 像素渲染器兜底
-        drawHd2dFallbackUnit(vCtx, unit, tx, ty, isFoe, pal, tone, {
-          ditherLv: downedFlag ? 7 : 16, hitFlash, hitFlashTint, breath: downedFlag ? 0 : breath
+        const fbX = Math.round(slotX + (slotW - 20) * 0.5);
+        const fbY = Math.round(slotY + (slotH - 20) * 0.5 + (unit.archetype === 'slime' ? 0 : (downedFlag ? 4 : breath)));
+        drawHd2dFallbackUnit(vCtx, unit, fbX, fbY, isFoe, pal, tone, {
+          ditherLv: downedFlag ? 7 : 16, hitFlash, hitFlashStage, hitFlashTint, breath: downedFlag ? 0 : breath
         });
         return;
       }
@@ -4182,12 +4879,18 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         vCtx.fillStyle = hiEdge; vCtx.fillRect(x, y, tw, 1); vCtx.fillRect(x, y, 1, th);
         vCtx.fillStyle = midEdge; vCtx.fillRect(x + 1, y + 1, tw - 2, 1); vCtx.fillRect(x + tw - 1, y, 1, th); vCtx.fillRect(x, y + th - 1, tw, 1);
       }
-      // 四角装饰铆钉
+      // 四角精致雕花金属包角与铆钉
       vCtx.fillStyle = rimCol; vCtx.fillRect(x + 1, y + 1, 2, 2); vCtx.fillRect(x + tw - 3, y + 1, 2, 2);
-      vCtx.fillStyle = hitFlash ? hitFlashTint : (isHd && sm ? sm.rivet : hiEdge); vCtx.fillRect(x + 1, y + 1, 1, 1); vCtx.fillRect(x + tw - 3, y + 1, 1, 1);
+      const rivetC = hitFlash ? hitFlashTint : (isHd && sm ? sm.rivet : hiEdge);
+      vCtx.fillStyle = rivetC; vCtx.fillRect(x + 1, y + 1, 1, 1); vCtx.fillRect(x + tw - 3, y + 1, 1, 1);
+      if (isHd && sm) {
+        // 下端两角精工包角金点，凸显桌游收藏木牌质感
+        vCtx.fillStyle = rivetC;
+        vCtx.fillRect(x + 1, y + th - 2, 1, 1); vCtx.fillRect(x + tw - 2, y + th - 2, 1, 1);
+      }
       if (f.crown === 2) {
-        vCtx.fillStyle = rimCol; vCtx.fillRect(x + 7, y - 4, tw - 14, 4);
-        vCtx.fillStyle = tone.mid; vCtx.fillRect(x + 8, y - 2, tw - 16, 2);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(x + 6, y - 4, tw - 12, 4);
+        vCtx.fillStyle = tone.mid; vCtx.fillRect(x + 7, y - 2, tw - 14, 2);
         vCtx.fillStyle = tone.hi; vCtx.fillRect(Math.round(cx) - 1, y - 4, 2, 3);
       }
     }
@@ -4223,7 +4926,12 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       vCtx.fillStyle = isHd && sm ? sm.frameMid : pal.K2; vCtx.fillRect(x + 3, beamY, tw - 6, 1);
       const barX = x + 3, barY = beamY + 3, barW = tw - 6, barH = 4;
       vCtx.fillStyle = rimCol; vCtx.fillRect(barX, barY, barW, barH);
-      const segs = isColossal ? 7 : (isCompact ? 5 : 6), lit = Math.ceil(hpPct * segs);
+      const segStride = (isHd && barW <= 20) ? 3 : 4;
+      const segW = segStride - 1;
+      const maxFitSegs = Math.max(3, Math.floor((barW - 1) / segStride));
+      const segs = Math.min(maxFitSegs, isColossal ? 7 : (isCompact ? 5 : 6));
+      const lit = Math.ceil(hpPct * segs);
+      const barPad = Math.max(1, Math.floor((barW - (segs * segStride - 1)) * 0.5));
       const hpHi = isFoe
         ? pal.RED.hi
         : (hpPct <= 0.35 ? pal.RED.hi : (hpPct <= 0.65 ? pal.GOLD.hi : (isHd ? pal.GREEN.hi : pal.K3)));
@@ -4232,14 +4940,14 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         : (hpPct <= 0.35 ? pal.RED.mid : (hpPct <= 0.65 ? pal.GOLD.mid : (isHd ? pal.GREEN.mid : pal.K2)));
       const emptySeg = isHd && sm ? sm.slotBot : pal.K1;
       for (let s = 0; s < segs; s++) {
-        const sx0 = barX + 1 + s * 4;
-        if (sx0 + 3 <= barX + barW) {
-          vCtx.fillStyle = s < lit ? hpHi : emptySeg; vCtx.fillRect(sx0, barY + 1, 3, 1);
-          vCtx.fillStyle = s < lit ? hpMid : emptySeg; vCtx.fillRect(sx0, barY + 2, 3, 2);
+        const sx0 = barX + barPad + s * segStride;
+        if (sx0 + segW <= barX + barW) {
+          vCtx.fillStyle = s < lit ? hpHi : emptySeg; vCtx.fillRect(sx0, barY + 1, segW, 1);
+          vCtx.fillStyle = s < lit ? hpMid : emptySeg; vCtx.fillRect(sx0, barY + 2, segW, 2);
         }
       }
-      if (curShield > 0) { const shLit = Math.min(segs, Math.ceil(curShield / 5)); for (let s = 0; s < shLit; s++) { vCtx.fillStyle = pal.CYAN.hi; vCtx.fillRect(barX + 1 + s * 4, barY, 3, 1); } }
-      if (curVehicle > 0) { const vhLit = Math.min(segs, Math.ceil(curVehicle / 6)); for (let s = 0; s < vhLit; s++) { vCtx.fillStyle = pal.GOLD.hi; vCtx.fillRect(barX + 1 + s * 4, barY + 2, 3, 1); } }
+      if (curShield > 0) { const shLit = Math.min(segs, Math.ceil(curShield / 5)); for (let s = 0; s < shLit; s++) { vCtx.fillStyle = pal.CYAN.hi; vCtx.fillRect(barX + barPad + s * segStride, barY, segW, 1); } }
+      if (curVehicle > 0) { const vhLit = Math.min(segs, Math.ceil(curVehicle / 6)); for (let s = 0; s < vhLit; s++) { vCtx.fillStyle = pal.GOLD.hi; vCtx.fillRect(barX + barPad + s * segStride, barY + 2, segW, 1); } }
       if (curHp > 0 && hpPct <= 0.55) { K.drawJaggedLine(vCtx, x + 3, y + 4, x + 16, y + 19, 4, 2, unit.seed ^ 0x311, rimCol, 1); K.drawJaggedLine(vCtx, x + 4, y + 4, x + 17, y + 19, 4, 2, unit.seed ^ 0x311, pal.K3, 1); }
       if (curHp > 0) {
         const stList = Array.isArray(unit.statuses) ? unit.statuses : [];
@@ -4361,15 +5069,22 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
   // 轴 1：前摇
   function renderWindup(vCtx, vw, kind, windP, beat, fx, pal, tone, sc) {
     if (windP <= 0.03 || windP >= 1) return;
+    const isHd = isHd2dPal(pal);
+    const rimCol = isHd && pal.hd2d ? pal.hd2d.outline : pal.K0;
     const anchorX = beat.isSelf ? fx.fromX : fx.targetX, anchorY = beat.isSelf ? fx.fromY : fx.targetY, atkMidY = fx.fromY - 22, tgtMidY = anchorY - 22;
     if (kind === 'converge') {
-      // CQ 六芒聚能晶环：放慢旋速 + 6 枚实心菱形晶粒向中心实心核收束
+      // CQ 六芒聚能晶环 + 脚下魔法阵微光：放慢旋速 + 6 枚实心菱形晶粒向中心实心核收束
+      if (isHd) {
+        const mr = Math.round(K.lerp(15, 11, windP) * sc);
+        K.fillBayer(vCtx, fx.fromX - mr, fx.fromY - 3, mr * 2, 3, Math.round(5 + windP * 7), tone.mid);
+        vCtx.fillStyle = tone.hi; vCtx.fillRect(fx.fromX - mr + 2, fx.fromY - 2, Math.max(4, (mr - 2) * 2), 1);
+      }
       const r = Math.round(K.lerp(22, 5, K.easeOutCubic(windP)) * sc);
       const ang0 = windP * Math.PI * 0.85;
       for (let k = 0; k < 6; k++) {
         const a = ang0 + k * (Math.PI / 3);
         const ox = Math.round(fx.fromX + Math.cos(a) * r), oy = Math.round(atkMidY + Math.sin(a) * r * 0.78);
-        vCtx.fillStyle = pal.K0; vCtx.fillRect(ox - 2, oy - 1, 5, 3); vCtx.fillRect(ox - 1, oy - 2, 3, 5);
+        vCtx.fillStyle = rimCol; vCtx.fillRect(ox - 2, oy - 1, 5, 3); vCtx.fillRect(ox - 1, oy - 2, 3, 5);
         vCtx.fillStyle = k % 2 === 0 ? tone.hi : tone.mid; vCtx.fillRect(ox - 1, oy - 1, 3, 3);
         vCtx.fillStyle = pal.K3; vCtx.fillRect(ox, oy, 1, 1);
       }
@@ -4381,13 +5096,13 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       K.drawJaggedLine(vCtx, anchorX - tearW, 2, anchorX + tearW, 2, 6, 2, beat.beatSeed + Math.floor(windP * 16), tone.hi, 1);
       // CQ 地面落点预告菱形信标
       const br = Math.round(K.lerp(14, 6, K.easeOutCubic(windP)));
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(anchorX - br - 1, anchorY - 3, br * 2 + 3, 3);
+      vCtx.fillStyle = rimCol; vCtx.fillRect(anchorX - br - 1, anchorY - 3, br * 2 + 3, 3);
       vCtx.fillStyle = windP > 0.65 ? pal.K3 : tone.hi;
       vCtx.fillRect(anchorX - br, anchorY - 2, 4, 1); vCtx.fillRect(anchorX + br - 3, anchorY - 2, 4, 1);
       vCtx.fillStyle = tone.mid; vCtx.fillRect(anchorX - 1, anchorY - 3, 3, 3);
     } else if (kind === 'reticle_lock') {
       const r = Math.round(K.lerp(18, 8, K.easeOutCubic(windP))), col = windP > 0.72 ? pal.K3 : tone.hi;
-      vCtx.fillStyle = pal.K0;
+      vCtx.fillStyle = rimCol;
       vCtx.fillRect(anchorX - r - 1, tgtMidY - r - 1, 6, 3); vCtx.fillRect(anchorX - r - 1, tgtMidY - r - 1, 3, 6);
       vCtx.fillRect(anchorX + r - 4, tgtMidY - r - 1, 6, 3); vCtx.fillRect(anchorX + r - 1, tgtMidY - r - 1, 3, 6);
       vCtx.fillRect(anchorX - r - 1, tgtMidY + r - 1, 6, 3); vCtx.fillRect(anchorX - r - 1, tgtMidY + r - 4, 3, 6);
@@ -4400,11 +5115,22 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     } else if (kind === 'stance_brace') {
       const dir = beat.side === 'ally' ? 1 : -1;
       const bw = Math.round(K.lerp(16, 11, K.easeOutCubic(windP)));
-      // 沉身蓄架：脚下实心 K0 描边压迫踏座 + 逐渐蓄力缩小的薄侧菱形环（◇）
-      vCtx.fillStyle = pal.K0; vCtx.fillRect(fx.fromX - bw - 1, fx.fromY - 3, bw * 2 + 3, 4);
+      // 沉身蓄架：脚下实心描边压迫踏座 + 踏步尘烟 + 武器亮芒星闪
+      vCtx.fillStyle = rimCol; vCtx.fillRect(fx.fromX - bw - 1, fx.fromY - 3, bw * 2 + 3, 4);
       vCtx.fillStyle = tone.dark; vCtx.fillRect(fx.fromX - bw, fx.fromY - 2, bw * 2 + 1, 2);
       vCtx.fillStyle = windP > 0.65 ? pal.K3 : tone.hi; vCtx.fillRect(fx.fromX - bw + 2, fx.fromY - 2, Math.max(2, bw * 2 - 3), 1);
-      // 逐渐收束的薄侧菱形环（高窄侧视透视，K0 描边 + 亮色单像素环）
+      if (isHd) {
+        // 踏步起尘粒子（增强 CQ 冲锋发力感）
+        for (let d = 0; d < 3; d++) {
+          const dp = K.clamp((windP - d * 0.14) / 0.72, 0, 1);
+          if (dp <= 0 || dp >= 1) continue;
+          const dx = Math.round(fx.fromX - dir * (6 + dp * (8 + d * 4)));
+          const dy = Math.round(fx.fromY - 2 - Math.sin(dp * Math.PI) * (3 + d));
+          vCtx.fillStyle = rimCol; vCtx.fillRect(dx - 1, dy - 1, 4, 3);
+          vCtx.fillStyle = d === 0 ? pal.K3 : pal.K2; vCtx.fillRect(dx, dy, 2, 1);
+        }
+      }
+      // 逐渐收束的薄侧菱形环（高窄侧视透视，描边 + 亮色单像素环）
       const gx = Math.round(fx.fromX + dir * 11), gy = atkMidY - 1;
       const shrink = K.easeOutCubic(windP);
       const rx = Math.max(2, Math.round(K.lerp(9, 2, shrink)));
@@ -4412,14 +5138,14 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
       const pts = [[gx, gy - ry], [gx + rx, gy], [gx, gy + ry], [gx - rx, gy]];
       for (let i = 0; i < 4; i++) {
         const a = pts[i], b = pts[(i + 1) % 4];
-        K.drawCenteredPxLine(vCtx, a[0], a[1], b[0], b[1], pal.K0, 3);
+        K.drawCenteredPxLine(vCtx, a[0], a[1], b[0], b[1], rimCol, 3);
       }
       const ringCol = windP > 0.72 ? pal.K3 : tone.hi;
       for (let i = 0; i < 4; i++) {
         const a = pts[i], b = pts[(i + 1) % 4];
         K.drawPxLine(vCtx, a[0], a[1], b[0], b[1], i < 2 ? ringCol : tone.mid, 1);
       }
-      if (windP > 0.76) K.drawPixelSpark(vCtx, gx, gy, 3, pal.K3, pal.K0);
+      if (windP > 0.68) K.drawPixelSpark(vCtx, gx, gy, windP > 0.85 ? 4 : 3, pal.K3, rimCol);
     } else if (kind === 'pulse_charge') {
       // 弦力/魔压：紧贴人物卡后侧竖立的木刻刻度蓄力导柱（自下而上顺滑充能，窄屏自动内收/夹紧防切边）
       const dir = beat.side === 'ally' ? 1 : -1;
@@ -5124,16 +5850,30 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     const fullW = K.clamp(contentW + 14, Math.min(110, w - 12), Math.max(110, w - 12)), barH = slimW ? 16 : 20, curW = Math.max(22, Math.round(K.lerp(22, fullW, openAmt)));
     const cx = Math.round(w * 0.5), bx = cx - Math.round(curW / 2), barY = Math.round(K.lerp(2, slimW ? 14 : 18, openAmt));
     const accent = isFoeTurn ? pal.RED : (beat.isAssist ? pal.GREEN : tone);
+    const isHd = isHd2dPal(pal);
     ctx.globalAlpha = K.clamp(openAmt * 1.4, 0, 1);
-    ctx.fillStyle = 'rgba(0,0,0,0.62)'; ctx.fillRect(bx + 2, barY + 2, curW, barH);
-    ctx.fillStyle = pal.K0; ctx.fillRect(bx - 1, barY - 1, curW + 2, barH + 2);
-    ctx.fillStyle = pal.K1; ctx.fillRect(bx + 1, barY + 1, curW - 2, barH - 2);
-    ctx.fillStyle = pal.K0; ctx.fillRect(bx + 2, barY + 2, curW - 4, barH - 4);
-    ctx.fillStyle = accent.mid; ctx.fillRect(bx, barY, curW, 1); ctx.fillRect(bx, barY + barH - 1, curW, 1);
-    ctx.fillRect(bx, barY + 1, 3, barH - 2); ctx.fillRect(bx + curW - 3, barY + 1, 3, barH - 2);
+    if (isHd) {
+      const hw = pal.hd2d && pal.hd2d.standee && pal.hd2d.standee.heroWood;
+      const goldMid = (hw && hw.frameMid) || pal.GOLD.mid;
+      const goldHi = (hw && hw.rivet) || pal.GOLD.hi;
+      ctx.fillStyle = 'rgba(12,10,24,0.52)'; ctx.fillRect(bx + 2, barY + 2, curW, barH);
+      ctx.fillStyle = 'rgba(18,16,34,0.90)'; ctx.fillRect(bx, barY, curW, barH);
+      ctx.fillStyle = goldMid; ctx.fillRect(bx, barY, curW, 1); ctx.fillRect(bx, barY + barH - 1, curW, 1);
+      ctx.fillStyle = accent.mid; ctx.fillRect(bx, barY + 1, 2, barH - 2); ctx.fillRect(bx + curW - 2, barY + 1, 2, barH - 2);
+      ctx.fillStyle = goldHi;
+      ctx.fillRect(bx, barY, 1, 1); ctx.fillRect(bx + curW - 1, barY, 1, 1);
+      ctx.fillRect(bx, barY + barH - 1, 1, 1); ctx.fillRect(bx + curW - 1, barY + barH - 1, 1, 1);
+    } else {
+      ctx.fillStyle = 'rgba(0,0,0,0.62)'; ctx.fillRect(bx + 2, barY + 2, curW, barH);
+      ctx.fillStyle = pal.K0; ctx.fillRect(bx - 1, barY - 1, curW + 2, barH + 2);
+      ctx.fillStyle = pal.K1; ctx.fillRect(bx + 1, barY + 1, curW - 2, barH - 2);
+      ctx.fillStyle = pal.K0; ctx.fillRect(bx + 2, barY + 2, curW - 4, barH - 4);
+      ctx.fillStyle = accent.mid; ctx.fillRect(bx, barY, curW, 1); ctx.fillRect(bx, barY + barH - 1, curW, 1);
+      ctx.fillRect(bx, barY + 1, 3, barH - 2); ctx.fillRect(bx + curW - 3, barY + 1, 3, barH - 2);
+    }
     const progW = Math.max(2, Math.round(Math.max(0, curW - 8) * K.clamp(beatT / endT, 0, 1)));
     ctx.fillStyle = pal.K1; ctx.fillRect(bx + 4, barY + barH - 3, Math.max(0, curW - 8), 1);
-    ctx.fillStyle = accent.mid; ctx.fillRect(bx + 4, barY + barH - 3, progW, 1);
+    ctx.fillStyle = accent.hi; ctx.fillRect(bx + 4, barY + barH - 3, progW, 1);
     if (curW > 42) {
       ctx.save(); ctx.beginPath(); ctx.rect(bx + 4, barY + 1, curW - 8, barH - 4); ctx.clip();
       const textY = barY + Math.round((barH - 2) * 0.5); let cursorX = bx + Math.max(6, Math.round((curW - contentW) * 0.5));
@@ -5354,7 +6094,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     }
 
     const getPose = (side, idx, unit) => {
-      const isLow = unit.baselineLow; const p = { dx: 0, liftY: isLow ? 1 : 0, hitFlash: false, hitFlashTint: pal.K3, isActive: false, afterDx: null, breath: Math.floor(tSec * (isLow ? 4.2 : 2.2) + idx) % 2 === 0 ? 0 : 1, glintPulse: Math.floor(tSec * 3.4 + (unit.seed & 7)) % 5 === 0, healSweepP: -1 };
+      const isLow = unit.baselineLow; const p = { dx: 0, liftY: isLow ? 1 : 0, hitFlash: false, hitFlashStage: 0, hitFlashTint: pal.K3, isActive: false, afterDx: null, breath: Math.floor(tSec * (isLow ? 4.2 : 2.2) + idx) % 2 === 0 ? 0 : 1, glintPulse: Math.floor(tSec * 3.4 + (unit.seed & 7)) % 5 === 0, healSweepP: -1 };
       if (!inActive) return p;
       const atkPreHp = side === 'ally' ? beat.pre.allyHp[idx] : beat.pre.foeHp[idx];
       const isAtk = (!beat.isDotTick && beat.side === side && beat.atkIdx === idx && atkPreHp > 0);
@@ -5396,11 +6136,14 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
           const wKnock = beat.artifact?.weaponWeight === 'heavy' ? 2 : (beat.artifact?.weaponWeight === 'light' ? -1 : 0);
           const knock = Math.max(1, Math.round((I.knock + wKnock) * moveScale * K.easeOutCubic(Math.min(1, hp * 1.6)) * (1 - Math.max(0, (hp - 0.58) / 0.42))));
           p.dx = -knock * uDir; p.liftY = (I.lift > 0 && hp < 0.34) ? -Math.max(1, Math.round(I.lift * moveScale)) : 0;
-          const flashDur = (isCrit || beat.shieldBroken || beat.vehicleBroken || I.tier >= 2) ? 0.11 : (I.tier >= 1 || beat.trueDmg ? 0.075 : 0.045);
+          const flashDur = (isCrit || beat.shieldBroken || beat.vehicleBroken || I.tier >= 2) ? 0.10 : (I.tier >= 1 || beat.trueDmg ? 0.07 : 0.045);
           const flashAge = beatT - hitCut;
           p.hitFlash = flashAge >= 0 && flashAge <= flashDur;
-          if (p.hitFlash && isHd && flashAge > flashDur * 0.48) {
-            p.hitFlashTint = beat.shieldBroken ? pal.CYAN.hi : (beat.trueDmg ? pal.VIOLET.hi : ((isCrit || I.tier >= 2) ? pal.GOLD.hi : pal.K3));
+          if (p.hitFlash) {
+            p.hitFlashStage = (isHd && flashAge > flashDur * 0.42) ? 2 : 1;
+            if (isHd && p.hitFlashStage === 2) {
+              p.hitFlashTint = beat.shieldBroken ? pal.CYAN.hi : (beat.trueDmg ? pal.VIOLET.hi : ((isCrit || I.tier >= 2) ? pal.GOLD.hi : pal.K3));
+            }
           }
         }
       }
@@ -5439,23 +6182,24 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         drawHeavyCarvedToken(vCtx, item.u, afterX, item.pos.y, item.hp, item.sh, item.vh, pal, { ditherLv: 6, liftY: item.pose.liftY, tSec, compact: isCompactStage, paletteId: palId });
       }
       const _atkKick = (item.pose.isActive && inActive && beatT >= cad.windEnd && beatT <= hitCut + 0.28) ? Math.sin(K.clamp((beatT - cad.windEnd) / Math.max(0.1, hitCut + 0.28 - cad.windEnd), 0, 1) * Math.PI) : 0;
+      const _atkWindP = (item.pose.isActive && inActive && beatT < cad.windEnd) ? K.clamp(beatT / Math.max(0.05, cad.windEnd), 0, 1) : 0;
       drawHeavyCarvedToken(vCtx, item.u, drawX, item.pos.y, item.hp, item.sh, item.vh, pal, {
-        bankOverlays, procOverlays, paletteId: palId, strikeKick: _atkKick, compact: isCompactStage,
-        ditherLv, isDowned, tSec, hitFlash: item.pose.hitFlash, hitFlashTint: item.pose.hitFlashTint, isActive: item.pose.isActive,
+        bankOverlays, procOverlays, paletteId: palId, strikeKick: _atkKick, windP: _atkWindP, compact: isCompactStage,
+        ditherLv, isDowned, tSec, hitFlash: item.pose.hitFlash, hitFlashStage: item.pose.hitFlashStage, hitFlashTint: item.pose.hitFlashTint, isActive: item.pose.isActive,
         liftY: item.pose.liftY, breath: item.pose.breath, glintPulse: item.pose.glintPulse,
         healSweepP: item.pose.healSweepP, healTone: tone, casualtyAnimP, casualtyCount: beat.swarmLoss
       });
       if (item.pose.isActive && ditherLv >= 16 && !isDowned) {
         // CQ 当前行动单位头顶跳动像素指针对（▼）+ 脚下高亮踏盘
         const bob = Math.floor(tSec * 7) % 2;
-        const ptrH = isHd ? (isCompactStage ? 48 : 53) : (isCompactStage ? 44 : 49);
+        const ptrH = isHd ? (isCompactStage ? 46 : 51) : (isCompactStage ? 44 : 49);
         const ax = drawX, ay = Math.max(11, Math.round(item.pos.y - ptrH + item.pose.liftY + bob));
         const aCol = item.u.side === 'foe' ? pal.RED : tone;
         const rimCol = isHd && pal.hd2d ? pal.hd2d.outline : pal.K0;
         fxCtx.fillStyle = rimCol; fxCtx.fillRect(ax - 3, ay - 1, 7, 3); fxCtx.fillRect(ax - 2, ay + 2, 5, 2); fxCtx.fillRect(ax - 1, ay + 4, 3, 1);
         fxCtx.fillStyle = aCol.hi; fxCtx.fillRect(ax - 2, ay, 5, 1); fxCtx.fillRect(ax - 1, ay + 1, 3, 1);
         fxCtx.fillStyle = pal.K3; fxCtx.fillRect(ax, ay + 2, 1, 1);
-        K.fillBayer(vCtx, Math.max(2, ax - 15), Math.round(item.pos.y) - 1, 30, 2, 11, aCol.hi);
+        K.fillBayer(vCtx, Math.max(2, ax - 13), Math.round(item.pos.y) - 1, 26, 2, 11, aCol.hi);
       }
       if (ditherLv >= 16) WA.invoke('drawUnitOverlay', fxCtx, { unit: item.u, cx: drawX, groundY: item.pos.y + item.pose.liftY, hp: item.hp, isActive: item.pose.isActive, tSec, pal, K });
     }
@@ -5475,7 +6219,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         const windP = beatT < cad.windEnd ? K.clamp(beatT / Math.max(0.05, cad.windEnd), 0, 1) : -1;
         const preP = beatT < hitCut ? K.clamp((beatT - 0.08) / Math.max(0.08, hitCut - 0.08), 0, 1) : 1;
 
-        // 全屏强调：全彩模式走《八方旅人》暗角聚光 + 破盾裂芒；黑白皮肤保留经典单色破屏玻璃
+        // 全屏强调：全彩模式走《八方旅人》暗角聚光 + 全彩晶化破屏/斜向裂空斩痕（彻底无上下黑边）；黑白皮肤保留经典单色破屏玻璃
         const isExecuteEmph = beat.killed || I.tier >= 3;
         const isTrueEmph = beat.trueDmg;
         const isBreakEmph = beat.shieldBroken || beat.vehicleBroken;
@@ -5499,39 +6243,29 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
                   ? matTone
                   : (beat.side === 'foe' ? pal.RED : ((isCrit || isExecuteEmph) ? pal.GOLD : tone)))));
           const subTone = (isTrueEmph && isExplicitElemMat) ? matTone : eTone;
-          const cy = defPos.y - 22;
+          const cy = defPos.y - 20;
 
           if (isHd) {
-            // 全彩 HD-2D 暗角聚光量化标尺（ART_DIRECTION.md §5.2：标准 0.12 / 重斩·AOE 0.24 / 暴击·破盾 0.36 / 斩杀 0.45+电影遮幅）
+            // 全彩 HD-2D 暗角聚光（彻底无上下黑边，中心通透不糊脸）
             const env = ep < 0.22 ? K.easeOutExpo(ep / 0.22) : K.clamp(1 - (ep - 0.22) / 0.78, 0, 1);
-            const peakStrength = isExecuteEmph ? 0.45 : ((isBreakEmph || isCrit || isTrueEmph) ? 0.36 : ((isHeavyEmph || beat.isAoe) ? 0.24 : 0.12));
+            const peakStrength = isExecuteEmph ? 0.44 : ((isBreakEmph || isCrit || isTrueEmph) ? 0.34 : ((isHeavyEmph || beat.isAoe) ? 0.22 : 0.12));
             hd2dSpotCfg = {
               vx: defPos.x,
               vy: cy,
               strength: peakStrength * env,
-              accentHex: eTone.hi,
-              letterboxPx: isExecuteEmph ? Math.max(4, Math.round((isNarrowStage ? 6 : 9) * env)) : 0
+              accentHex: eTone.hi
             };
-            // 暴击 / 破盾 / 斩杀：附带双层扩张冲击环 + 棱晶碎屑飞溅（绝不盖灰白玻璃块糊住前景）
+            // 暴击 / 破盾 / 斩杀：全彩晶化破屏 + 斜向裂空斩痕 + 双层扩张冲击环（超越原版破屏爆发张力且零灰底污脏）
             if (isExecuteEmph || isBreakEmph || isCrit) {
-              K.drawShockRing(fxCtx, defPos.x, defPos.y - 2, Math.round((isExecuteEmph ? 30 : 24) * sc), Math.round(7 * sc), ep, pal, eTone);
+              const snapDir = defPos.x >= atkPos.x ? 1 : -1;
+              const execTier = beat.killed ? 2 : (isExecuteEmph ? 1 : 0);
+              drawHd2dShatterSlash(fxCtx, vw, vh, defPos.x, cy, ep, execTier, isBreakEmph, snapDir, beat.beatSeed, pal, eTone, moveScale);
+              K.drawShockRing(fxCtx, defPos.x, defPos.y - 2, Math.round((isExecuteEmph ? 32 : 24) * sc), Math.round(7 * sc), ep, pal, eTone);
               if (ep < 0.55) {
-                K.drawShockRing(fxCtx, defPos.x, defPos.y - 2, Math.round((isExecuteEmph ? 18 : 14) * sc), Math.round(4 * sc), ep / 0.55, pal, pal.GOLD);
+                K.drawShockRing(fxCtx, defPos.x, defPos.y - 2, Math.round((isExecuteEmph ? 19 : 14) * sc), Math.round(4 * sc), ep / 0.55, pal, pal.GOLD);
               }
               if (ep < 0.32) {
-                K.drawPixelSpark(fxCtx, defPos.x, cy, Math.round((isExecuteEmph ? 9 : 7) * sc * (1 - ep / 0.32) + 2), pal.K3, eTone.rim || pal.K0);
-              }
-              const snapDir = defPos.x >= atkPos.x ? 1 : -1;
-              const spRng = K.makeRng((beat.beatSeed ^ 0x5f3759df) >>> 0);
-              const spCount = isExecuteEmph ? 14 : 10;
-              const sprayP = K.easeOutExpo(K.clamp(ep / 0.75, 0, 1));
-              for (let s = 0; s < spCount; s++) {
-                const ang = (snapDir > 0 ? 0 : Math.PI) + (spRng() - 0.5) * 1.65;
-                const spd = (18 + spRng() * 44) * moveScale;
-                const px = Math.round(defPos.x + Math.cos(ang) * spd * sprayP);
-                const py = Math.round(cy + Math.sin(ang) * spd * 0.62 * sprayP + ep * ep * 12 * moveScale);
-                if (px < 2 || px > vw - 3 || py < 2 || py > vh - 3) continue;
-                K.drawSolidDiamond(fxCtx, px, py, s % 3 === 0 ? 2 : 1, pal, s % 2 === 0 ? (eTone.core || pal.K3) : eTone.hi, eTone.mid);
+                K.drawPixelSpark(fxCtx, defPos.x, cy, Math.round((isExecuteEmph ? 10 : 7) * sc * (1 - ep / 0.32) + 2), pal.K3, eTone.rim || pal.K0);
               }
             }
           } else if (isExecuteEmph || isBreakEmph) {
@@ -5876,7 +6610,7 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
     }
     ctx.restore();
 
-    // === Layer 6：八方旅人式电影暗角聚光（聚焦受击点，中心透明绝不糊脸） ===
+    // === Layer 6：八方旅人式电影暗角聚光（聚焦受击点，中心透明绝不糊脸，彻底无上下黑边） ===
     if (isHd && hd2dSpotCfg && hd2dSpotCfg.strength > 0.01) {
       drawHd2dImpactSpotlight(
         ctx, w, h,
@@ -5884,7 +6618,6 @@ const COMBAT_MODULE = ((K, V, P, WA, A) => {
         oy + hd2dSpotCfg.vy * 2 + shakeY * 2,
         hd2dSpotCfg.strength,
         hd2dSpotCfg.accentHex,
-        hd2dSpotCfg.letterboxPx,
         pal
       );
     }

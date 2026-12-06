@@ -421,9 +421,23 @@ function drawCornerBadge(ctx, text, pal, tone, maxW = null) {
     measuredW = Math.min(maxTextW, Math.ceil(ctx.measureText(displayTxt).width));
   }
   const tw = hasCap ? Math.min(Math.floor(maxW), measuredW + 8) : (measuredW + 8);
-  ctx.fillStyle = pal.K0; ctx.fillRect(4, 4, tw, 12);
-  ctx.strokeStyle = tone ? tone.mid : pal.K2; ctx.lineWidth = 1; ctx.strokeRect(4.5, 4.5, tw - 1, 11);
-  ctx.fillStyle = tone ? tone.hi : pal.K3; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const fullCol = isFullColorPal(pal);
+  if (fullCol) {
+    const hw = pal.hd2d && pal.hd2d.standee && pal.hd2d.standee.heroWood;
+    const frameCol = (hw && hw.frameMid) || (tone ? tone.mid : pal.GOLD.mid);
+    const rivetCol = (hw && hw.rivet) || pal.GOLD.hi;
+    ctx.fillStyle = 'rgba(18,16,34,0.86)'; ctx.fillRect(4, 4, tw, 12);
+    ctx.fillStyle = tone ? tone.mid : frameCol; ctx.fillRect(4, 4, 2, 12);
+    ctx.strokeStyle = frameCol; ctx.lineWidth = 1; ctx.strokeRect(4.5, 4.5, tw - 1, 11);
+    ctx.fillStyle = rivetCol;
+    ctx.fillRect(4, 4, 1, 1); ctx.fillRect(4 + tw - 1, 4, 1, 1);
+    ctx.fillRect(4, 15, 1, 1); ctx.fillRect(4 + tw - 1, 15, 1, 1);
+    ctx.fillStyle = pal.K3; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  } else {
+    ctx.fillStyle = pal.K0; ctx.fillRect(4, 4, tw, 12);
+    ctx.strokeStyle = tone ? tone.mid : pal.K2; ctx.lineWidth = 1; ctx.strokeRect(4.5, 4.5, tw - 1, 11);
+    ctx.fillStyle = tone ? tone.hi : pal.K3; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  }
   if (maxTextW !== null) ctx.fillText(displayTxt, 8, 10.5, maxTextW);
   else ctx.fillText(displayTxt, 8, 10.5);
   ctx.restore();
@@ -612,8 +626,21 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
       ctx.fillStyle = '#5c5273'; ctx.fillRect(cx - 5, horizonY - 5, 10, 1);
       const midX = cx + (colStep >> 1);
       if (midX < vw - 10) {
-        ctx.fillStyle = '#171321'; ctx.fillRect(midX - 7, 12, 14, horizonY - 12);
-        fillBayer(ctx, midX - 6, 13, 12, horizonY - 14, 5, '#251e33');
+        // 拱形彩绘/格棂高窗或挂毯壁灯
+        const isWin = (cx / colStep) % 2 === 0;
+        ctx.fillStyle = '#171321'; ctx.fillRect(midX - 7, 11, 14, horizonY - 11);
+        if (isWin && atmo !== 'war') {
+          const winGlass = atmo === 'day' ? '#6d8eb5' : (atmo === 'dusk' ? '#9e625c' : '#2d436e');
+          const winHi = atmo === 'day' ? '#b8d7f0' : (atmo === 'dusk' ? '#e8a47c' : '#5878ad');
+          ctx.fillStyle = winGlass; ctx.fillRect(midX - 5, 13, 10, horizonY - 16);
+          ctx.fillStyle = winHi; ctx.fillRect(midX - 4, 14, 3, horizonY - 19);
+          ctx.fillStyle = '#252033'; ctx.fillRect(midX - 1, 13, 2, horizonY - 16); ctx.fillRect(midX - 5, 19, 10, 1);
+          drawSoftLightPool(ctx, midX, 18, 16, winHi, 0.22);
+        } else {
+          // 复古丝绒挂毯 + 暖壁灯
+          ctx.fillStyle = '#5c2635'; ctx.fillRect(midX - 4, 13, 8, Math.min(14, horizonY - 15));
+          ctx.fillStyle = '#c49442'; ctx.fillRect(midX - 4, 13, 8, 1); ctx.fillRect(midX - 1, 15, 2, 7);
+        }
         drawSoftLightPool(ctx, midX, 15, 16, spec.warmGlow, 0.36);
         ctx.fillStyle = '#3d3028'; ctx.fillRect(midX - 1, 18, 3, 4);
         ctx.fillStyle = spec.warmGlow; ctx.fillRect(midX - 2, 15, 5, 3);
@@ -638,12 +665,12 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
     if (atmo === 'night') {
       // 清冽星点与柔晕弯月（平滑径向月晕 + 锐利像素月牙）
       const moonX = Math.round(vw * 0.72), moonY = Math.max(7, Math.round(horizonY * 0.30));
-      drawSoftLightPool(ctx, moonX, moonY, 15, '#9ec2ff', 0.28);
-      drawSoftLightPool(ctx, moonX, moonY, 7, '#e8f4ff', 0.32);
+      drawSoftLightPool(ctx, moonX, moonY, 17, '#9ec2ff', 0.30);
+      drawSoftLightPool(ctx, moonX, moonY, 8, '#e8f4ff', 0.34);
       ctx.fillStyle = '#e8f1ff'; ctx.fillRect(moonX - 2, moonY - 2, 4, 4);
       ctx.fillStyle = '#fff9e6'; ctx.fillRect(moonX - 1, moonY - 2, 3, 3);
       ctx.fillStyle = s[0]; ctx.fillRect(moonX + 1, moonY - 2, 2, 2);
-      const starCnt = Math.min(24, Math.max(12, Math.floor(vw / 12)));
+      const starCnt = Math.min(26, Math.max(12, Math.floor(vw / 11)));
       for (let i = 0; i < starCnt; i++) {
         const sx = (i * 37 + (seed % 53)) % vw;
         const sy = 2 + ((i * 19 + (seed % 17)) % Math.max(5, horizonY - 12));
@@ -656,10 +683,10 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
       const cloudTop = atmo === 'day' ? '#f7f6ee' : '#ffd8a8';
       const cloudMid = atmo === 'day' ? '#dce8f0' : '#d68f78';
       const cloudBot = atmo === 'day' ? '#9cb9d4' : '#7b5570';
-      const cCnt = Math.max(3, Math.floor(vw / 58));
+      const cCnt = Math.max(3, Math.floor(vw / 56));
       for (let i = 0; i < cCnt; i++) {
         const cx = Math.round(((i + 0.35 + (rng() - 0.5) * 0.24) / cCnt) * vw);
-        const cy = 6 + Math.floor(rng() * Math.max(5, horizonY * 0.38));
+        const cy = 5 + Math.floor(rng() * Math.max(5, horizonY * 0.38));
         const cw = 18 + Math.floor(rng() * 18);
         fillBayer(ctx, cx - (cw >> 1) - 1, cy + 2, cw + 2, 2, 6, cloudBot);
         ctx.fillStyle = cloudMid; ctx.fillRect(cx - (cw >> 1), cy + 1, cw, 2);
@@ -676,62 +703,73 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
 
     // === L1：远景空气透视剪影层（双层低对比度远山 / 远林） ===
     for (let x = 0; x < vw; x += 2) {
-      const n1 = Math.sin(x * 0.030 + (seed & 15) * 0.7) * 0.5 + 0.5;
-      const n2 = Math.sin(x * 0.072 + (seed & 31) * 0.4) * 0.5 + 0.5;
-      const farH = Math.round(5 + (biome === 'mountain' ? 15 : (biome === 'forest' ? 10 : 11)) * (n1 * 0.65 + n2 * 0.35));
+      const n1 = Math.sin(x * 0.028 + (seed & 15) * 0.7) * 0.5 + 0.5;
+      const n2 = Math.sin(x * 0.068 + (seed & 31) * 0.4) * 0.5 + 0.5;
+      const farH = Math.round(6 + (biome === 'mountain' ? 16 : (biome === 'forest' ? 11 : 12)) * (n1 * 0.62 + n2 * 0.38));
       ctx.fillStyle = spec.far;
       ctx.fillRect(x, horizonY - farH, 2, farH);
-      const nearH = Math.round(3 + (biome === 'mountain' ? 10 : 7) * (Math.sin(x * 0.055 + 1.4 + (seed & 7)) * 0.5 + 0.5));
+      const nearH = Math.round(3 + (biome === 'mountain' ? 10 : 7) * (Math.sin(x * 0.052 + 1.4 + (seed & 7)) * 0.5 + 0.5));
       ctx.fillStyle = spec.farNear;
       ctx.fillRect(x, horizonY - nearH, 2, nearH);
     }
 
-    // === L2：中景生态地标层（5 大生态各具故事感，避让过亮噪点） ===
+    // === L2：中景八方旅人微缩沙盘地标层（丰富工艺道具，保持低对比度不抢主角） ===
     const cnt = 6 + (seed % 3);
+    const ruinCols = [];
     for (let i = 0; i < cnt; i++) {
-      const px = Math.round(((i + 0.5) / cnt) * vw + (rng() - 0.5) * 8);
-      const ph = 11 + Math.floor(rng() * Math.max(7, horizonY - 14));
+      const px = Math.round(((i + 0.5) / cnt) * vw + (rng() - 0.5) * 7);
+      const ph = 12 + Math.floor(rng() * Math.max(7, horizonY - 14));
       if (biome === 'forest') {
-        // 双层深浅松针林冠 + 暗夜挂灯木柱暖光池
+        // 三层深浅松林 + 苔藓灌木 + 雕花木质路灯暖光池
         const trunkCol = isWarmLit ? '#261e29' : '#57463e';
-        const leafDark = isWarmLit ? '#132033' : '#325245';
-        const leafMid  = isWarmLit ? '#1f334a' : '#476e59';
-        const leafHi   = isWarmLit ? '#355070' : '#6c9474';
+        const leafDark = isWarmLit ? '#132033' : '#2e4d41';
+        const leafMid  = isWarmLit ? '#1f334a' : '#446b56';
+        const leafHi   = isWarmLit ? '#3a577a' : '#6f9976';
+        // 远排暗影小树衬托立体林深
+        ctx.fillStyle = leafDark; ctx.fillRect(px - 8, horizonY - 7, 7, 7); ctx.fillRect(px - 6, horizonY - 10, 3, 3);
         ctx.fillStyle = trunkCol; ctx.fillRect(px - 1, horizonY - 8, 3, 8);
         const tiers = 4 + (i % 2);
         for (let t = 0; t < tiers; t++) {
-          const tw = Math.max(4, 16 - t * 3), ty = horizonY - 6 - t * 4;
+          const tw = Math.max(4, 17 - t * 3), ty = horizonY - 6 - t * 4;
           ctx.fillStyle = leafDark; ctx.fillRect(px - (tw >> 1), ty - 3, tw, 4);
           ctx.fillStyle = leafMid; ctx.fillRect(px - (tw >> 1) + 1, ty - 3, Math.max(2, tw - 3), 2);
-          ctx.fillStyle = leafHi; ctx.fillRect(px - (tw >> 1) + 1, ty - 3, Math.max(1, Math.floor(tw * 0.45)), 1);
+          ctx.fillStyle = leafHi; ctx.fillRect(px - (tw >> 1) + 1, ty - 3, Math.max(1, Math.floor(tw * 0.48)), 1);
         }
-        if (isWarmLit && (i === 1 || i === cnt - 2)) {
-          const lx = px + (i === 1 ? 9 : -9), ly = horizonY - 9;
-          drawSoftLightPool(ctx, lx - 1, ly + 2, 16, spec.warmGlow, 0.42);
-          drawSoftLightPool(ctx, lx - 1, ly + 2, 7, spec.warmHi, 0.38);
-          ctx.fillStyle = '#382722'; ctx.fillRect(lx, ly, 1, 9); ctx.fillRect(lx - 2, ly, 3, 1);
-          ctx.fillStyle = spec.warmHi; ctx.fillRect(lx - 2, ly + 1, 3, 3);
-          ctx.fillStyle = spec.warmCore; ctx.fillRect(lx - 1, ly + 2, 1, 1);
-          warmPools.push({ x: lx - 1, r: 16 });
+        // 林底苔藓灌木簇
+        ctx.fillStyle = leafMid; ctx.fillRect(px - 6, horizonY - 2, 5, 2); ctx.fillRect(px + 3, horizonY - 2, 4, 2);
+        ctx.fillStyle = leafHi; ctx.fillRect(px - 5, horizonY - 2, 2, 1);
+        if (i === 1 || i === cnt - 2) {
+          const lx = px + (i === 1 ? 10 : -10), ly = horizonY - 10;
+          if (isWarmLit) {
+            drawSoftLightPool(ctx, lx - 1, ly + 2, 17, spec.warmGlow, 0.44);
+            drawSoftLightPool(ctx, lx - 1, ly + 2, 7, spec.warmHi, 0.40);
+            warmPools.push({ x: lx - 1, r: 17 });
+          }
+          ctx.fillStyle = '#382722'; ctx.fillRect(lx, ly, 1, 10); ctx.fillRect(lx - 2, ly, 3, 1);
+          ctx.fillStyle = isWarmLit ? spec.warmHi : '#8ca0a8'; ctx.fillRect(lx - 2, ly + 1, 3, 3);
+          if (isWarmLit) { ctx.fillStyle = spec.warmCore; ctx.fillRect(lx - 1, ly + 2, 1, 1); }
         }
       } else if (biome === 'town') {
-        // 精致木骨石砌尖顶镇屋（暖石墙 + 深木梁 + 双坡陶瓦/青石顶 + 暗夜暖窗）
+        // 精致欧陆微缩镇屋（双坡陶瓦/石板顶 + 烟囱 + 木骨梁 + 暖窗 + 小三角彩旗 + 街头铁灯）
         const bw = 15 + Math.floor(rng() * 7);
         const hBox = Math.min(horizonY - 9, ph);
-        const wallCol = atmo === 'day' ? '#c2b69f' : (atmo === 'dusk' ? '#8f6e6c' : '#262e47');
-        const wallShd = atmo === 'day' ? '#948a7c' : (atmo === 'dusk' ? '#634b57' : '#1a2033');
-        const beamCol = atmo === 'day' ? '#6e5c52' : (atmo === 'dusk' ? '#4a3542' : '#141929');
-        const roofCol = atmo === 'day' ? (i % 2 === 0 ? '#5c728a' : '#8c5c54') : (atmo === 'dusk' ? '#523c54' : '#1f2947');
-        const roofHi  = atmo === 'day' ? (i % 2 === 0 ? '#819ab3' : '#b37a6b') : (atmo === 'dusk' ? '#8c5f68' : '#364873');
+        const wallCol = atmo === 'day' ? '#c9bca5' : (atmo === 'dusk' ? '#8f6e6c' : '#262e47');
+        const wallShd = atmo === 'day' ? '#968c7d' : (atmo === 'dusk' ? '#634b57' : '#1a2033');
+        const beamCol = atmo === 'day' ? '#635147' : (atmo === 'dusk' ? '#4a3542' : '#141929');
+        const roofCol = atmo === 'day' ? (i % 2 === 0 ? '#58718c' : '#945b52') : (atmo === 'dusk' ? '#523c54' : '#1f2947');
+        const roofHi  = atmo === 'day' ? (i % 2 === 0 ? '#819cb8' : '#bd7d6c') : (atmo === 'dusk' ? '#8c5f68' : '#364873');
         const bx = px - (bw >> 1);
+        // 烟囱
+        if (i % 2 === 0) {
+          ctx.fillStyle = beamCol; ctx.fillRect(bx + bw - 4, horizonY - hBox - 7, 3, 5);
+          ctx.fillStyle = wallCol; ctx.fillRect(bx + bw - 4, horizonY - hBox - 7, 1, 4);
+        }
         ctx.fillStyle = wallShd; ctx.fillRect(bx, horizonY - hBox, bw, hBox);
         ctx.fillStyle = wallCol; ctx.fillRect(bx, horizonY - hBox, Math.max(4, bw - 3), hBox);
-        // 木骨横梁与角柱
         ctx.fillStyle = beamCol;
         ctx.fillRect(bx, horizonY - hBox, 1, hBox);
         ctx.fillRect(bx + bw - 1, horizonY - hBox, 1, hBox);
         if (hBox > 8) ctx.fillRect(bx, horizonY - Math.round(hBox * 0.5), bw, 1);
-        // 宽檐坡屋顶
         const roofH = 6 + (i % 2);
         for (let r = 0; r < roofH; r++) {
           const rw = Math.max(2, bw + 4 - r * 2);
@@ -739,24 +777,53 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
           ctx.fillStyle = roofHi; ctx.fillRect(px - (rw >> 1), horizonY - hBox - r, Math.max(1, rw >> 1), 1);
         }
         ctx.fillStyle = beamCol; ctx.fillRect(bx - 1, horizonY - hBox, bw + 2, 1);
-        for (let wy = horizonY - hBox + 3; wy < horizonY - 3; wy += 5) {
+        // 屋顶风向标/小彩旗
+        if (i === 1 || i === cnt - 2) {
+          const fy = horizonY - hBox - roofH - 3;
+          ctx.fillStyle = beamCol; ctx.fillRect(px, fy, 1, 4);
+          ctx.fillStyle = i === 1 ? '#c7564a' : '#4a85a8'; ctx.fillRect(px + 1, fy, 4, 2);
+        }
+        // 拱形门与格窗
+        ctx.fillStyle = beamCol; ctx.fillRect(px - 1, horizonY - 4, 3, 4);
+        for (let wy = horizonY - hBox + 3; wy < horizonY - 5; wy += 5) {
           const lit = isWarmLit && ((wy + i) % 2 === 0);
           if (lit) {
-            drawSoftLightPool(ctx, px - 1, wy + 1, 10, spec.warmGlow, 0.36);
+            drawSoftLightPool(ctx, px - 1, wy + 1, 11, spec.warmGlow, 0.38);
             ctx.fillStyle = spec.warmHi; ctx.fillRect(px - 2, wy, 3, 2);
             ctx.fillStyle = spec.warmCore; ctx.fillRect(px - 1, wy, 1, 2);
-            warmPools.push({ x: px - 1, r: 10 });
+            warmPools.push({ x: px - 1, r: 11 });
           } else {
-            ctx.fillStyle = atmo === 'day' ? '#51677d' : '#141929';
+            ctx.fillStyle = atmo === 'day' ? '#4d657d' : '#141929';
             ctx.fillRect(px - 2, wy, 3, 2);
+            if (atmo === 'day') { ctx.fillStyle = '#8aa8c2'; ctx.fillRect(px - 2, wy, 1, 1); }
+          }
+        }
+        // 街边铸铁路灯
+        if (i === 2 || i === cnt - 1) {
+          const lx = bx - 3, ly = horizonY - 9;
+          ctx.fillStyle = beamCol; ctx.fillRect(lx, ly, 1, 9); ctx.fillRect(lx - 1, ly, 3, 1);
+          if (isWarmLit) {
+            drawSoftLightPool(ctx, lx, ly + 1, 13, spec.warmGlow, 0.36);
+            ctx.fillStyle = spec.warmCore; ctx.fillRect(lx, ly + 1, 1, 2);
+            warmPools.push({ x: lx, r: 13 });
+          } else {
+            ctx.fillStyle = '#e8d8a8'; ctx.fillRect(lx, ly + 1, 1, 2);
           }
         }
       } else if (biome === 'castle') {
+        // 哥特垛口城墙 + 远景尖塔 + 垂挂绯红战旗 + 双层暖焰火盆
         const bw = 16;
-        const stDark = isWarmLit ? '#1a1e30' : '#4f586b';
-        const stMid  = isWarmLit ? '#29304a' : '#6f798c';
-        const stHi   = isWarmLit ? '#434f73' : '#96a0b3';
+        const stDark = isWarmLit ? '#1a1e30' : '#4b5569';
+        const stMid  = isWarmLit ? '#2a324d' : '#6c778c';
+        const stHi   = isWarmLit ? '#465378' : '#95a0b5';
         const bx = px - 8;
+        if (i % 3 === 1) {
+          // 远景尖顶堡塔
+          ctx.fillStyle = stDark; ctx.fillRect(px - 4, horizonY - ph - 9, 8, 9);
+          for (let r = 0; r < 5; r++) {
+            ctx.fillStyle = stMid; ctx.fillRect(px - (4 - r), horizonY - ph - 9 - r, Math.max(1, 9 - r * 2), 1);
+          }
+        }
         ctx.fillStyle = stDark; ctx.fillRect(bx, horizonY - ph, bw, ph);
         ctx.fillStyle = stMid; ctx.fillRect(bx + 1, horizonY - ph + 1, bw - 4, ph - 1);
         ctx.fillStyle = stHi; ctx.fillRect(bx, horizonY - ph, bw, 1);
@@ -764,15 +831,50 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
           ctx.fillStyle = stMid; ctx.fillRect(bx + c * 6, horizonY - ph - 3, 4, 3);
           ctx.fillStyle = stHi; ctx.fillRect(bx + c * 6, horizonY - ph - 3, 4, 1);
         }
+        // 城墙垂挂战旗
+        if (i % 2 === 1) {
+          ctx.fillStyle = isWarmLit ? '#7a2534' : '#9c3645';
+          ctx.fillRect(px - 2, horizonY - ph + 3, 4, Math.min(10, ph - 5));
+          ctx.fillStyle = '#d4a348'; ctx.fillRect(px - 2, horizonY - ph + 3, 4, 1); ctx.fillRect(px, horizonY - ph + 5, 1, 5);
+        }
         if (isWarmLit && i % 2 === 0) {
           const fy = horizonY - Math.min(ph - 4, 10);
-          drawSoftLightPool(ctx, px, fy + 1, 14, spec.warmGlow, 0.40);
+          drawSoftLightPool(ctx, px, fy + 1, 16, spec.warmGlow, 0.44);
+          ctx.fillStyle = '#2d2326'; ctx.fillRect(px - 2, fy + 3, 4, 2);
           ctx.fillStyle = spec.warmGlow; ctx.fillRect(px - 2, fy, 4, 3);
           ctx.fillStyle = spec.warmHi; ctx.fillRect(px - 1, fy - 1, 2, 3);
           ctx.fillStyle = spec.warmCore; ctx.fillRect(px, fy, 1, 1);
-          warmPools.push({ x: px, r: 14 });
-        } else {
+          warmPools.push({ x: px, r: 16 });
+        } else if (i % 2 === 0) {
           ctx.fillStyle = '#121524'; ctx.fillRect(px - 1, horizonY - Math.min(ph - 3, 9), 2, 5);
+        }
+      } else if (biome === 'plain') {
+        // 荒原：风化界碑、孤树/荆棘灌木与营地猎猎旗帜
+        const stDark = isWarmLit ? '#222133' : '#635d59';
+        const stLit  = isWarmLit ? '#444663' : '#999084';
+        if (i % 3 === 0) {
+          // 远景孤树/风蚀枯木
+          ctx.fillStyle = isWarmLit ? '#211c2b' : '#59483d';
+          ctx.fillRect(px, horizonY - ph, 2, ph);
+          ctx.fillRect(px - 5, horizonY - ph + 2, 6, 1); ctx.fillRect(px + 2, horizonY - ph + 4, 5, 1);
+          ctx.fillStyle = isWarmLit ? '#1a2e38' : '#576e4a';
+          ctx.fillRect(px - 7, horizonY - ph - 2, 13, 4);
+          ctx.fillStyle = isWarmLit ? '#2f4d57' : '#7b9464';
+          ctx.fillRect(px - 5, horizonY - ph - 3, 8, 2);
+        } else if (i % 3 === 1) {
+          // 古界碑与风中营旗
+          ctx.fillStyle = stDark; ctx.fillRect(px - 3, horizonY - 9, 6, 9);
+          ctx.fillStyle = stLit; ctx.fillRect(px - 3, horizonY - 9, 2, 9);
+          if (i === 1 || i === 4) {
+            ctx.fillStyle = '#4a3830'; ctx.fillRect(px + 5, horizonY - 13, 1, 13);
+            ctx.fillStyle = atmo === 'dusk' ? '#c96249' : '#b8853d';
+            ctx.fillRect(px + 6, horizonY - 12, 6, 3);
+            ctx.fillStyle = '#f0c76e'; ctx.fillRect(px + 6, horizonY - 12, 4, 1);
+          }
+        } else {
+          // 荒原岩丘
+          ctx.fillStyle = stDark; ctx.fillRect(px - 5, horizonY - 6, 10, 6);
+          ctx.fillStyle = stLit; ctx.fillRect(px - 4, horizonY - 7, 5, 3);
         }
       } else if (biome === 'mountain') {
         const snowLit = atmo === 'day' ? '#edf3f5' : (atmo === 'dusk' ? '#f5cba8' : '#7b93bf');
@@ -790,19 +892,29 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
           ctx.fillRect(px, horizonY - peakH + r, Math.max(1, rw - half), 1);
         }
       } else {
-        // ruins 古遗迹：风化断柱 + 覆苔残垣
+        // ruins 古遗迹：凹槽断柱 + 覆苔垂藤 + 残拱门 + 神秘微光
         const bw = 8 + (i % 4);
-        const colLit = atmo === 'day' ? '#bdb29b' : (atmo === 'dusk' ? '#8f6f6d' : '#3a4361');
-        const colMid = atmo === 'day' ? '#918775' : (atmo === 'dusk' ? '#664e57' : '#282f47');
-        const colShd = atmo === 'day' ? '#696259' : (atmo === 'dusk' ? '#473642' : '#1b2033');
+        const colLit = atmo === 'day' ? '#c2b69d' : (atmo === 'dusk' ? '#947370' : '#3d4766');
+        const colMid = atmo === 'day' ? '#948976' : (atmo === 'dusk' ? '#684f59' : '#2a324a');
+        const colShd = atmo === 'day' ? '#6a6258' : (atmo === 'dusk' ? '#473642' : '#1b2033');
+        const mossCol = isWarmLit ? '#2c4f4d' : '#5f8256';
+        const mossHi  = isWarmLit ? '#45756b' : '#85ab72';
         const bx = px - (bw >> 1);
         ctx.fillStyle = colShd; ctx.fillRect(bx, horizonY - ph, bw, ph);
         ctx.fillStyle = colMid; ctx.fillRect(bx, horizonY - ph, Math.max(3, bw - 2), ph);
         ctx.fillStyle = colLit; ctx.fillRect(bx, horizonY - ph, 2, ph);
+        // 柱身凹槽线与柱础
+        if (bw >= 8) { ctx.fillStyle = colShd; ctx.fillRect(bx + 3, horizonY - ph + 3, 1, ph - 5); }
+        ctx.fillStyle = colLit; ctx.fillRect(bx - 1, horizonY - 2, bw + 2, 2);
         drawPxLine(ctx, bx, horizonY - ph, bx + bw - 1, horizonY - ph + 3, colLit, 1);
-        ctx.fillStyle = isWarmLit ? '#2a4547' : '#658059';
+        // 覆苔与垂落青藤
+        ctx.fillStyle = mossCol;
         ctx.fillRect(bx + 1, horizonY - ph + 2, Math.max(2, bw - 3), 2);
-        if (isWarmLit && i === 2) {
+        ctx.fillRect(bx + 2, horizonY - ph + 4, 1, Math.min(7, ph - 5));
+        ctx.fillRect(bx + bw - 3, horizonY - ph + 3, 1, Math.min(5, ph - 5));
+        ctx.fillStyle = mossHi; ctx.fillRect(bx + 1, horizonY - ph + 2, 2, 1);
+        ruinCols.push({ x: px, topY: horizonY - ph, colMid, colLit });
+        if (isWarmLit && (i === 2 || i === cnt - 2)) {
           drawSoftLightPool(ctx, px, horizonY - 3, 14, spec.warmGlow, 0.38);
           ctx.fillStyle = spec.warmHi; ctx.fillRect(px - 1, horizonY - 4, 3, 2);
           ctx.fillStyle = spec.warmCore; ctx.fillRect(px, horizonY - 4, 1, 1);
@@ -810,18 +922,26 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
         }
       }
     }
+    // 古遗迹残破过梁连拱
+    if (biome === 'ruins' && ruinCols.length >= 2) {
+      const a = ruinCols[0], b = ruinCols[1];
+      const ly = Math.max(a.topY, b.topY) + 1;
+      if (b.x - a.x < 70 && ly < horizonY - 6) {
+        ctx.fillStyle = a.colMid; ctx.fillRect(a.x, ly, b.x - a.x, 3);
+        ctx.fillStyle = a.colLit; ctx.fillRect(a.x, ly, b.x - a.x, 1);
+      }
+    }
   }
 
-  // === L3：微俯视透视地面层（克制低饱和，石缝柔和不杂乱） ===
+  // === L3：微俯视透视地面层（八方箱庭精致地砖/草径纹理，压低对比度衬托前景） ===
   const floorH = vh - horizonY;
   ctx.fillStyle = gPal.far; ctx.fillRect(0, horizonY, vw, floorH);
   fillBayerBand(ctx, 0, horizonY + 2, vw, Math.round(floorH * 0.55), 3, 15, gPal.mid, 5);
   fillBayerBand(ctx, 0, horizonY + Math.round(floorH * 0.45), vw, Math.round(floorH * 0.55), 2, 15, gPal.near, 5);
 
-  // 透视石砖缝 / 草径纹理（低透明柔化，绝不抢前景风头）
   const midX = vw * 0.5;
   ctx.save();
-  ctx.globalAlpha = atmo === 'day' ? 0.28 : 0.42;
+  ctx.globalAlpha = atmo === 'day' ? 0.24 : 0.38;
   const rows = [horizonY + 6, horizonY + 14, horizonY + 24, horizonY + 35];
   for (const ly of rows) {
     if (ly < vh - 4) {
@@ -829,9 +949,9 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
     }
   }
   if (biome === 'forest') {
-    ctx.globalAlpha = 0.72;
-    for (let i = 0; i < 16; i++) {
-      const gx = Math.round(((i + 0.3) / 16) * vw + (rng() - 0.5) * 12);
+    ctx.globalAlpha = 0.65;
+    for (let i = 0; i < 20; i++) {
+      const gx = Math.round(((i + 0.25) / 20) * vw + (rng() - 0.5) * 11);
       const gy = horizonY + 4 + Math.floor(rng() * Math.max(6, floorH - 10));
       ctx.fillStyle = gPal.accent; ctx.fillRect(gx, gy, 3, 1);
       ctx.fillStyle = gPal.line; ctx.fillRect(gx + 1, gy - 1, 1, 1);
@@ -840,19 +960,30 @@ function renderHd2dBg(ctx, vw, vh, biome, atmo, indoor, seed, pal) {
     for (let i = -5; i <= 5; i++) {
       drawPxLine(ctx, midX + i * 16, horizonY + 2, midX + i * 38, vh - 4, gPal.line, 1);
     }
+    // 散落细腻石板微高光块（增加八方地面材质立体感）
+    ctx.globalAlpha = atmo === 'day' ? 0.22 : 0.18;
+    for (let i = 0; i < 14; i++) {
+      const sx = Math.round(rng() * (vw - 10)) + 4;
+      const sy = horizonY + 4 + Math.floor(rng() * Math.max(6, floorH - 11));
+      ctx.fillStyle = gPal.accent; ctx.fillRect(sx, sy, 4 + (i % 4), 1);
+    }
   }
   ctx.restore();
 
-  // 暗夜/烽火光源在地面上的暖光漫反射池
+  // 白天树影/阳光斑与暗夜暖灯漫反射池
+  if (atmo === 'day' && !indoor) {
+    drawSoftLightPool(ctx, Math.round(vw * 0.28), horizonY + 14, 24, '#fff4cc', 0.16);
+    drawSoftLightPool(ctx, Math.round(vw * 0.68), horizonY + 16, 22, '#fff4cc', 0.14);
+  }
   for (const wp of warmPools) {
-    drawSoftLightPool(ctx, wp.x, horizonY + 5, wp.r, spec.warmGlow, 0.26);
+    drawSoftLightPool(ctx, wp.x, horizonY + 6, wp.r, spec.warmGlow, 0.28);
   }
 
   // 平滑自然地平线薄雾过渡带（零生硬栅格横切线）
   ctx.save();
   const mistG = ctx.createLinearGradient(0, Math.max(0, horizonY - 8), 0, Math.min(vh, horizonY + 7));
   mistG.addColorStop(0, hexToRgbaStr(spec.mist, 0));
-  mistG.addColorStop(0.52, hexToRgbaStr(spec.mist, atmo === 'day' ? 0.36 : 0.28));
+  mistG.addColorStop(0.52, hexToRgbaStr(spec.mist, atmo === 'day' ? 0.34 : 0.28));
   mistG.addColorStop(1, hexToRgbaStr(spec.mist, 0));
   ctx.fillStyle = mistG;
   ctx.fillRect(0, Math.max(0, horizonY - 8), vw, 15);
@@ -879,29 +1010,29 @@ function drawHd2dAtmosphere(vCtx, vw, vh, horizonY, biome, atmo, indoor, tSec, s
   vCtx.fillRect(0, Math.max(2, horizonY - 6), vw, 12);
 
   // 2) 斜向丁达尔光束（仅在后景氛围层极低透明叠加，前景实体保持 100% 锐利）
-  const beamAlpha = clamp((spec.shaftAlpha || 0.09) * (atmo === 'day' ? 1.05 : pulse), 0.04, 0.13);
+  const beamAlpha = clamp((spec.shaftAlpha || 0.09) * (atmo === 'day' ? 1.15 : pulse), 0.04, 0.14);
   vCtx.fillStyle = spec.shaft;
   vCtx.globalAlpha = beamAlpha;
   const beams = indoor
     ? [{ x: vw * 0.24, w: 14 }, { x: vw * 0.56, w: 16 }, { x: vw * 0.80, w: 12 }]
     : (atmo === 'night'
       ? [{ x: vw * 0.62, w: 16 }, { x: vw * 0.76, w: 11 }]
-      : [{ x: vw * 0.16, w: 18 }, { x: vw * 0.48, w: 22 }, { x: vw * 0.76, w: 14 }]);
+      : [{ x: vw * 0.14, w: 19 }, { x: vw * 0.46, w: 24 }, { x: vw * 0.76, w: 15 }]);
   const slant = atmo === 'night' ? -18 : 22;
   for (const bm of beams) {
     const x0 = Math.round(bm.x + Math.sin(tSec * 0.6 + bm.x * 0.03) * 1.5);
     vCtx.beginPath();
     vCtx.moveTo(x0, 0);
     vCtx.lineTo(x0 + bm.w, 0);
-    vCtx.lineTo(x0 + bm.w + slant, horizonY + Math.round((vh - horizonY) * 0.62));
-    vCtx.lineTo(x0 + slant, horizonY + Math.round((vh - horizonY) * 0.62));
+    vCtx.lineTo(x0 + bm.w + slant, horizonY + Math.round((vh - horizonY) * 0.64));
+    vCtx.lineTo(x0 + slant, horizonY + Math.round((vh - horizonY) * 0.64));
     vCtx.closePath();
     vCtx.fill();
   }
   vCtx.restore();
 
-  // 3) 漂浮环境光尘 / 暗夜萤火与余烬微粒（1px 像素点，克制数量不杂乱）
-  const moteCnt = atmo === 'war' ? 10 : (atmo === 'night' ? 9 : 7);
+  // 3) 漂浮环境光尘 / 柔和 Bokeh 光斑与余烬微粒（严格位于 Layer 3 后景，绝不糊角色脸）
+  const moteCnt = atmo === 'war' ? 11 : (atmo === 'night' ? 10 : 9);
   for (let i = 0; i < moteCnt; i++) {
     const speedX = (i % 2 === 0 ? 4.5 : -3.2);
     const speedY = atmo === 'war' ? 11 : 4.2;
@@ -912,7 +1043,11 @@ function drawHd2dAtmosphere(vCtx, vw, vh, horizonY, biome, atmo, indoor, tSec, s
     const my = Math.round(rawY);
     const blink = (Math.sin(tSec * 3.8 + i * 2.3) + 1) * 0.5;
     if (blink < 0.25) continue;
-    vCtx.fillStyle = (i % 3 === 0) ? spec.moteA : spec.moteB;
+    const mCol = (i % 3 === 0) ? spec.moteA : spec.moteB;
+    if (i % 4 === 0 && blink > 0.55) {
+      drawSoftLightPool(vCtx, mx, my, 3, mCol, atmo === 'day' ? 0.22 : 0.30);
+    }
+    vCtx.fillStyle = mCol;
     vCtx.fillRect(mx, my, 1, 1);
   }
 }
