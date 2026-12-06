@@ -1,0 +1,70 @@
+name: Sync Audit Snapshot to Drive
+
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore:
+      - main
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Export and sync to Drive
+        env:
+          WEBHOOK_URL: ${{ secrets.GDRIVE_WEBHOOK_URL }}
+          SYNC_SECRET: ${{ secrets.GDRIVE_SYNC_SECRET }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          node -e '
+          const fs = require("fs");
+          const { execSync } = require("child_process");
+
+          const filesToRead = ["GEMINI.md"];
+          const shortSha = (process.env.COMMIT_SHA || "").slice(0, 7);
+          const meta = `# Audit Snapshot\n- Branch: ${process.env.BRANCH_NAME}\n- Commit: ${shortSha}\n- Time: ${new Date().toISOString()}\n\n`;
+
+          let diffText = "";
+          try {
+            const stat = execSync("git diff --stat origin/main...HEAD -- . \":!dist/\" \":!scratch/\"", { encoding: "utf8" });
+            const body = execSync("git diff origin/main...HEAD -- . \":!dist/\" \":!scratch/\"", { encoding: "utf8", maxBuffer: 20971520 });
+            diffText = meta + "## Diff Stat\n" + stat + "\n## Diff\n" + body;
+          } catch (e) {
+            diffText = meta + execSync("git show --stat HEAD", { encoding: "utf8" });
+          }
+
+          let docsText = meta;
+          for (const f of filesToRead) {
+            if (fs.existsSync(f)) {
+              docsText += "\n## " + f + "\n" + fs.readFileSync(f, "utf8") + "\n";
+            }
+          }
+
+          fetch(process.env.WEBHOOK_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              secret: process.env.SYNC_SECRET,
+              files: [
+                { name: "LATEST_DIFF.md", content: diffText },
+                { name: "LATEST_DOCS.md", content: docsText }
+              ]
+            }),
+            redirect: "follow"
+          })
+            .then(r => r.text())
+            .then(txt => {
+              const data = JSON.parse(txt);
+              if (!data.ok) throw new Error(data.error || "Sync failed");
+              console.log("OK:", data.count);
+            })
+            .catch(err => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
