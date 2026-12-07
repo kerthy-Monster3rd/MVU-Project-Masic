@@ -14,37 +14,115 @@ let _hostDoc = (() => {
 })();
 function setHostWindow(w) { if (w) { _hostWin = w; _hostDoc = w.document || _hostDoc; } }
 
+const LEGACY_MONO_IDS = new Set(['classic_mono', 'warm_ink', 'gb_slate']);
+
+function buildHd2dPalette(spec) {
+  const s = spec || {};
+  return {
+    name: s.name || 'HD-2D 全彩',
+    mode: 'hd2d_fullcolor',
+    // 向后兼容键（零 #000000 死黑，K0 为高纯度极暗冷紫收边）
+    K0: s.K0 || '#181425',
+    K1: s.K1 || '#2c2540',
+    K2: s.K2 || '#8c83a3',
+    K3: s.K3 || '#f7f1e1',
+    RED:    s.RED    || { hi: '#ffd4cc', mid: '#e24a53', dark: '#802336', outline: '#3b1523' },
+    GOLD:   s.GOLD   || { hi: '#fff4c4', mid: '#e6b245', dark: '#8c5a20', outline: '#3f2614' },
+    CYAN:   s.CYAN   || { hi: '#d6f8ff', mid: '#48b8dc', dark: '#1f5a7a', outline: '#152a42' },
+    GREEN:  s.GREEN  || { hi: '#d8ffdf', mid: '#48bd78', dark: '#206244', outline: '#142f26' },
+    VIOLET: s.VIOLET || { hi: '#f0d8ff', mid: '#a86ee8', dark: '#542d85', outline: '#271742' },
+    // 非纯黑材质收边色集
+    OUTLINE: s.OUTLINE || {
+      ink:   '#1e162b',
+      warm:  '#36201a',
+      cool:  '#17223a',
+      moss:  '#1b2d22',
+      stone: '#252436'
+    },
+    // MVU v8.1.0 属性轴 4 阶 Hue-Shifting 色带
+    ELEM_RAMPS: s.ELEM_RAMPS || {
+      fire:      { core: '#fff7d6', hi: '#ffb347', mid: '#e64935', dark: '#7a1f32', outline: '#381220' },
+      ice:       { core: '#f0fcff', hi: '#9cebff', mid: '#48a4db', dark: '#234a80', outline: '#162344' },
+      lightning: { core: '#f7fbff', hi: '#ffe96b', mid: '#569ef2', dark: '#30438a', outline: '#1a204a' },
+      poison:    { core: '#f0ffba', hi: '#8be04e', mid: '#38995a', dark: '#254a42', outline: '#172928' },
+      holy:      { core: '#fffdf2', hi: '#ffe57f', mid: '#e0a238', dark: '#8a5223', outline: '#3d2415' },
+      void:      { core: '#f7deff', hi: '#d678f2', mid: '#8638ba', dark: '#3f1c66', outline: '#1e1036' },
+      steel:     { core: '#f5f8ff', hi: '#c9d7e8', mid: '#7d8fa8', dark: '#414b66', outline: '#1f2336' }
+    },
+    // 桌游雕花立牌受光工艺材质（供 M2 消费）
+    STAND_MATS: s.STAND_MATS || {
+      hero_walnut:  { body: '#4a2e23', shade: '#2f1c18', bevel: '#7a4f38', trim: '#c99342', trimHi: '#ffe599', slot: '#21151c', outline: '#241418' },
+      ally_ivory:   { body: '#5a5669', shade: '#393647', bevel: '#8b879e', trim: '#b8cde0', trimHi: '#eff7ff', slot: '#242233', outline: '#1e1b2e' },
+      foe_obsidian: { body: '#2e2b3d', shade: '#1c1a29', bevel: '#4b4761', trim: '#787b94', trimHi: '#b4bad4', slot: '#161421', outline: '#151221' },
+      boss_crimson: { body: '#36202c', shade: '#20131d', bevel: '#5c3142', trim: '#b83d4b', trimHi: '#ff969e', slot: '#1a1019', outline: '#1f101a' }
+    },
+    // 八方旅人 HD-2D 四层微缩箱庭场景调色表（按 atmo × biome 自动映射，控制背景明度与饱和度不抢前景）
+    DIORAMA: s.DIORAMA || {
+      atmo: {
+        day:   { skyTop: '#3e6d9c', skyMid: '#689bc2', skyLow: '#b5cfe0', skyGlow: '#f2e4c2', cloudHi: '#f7f1e3', cloudLo: '#b9c9db', far1: '#6e87a8', far2: '#506788', farRim: '#c9dae6', haze: '#c4d6e0', beam: 'rgba(255,244,205,0.13)', light: '#ffda78', lightCore: '#fff6d1', groundTint: '#3e5446', vigTint: '#253147' },
+        dusk:  { skyTop: '#302b54', skyMid: '#6b4768', skyLow: '#c2705d', skyGlow: '#f0b26c', cloudHi: '#f5cfa0', cloudLo: '#8c5368', far1: '#594263', far2: '#3f2e4d', farRim: '#d99873', haze: '#b8766c', beam: 'rgba(255,196,120,0.14)', light: '#ffbd59', lightCore: '#fff0bd', groundTint: '#3d333b', vigTint: '#24182e' },
+        night: { skyTop: '#121830', skyMid: '#1d284a', skyLow: '#2d3b61', skyGlow: '#43537d', cloudHi: '#5b6c94', cloudLo: '#222d4d', far1: '#263254', far2: '#1b2440', farRim: '#6276a6', haze: '#2f3e66', beam: 'rgba(154,196,255,0.11)', light: '#ffaa44', lightCore: '#fff0b8', groundTint: '#1f283b', vigTint: '#101426' },
+        war:   { skyTop: '#241a26', skyMid: '#4a262f', skyLow: '#8a3936', skyGlow: '#d16b43', cloudHi: '#b56352', cloudLo: '#3d222b', far1: '#422630', far2: '#2e1b24', farRim: '#c46a4d', haze: '#6e3636', beam: 'rgba(255,134,76,0.13)', light: '#ff8a3d', lightCore: '#ffe29e', groundTint: '#2e2226', vigTint: '#1d1218' }
+      },
+      biomes: {
+        ruins:    { midDark: '#363b4d', midBase: '#565d70', midHi: '#8a91a3', accent: '#4d7a5c', accentHi: '#7da87e', groundA: '#4a4d5c', groundB: '#3a3d4d', groundLine: '#292b3b', groundHi: '#6b7082' },
+        forest:   { midDark: '#1f3636', midBase: '#2f544a', midHi: '#537d62', accent: '#614334', accentHi: '#8f674b', groundA: '#3b4f41', groundB: '#4d4137', groundLine: '#27362e', groundHi: '#647858' },
+        town:     { midDark: '#3d3442', midBase: '#695b66', midHi: '#9e8f94', accent: '#8f4641', accentHi: '#bd6c5e', groundA: '#54505e', groundB: '#444150', groundLine: '#2f2c3b', groundHi: '#787385' },
+        mountain: { midDark: '#333d54', midBase: '#52617d', midHi: '#889bb5', accent: '#d2e0eb', accentHi: '#f2f7fa', groundA: '#556075', groundB: '#434d63', groundLine: '#2c3447', groundHi: '#b8c9db' },
+        castle:   { midDark: '#262436', midBase: '#3f3d54', midHi: '#6c6a85', accent: '#8f2c3c', accentHi: '#c44b57', groundA: '#3d3c4f', groundB: '#2f2e40', groundLine: '#201f2e', groundHi: '#5c5b73' }
+      },
+      toneShift: s.toneShift || 0
+    }
+  };
+}
+
 const PALETTES = {
-  classic_mono: {
-    name: '黑白版画',
-    K0: '#08090c', K1: '#1e222a', K2: '#6b7280', K3: '#ecefe9',
-    RED:    { hi: '#ffd8dc', mid: '#d93848', dark: '#6e1824' },
-    GOLD:   { hi: '#fff3c4', mid: '#d9a441', dark: '#734c18' },
-    CYAN:   { hi: '#d6f5ff', mid: '#3ab4d6', dark: '#174e66' },
-    GREEN:  { hi: '#d6ffe4', mid: '#32b874', dark: '#165736' },
-    VIOLET: { hi: '#edd9ff', mid: '#9b6be0', dark: '#462573' }
-  },
-  warm_ink: {
-    name: '暖纸暗墨',
-    K0: '#0d0b09', K1: '#26201a', K2: '#7c7063', K3: '#f2ece1',
-    RED:    { hi: '#ffd6d0', mid: '#cf3c3c', dark: '#691b1b' },
-    GOLD:   { hi: '#fff0bd', mid: '#d49a35', dark: '#6e4914' },
-    CYAN:   { hi: '#d4f1f7', mid: '#3a9eb8', dark: '#184a59' },
-    GREEN:  { hi: '#d9f5dc', mid: '#45a665', dark: '#1c4f2e' },
-    VIOLET: { hi: '#ebd6f7', mid: '#8e63c9', dark: '#432569' }
-  },
-  gb_slate: {
-    name: '冷灰掌机',
-    K0: '#070a0d', K1: '#1a232b', K2: '#5f707d', K3: '#e4edf0',
-    RED:    { hi: '#ffd8de', mid: '#d93d54', dark: '#6b1a29' },
-    GOLD:   { hi: '#fff4c7', mid: '#d6a944', dark: '#6e5018' },
-    CYAN:   { hi: '#d4f6ff', mid: '#39b8d9', dark: '#165266' },
-    GREEN:  { hi: '#d4ffe8', mid: '#2db57c', dark: '#135439' },
-    VIOLET: { hi: '#ebd9ff', mid: '#946ce0', dark: '#412770' }
-  }
+  octopath_hd2d: buildHd2dPalette({
+    name: 'HD-2D 全彩'
+  }),
+  octopath_cinematic: buildHd2dPalette({
+    name: 'HD-2D 深影',
+    K0: '#141122', K1: '#251f38', K2: '#827a9c', K3: '#f5ecd9',
+    DIORAMA: {
+      atmo: {
+        day:   { skyTop: '#315882', skyMid: '#5582ab', skyLow: '#9bb6cc', skyGlow: '#e6d3ad', cloudHi: '#ebe2cf', cloudLo: '#9eb0c4', far1: '#5a7291', far2: '#3f5473', farRim: '#b0c4d4', haze: '#a6bac9', beam: 'rgba(255,236,184,0.14)', light: '#ffd066', lightCore: '#fff2c4', groundTint: '#33453b', vigTint: '#1a2336' },
+        dusk:  { skyTop: '#241f42', skyMid: '#593757', skyLow: '#a85a4c', skyGlow: '#e09d58', cloudHi: '#e8bd8e', cloudLo: '#734154', far1: '#483354', far2: '#31223d', farRim: '#c78361', haze: '#9c5f58', beam: 'rgba(255,184,105,0.15)', light: '#ffb347', lightCore: '#ffebb3', groundTint: '#302730', vigTint: '#1a1124' },
+        night: { skyTop: '#0d1226', skyMid: '#17203d', skyLow: '#253152', skyGlow: '#394870', cloudHi: '#4d5d85', cloudLo: '#1b2440', far1: '#1e2847', far2: '#151c36', farRim: '#546896', haze: '#263357', beam: 'rgba(140,185,255,0.12)', light: '#ff9f38', lightCore: '#ffebad', groundTint: '#181f30', vigTint: '#0b0e1c' },
+        war:   { skyTop: '#1c141f', skyMid: '#3d1e26', skyLow: '#782e2c', skyGlow: '#bd5a35', cloudHi: '#a15343', cloudLo: '#301a22', far1: '#361e26', far2: '#24141c', farRim: '#b35b40', haze: '#5c2b2b', beam: 'rgba(255,120,66,0.14)', light: '#ff7d30', lightCore: '#ffd98c', groundTint: '#241a1e', vigTint: '#140c12' }
+      },
+      biomes: {
+        ruins:    { midDark: '#2c3040', midBase: '#495063', midHi: '#7b8294', accent: '#40694f', accentHi: '#6b946c', groundA: '#3e414f', groundB: '#303342', groundLine: '#212330', groundHi: '#5d6275' },
+        forest:   { midDark: '#182b2c', midBase: '#26453e', midHi: '#446b54', accent: '#52372a', accentHi: '#7d5940', groundA: '#304237', groundB: '#40362e', groundLine: '#1f2b25', groundHi: '#54664a' },
+        town:     { midDark: '#332b38', midBase: '#594d57', midHi: '#8c7e84', accent: '#7d3b37', accentHi: '#ab5e52', groundA: '#474352', groundB: '#383545', groundLine: '#262330', groundHi: '#696475' },
+        mountain: { midDark: '#293247', midBase: '#45536e', midHi: '#788ba6', accent: '#c0d0de', accentHi: '#e6eff5', groundA: '#485266', groundB: '#374054', groundLine: '#232a3b', groundHi: '#a4b7cc' },
+        castle:   { midDark: '#1e1c2c', midBase: '#343247', midHi: '#5c5a75', accent: '#7d2433', accentHi: '#b3404c', groundA: '#323142', groundB: '#262536', groundLine: '#191826', groundHi: '#4e4d63' }
+      },
+      toneShift: -0.08
+    }
+  }),
+  octopath_dawn: buildHd2dPalette({
+    name: 'HD-2D 晨光',
+    K0: '#1c182c', K1: '#352e4a', K2: '#9a91b0', K3: '#faf5e8',
+    DIORAMA: {
+      atmo: {
+        day:   { skyTop: '#4c80b0', skyMid: '#7cb0d4', skyLow: '#c6dfeb', skyGlow: '#faf0d2', cloudHi: '#fffaf0', cloudLo: '#c7d7e6', far1: '#7e99b8', far2: '#607a9c', farRim: '#dbe8f2', haze: '#d5e4eb', beam: 'rgba(255,248,214,0.15)', light: '#ffe182', lightCore: '#fff9de', groundTint: '#4b6352', vigTint: '#2f3d54' },
+        dusk:  { skyTop: '#3c3666', skyMid: '#7d567a', skyLow: '#d4846e', skyGlow: '#fac282', cloudHi: '#fce0b8', cloudLo: '#9e6478', far1: '#6a5275', far2: '#4e3c5e', farRim: '#ebac88', haze: '#c98b81', beam: 'rgba(255,210,140,0.15)', light: '#ffc86e', lightCore: '#fff4c9', groundTint: '#4a3f48', vigTint: '#2e203b' },
+        night: { skyTop: '#182140', skyMid: '#26355e', skyLow: '#3a4c78', skyGlow: '#526594', cloudHi: '#6c7fab', cloudLo: '#2d3b61', far1: '#324169', far2: '#243052', farRim: '#758bbf', haze: '#3b4e7d', beam: 'rgba(170,210,255,0.12)', light: '#ffb857', lightCore: '#fff3c4', groundTint: '#27324a', vigTint: '#161c33' },
+        war:   { skyTop: '#302333', skyMid: '#5c323d', skyLow: '#9e4744', skyGlow: '#e37e54', cloudHi: '#c77563', cloudLo: '#4d2d38', far1: '#52323e', far2: '#3b2430', farRim: '#d67d60', haze: '#804444', beam: 'rgba(255,148,92,0.14)', light: '#ff994d', lightCore: '#ffe8ad', groundTint: '#3b2d32', vigTint: '#261820' }
+      },
+      biomes: {
+        ruins:    { midDark: '#42485c', midBase: '#666e82', midHi: '#9ba2b5', accent: '#5c8c6c', accentHi: '#8fba90', groundA: '#575b6b', groundB: '#464a5c', groundLine: '#343747', groundHi: '#7c8194' },
+        forest:   { midDark: '#284544', midBase: '#3b665a', midHi: '#649174', accent: '#735140', accentHi: '#a3785b', groundA: '#485e4e', groundB: '#5c4e43', groundLine: '#32453b', groundHi: '#758c68' },
+        town:     { midDark: '#4b4152', midBase: '#7a6b78', midHi: '#b0a0a6', accent: '#a3544e', accentHi: '#d17e70', groundA: '#635f6e', groundB: '#524f61', groundLine: '#3c394a', groundHi: '#8a8599' },
+        mountain: { midDark: '#3f4b66', midBase: '#627391', midHi: '#9badc7', accent: '#e0ecf5', accentHi: '#f7fbff', groundA: '#647187', groundB: '#505c75', groundLine: '#384259', groundHi: '#c9d9eb' },
+        castle:   { midDark: '#312f45', midBase: '#4d4b66', midHi: '#7c7a96', accent: '#a33748', accentHi: '#d65a66', groundA: '#4b4a5e', groundB: '#3b3a4f', groundLine: '#2a293b', groundHi: '#6c6b85' }
+      },
+      toneShift: 0.08
+    }
+  })
 };
 
-const prefs = { paletteId: 'classic_mono', perfTier: 'retro', get fpsTier() { return this.perfTier; }, set fpsTier(v) { this.perfTier = v; }, enableFrameBreak: true, enableInvertFlash: false, tickerStyle: 'tactical', playbackSpeed: 1.0 };
+const prefs = { paletteId: 'octopath_hd2d', perfTier: 'retro', get fpsTier() { return this.perfTier; }, set fpsTier(v) { this.perfTier = v; }, enableFrameBreak: true, enableInvertFlash: false, tickerStyle: 'tactical', playbackSpeed: 1.0 };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
 const lerp = (a, b, t) => a + (b - a) * clamp(t, 0, 1);
@@ -61,8 +139,14 @@ function mixHex(hexA, hexB, t) {
   return `#${hex2(a[0] + (b[0] - a[0]) * k)}${hex2(a[1] + (b[1] - a[1]) * k)}${hex2(a[2] + (b[2] - a[2]) * k)}`;
 }
 const CUSTOM_PALETTES = new Map();
+function normalizePaletteId(id) {
+  const key = String(id || '').trim();
+  if (!key || LEGACY_MONO_IDS.has(key)) return 'octopath_hd2d';
+  if (CUSTOM_PALETTES.has(key) || PALETTES[key]) return key;
+  return 'octopath_hd2d';
+}
 function registerPalette(id, palObj) { if (id && isObj(palObj)) { CUSTOM_PALETTES.set(String(id), palObj); return true; } return false; }
-function getPal(overrideId) { const id = overrideId || prefs.paletteId; return CUSTOM_PALETTES.get(id) || PALETTES[id] || PALETTES.classic_mono; }
+function getPal(overrideId) { const id = normalizePaletteId(overrideId || prefs.paletteId); return CUSTOM_PALETTES.get(id) || PALETTES[id] || PALETTES.octopath_hd2d; }
 function getTone(pal, key) { return pal[key] || pal.GOLD; }
 function createOffscreen(w, h) {
   if (!_hostDoc) return null;
@@ -129,8 +213,9 @@ function acquireGrid(w, h) {
 function renderGridRLE(vCtx, buf, gw, gh, ox, oy, flipX, lut, pal, opts = {}) {
   const rx = Math.round(ox), ry = Math.round(oy), ditherLv = typeof opts.ditherLv === 'number' ? opts.ditherLv : 16;
   const hitFlash = Boolean(opts.hitFlash), outline = opts.outline !== false;
+  const outlineCol = opts.outlineHex || (pal.OUTLINE && pal.OUTLINE.ink) || pal.K0;
   if (outline && ditherLv >= 16 && !hitFlash) {
-    vCtx.fillStyle = pal.K0;
+    vCtx.fillStyle = outlineCol;
     for (let y = 0; y < gh; y++) {
       const rowOff = y * gw; let runStart = -1, runLen = 0;
       for (let sx = 0; sx < gw; sx++) {
@@ -150,8 +235,14 @@ function renderGridRLE(vCtx, buf, gw, gh, ox, oy, flipX, lut, pal, opts = {}) {
     for (let sx = 0; sx < gw; sx++) {
       const x = flipX ? (gw - 1 - sx) : sx, v = buf[rowOff + x]; let col = null;
       if (v !== 0) {
-        if (ditherLv < 16) { if (bRow[((rx + sx) % 4 + 4) % 4] < ditherLv) col = ditherLv > 7 ? pal.K2 : pal.K1; }
-        else col = hitFlash ? pal.K3 : (lut[v] || pal.K3);
+        if (ditherLv < 16) {
+          if (bRow[((rx + sx) % 4 + 4) % 4] < ditherLv) {
+            const baseCol = lut[v] || pal.K2;
+            col = ditherLv > 7 ? baseCol : mixHex(baseCol, pal.K1, 0.48);
+          }
+        } else {
+          col = hitFlash ? (opts.flashHex || pal.K3) : (lut[v] || pal.K3);
+        }
       }
       if (col === runCol) { if (col) runLen++; } else { flush(); if (col) { runCol = col; runStart = sx; runLen = 1; } }
     }
@@ -436,9 +527,66 @@ function drawPixelSeal(vCtx, label, cx, cy, prog, pal, tone) {
 }
 
 const BG_CACHE = new Map();
-const MAX_BG_CACHE = 4;
+const MAX_BG_CACHE = 8;
+
+function resolveDioramaTheme(pal, biome, atmo) {
+  const base = (pal && pal.DIORAMA) || PALETTES.octopath_hd2d.DIORAMA;
+  const atmoKey = (atmo === 'day' || atmo === 'dusk' || atmo === 'night' || atmo === 'war') ? atmo : 'night';
+  const biomeKey = (biome && base.biomes && base.biomes[biome]) ? biome : 'ruins';
+  const a = (base.atmo && base.atmo[atmoKey]) || PALETTES.octopath_hd2d.DIORAMA.atmo.night;
+  const b = (base.biomes && base.biomes[biomeKey]) || PALETTES.octopath_hd2d.DIORAMA.biomes.ruins;
+  // 按昼/暮/夜/战色温对生态中景与地面做统一受光调制，防止“白天素材贴夜空”
+  const tintWeight = atmoKey === 'night' ? 0.46 : (atmoKey === 'war' ? 0.34 : (atmoKey === 'dusk' ? 0.24 : 0.08));
+  const tintTarget = atmoKey === 'night' ? a.skyMid : (atmoKey === 'war' ? a.skyMid : (atmoKey === 'dusk' ? a.skyLow : a.skyGlow));
+  const gTintTarget = a.groundTint || a.skyMid;
+  const gWeight = atmoKey === 'night' ? 0.48 : (atmoKey === 'war' ? 0.36 : (atmoKey === 'dusk' ? 0.24 : 0.12));
+  const litAccent = atmoKey === 'night' ? 0.26 : (atmoKey === 'war' ? 0.20 : 0.08);
+  return {
+    atmoKey, biomeKey, a,
+    midDark: mixHex(b.midDark, tintTarget, tintWeight),
+    midBase: mixHex(b.midBase, tintTarget, tintWeight),
+    midHi: mixHex(b.midHi, atmoKey === 'day' ? a.skyGlow : tintTarget, atmoKey === 'day' ? 0.14 : tintWeight * 0.85),
+    accent: mixHex(b.accent, tintTarget, litAccent),
+    accentHi: mixHex(b.accentHi, a.skyGlow, atmoKey === 'night' ? 0.16 : 0.22),
+    groundA: mixHex(b.groundA, gTintTarget, gWeight),
+    groundB: mixHex(b.groundB, gTintTarget, gWeight),
+    groundLine: mixHex(b.groundLine, a.vigTint || pal.K0, atmoKey === 'night' ? 0.55 : 0.35),
+    groundHi: mixHex(b.groundHi, atmoKey === 'day' ? a.skyGlow : tintTarget, atmoKey === 'day' ? 0.22 : gWeight * 0.7)
+  };
+}
+
+function hexToRgbaStr(hex, alpha) {
+  const s = String(hex || '#181425').replace('#', '');
+  const r = parseInt(s.slice(0, 2), 16) || 24;
+  const g = parseInt(s.slice(2, 4), 16) || 20;
+  const b = parseInt(s.slice(4, 6), 16) || 37;
+  return `rgba(${r},${g},${b},${clamp(alpha, 0, 1).toFixed(3)})`;
+}
+
+function drawSoftEllipseGlow(ctx, cx, cy, rx, ry, hex, maxAlpha) {
+  if (rx < 2 || ry < 2 || maxAlpha <= 0) return;
+  const layers = [
+    [1.00, maxAlpha * 0.28],
+    [0.72, maxAlpha * 0.48],
+    [0.44, maxAlpha * 0.78]
+  ];
+  ctx.save();
+  for (const [scale, al] of layers) {
+    const arx = Math.max(2, Math.round(rx * scale));
+    const ary = Math.max(1, Math.round(ry * scale));
+    ctx.fillStyle = hexToRgbaStr(hex, al);
+    for (let dy = -ary; dy <= ary; dy++) {
+      const ny = dy / Math.max(1, ary);
+      const span = Math.round(arx * Math.sqrt(Math.max(0, 1 - ny * ny)));
+      if (span > 0) ctx.fillRect(Math.round(cx) - span, Math.round(cy) + dy, span * 2, 1);
+    }
+  }
+  ctx.restore();
+}
+
 function getBakedBg(vw, vh, biome, atmo, indoor, seed, pal, paletteId) {
-  const key = `${paletteId}|${biome}|${atmo}|${indoor ? 'in' : 'out'}|${seed & 255}|${vw}x${vh}`;
+  const normPalId = normalizePaletteId(paletteId || prefs.paletteId);
+  const key = `${normPalId}|${biome}|${atmo}|${indoor ? 'in' : 'out'}|${seed & 255}|${vw}x${vh}`;
   if (BG_CACHE.has(key)) {
     const hit = BG_CACHE.get(key);
     BG_CACHE.delete(key);
@@ -449,73 +597,396 @@ function getBakedBg(vw, vh, biome, atmo, indoor, seed, pal, paletteId) {
   if (!cv) return null;
   const ctx = cv.getContext('2d', { alpha: false });
   if (!ctx) return null;
-  const rng = makeRng(seed ^ 0x4b1d99), horizonY = Math.round(vh * 0.40);
-  ctx.fillStyle = pal.K0; ctx.fillRect(0, 0, vw, vh);
+  ctx.imageSmoothingEnabled = false;
+
+  const rng = makeRng(seed ^ 0x4b1d99);
+  const theme = resolveDioramaTheme(pal, biome, atmo);
+  const { atmoKey, biomeKey, a } = theme;
+  const horizonY = Math.round(vh * 0.44);
+  const inkCol = (pal.OUTLINE && pal.OUTLINE.ink) || pal.K0;
+  const warmLights = [];
+  const isWarmLitAtmo = atmoKey === 'night' || atmoKey === 'dusk' || atmoKey === 'war';
+  let moonX = Math.round(vw * 0.74);
+
+  // === L0 · 天空与天光层（或室内拱顶石厅） ===
   if (indoor) {
-    fillBayerBand(ctx, 0, 0, vw, horizonY, 2, 5, pal.K1, 4);
-    ctx.fillStyle = pal.K1; ctx.fillRect(0, 0, vw, 4);
-    ctx.fillStyle = pal.K2; ctx.fillRect(0, 4, vw, 1);
-    const colStep = 34;
-    for (let cx = 14; cx < vw; cx += colStep) {
-      ctx.fillStyle = pal.K0; ctx.fillRect(cx - 5, 4, 10, horizonY - 4);
-      ctx.fillStyle = pal.K1; ctx.fillRect(cx - 4, 5, 8, horizonY - 5);
-      ctx.fillStyle = pal.K2; ctx.fillRect(cx - 4, 5, 1, horizonY - 5);
-      ctx.fillStyle = pal.K0; ctx.fillRect(cx - 5, 10, 10, 1); ctx.fillRect(cx - 5, horizonY - 4, 10, 1);
+    const wallTop = mixHex(theme.midDark, a.vigTint || inkCol, 0.48);
+    const wallBot = mixHex(theme.midBase, a.vigTint || inkCol, 0.36);
+    ctx.fillStyle = wallTop; ctx.fillRect(0, 0, vw, horizonY);
+    fillBayerBand(ctx, 0, 4, vw, horizonY - 4, 2, 12, wallBot, 5);
+    // 顶部石檐梁
+    ctx.fillStyle = inkCol; ctx.fillRect(0, 0, vw, 5);
+    ctx.fillStyle = theme.midBase; ctx.fillRect(0, 1, vw, 3);
+    ctx.fillStyle = theme.midHi; ctx.fillRect(0, 4, vw, 1);
+    const colStep = Math.max(30, Math.round(vw / Math.max(4, Math.round(vw / 40))));
+    for (let cx = Math.round(colStep * 0.45); cx < vw; cx += colStep) {
+      // 拱间彩窗与暖光壁炬
       const midX = cx + (colStep >> 1);
-      if (midX < vw - 10) {
-        ctx.fillStyle = pal.K0; ctx.fillRect(midX - 6, 11, 12, horizonY - 11);
-        fillBayer(ctx, midX - 5, 12, 10, horizonY - 13, 3, pal.K1);
-        ctx.fillStyle = pal.GOLD.dark; ctx.fillRect(midX - 2, 14, 5, 5);
-        ctx.fillStyle = pal.GOLD.mid; ctx.fillRect(midX - 1, 15, 3, 3);
-        ctx.fillStyle = pal.K3; ctx.fillRect(midX, 15, 1, 1);
+      if (midX < vw - 8) {
+        const winH = Math.max(10, Math.round(horizonY * 0.56));
+        const winY = Math.max(7, horizonY - winH - 3);
+        ctx.fillStyle = inkCol; ctx.fillRect(midX - 6, winY - 1, 12, winH + 2);
+        ctx.fillStyle = mixHex(a.skyMid, a.skyGlow, 0.35); ctx.fillRect(midX - 5, winY + 1, 10, winH - 1);
+        ctx.fillStyle = a.skyGlow; ctx.fillRect(midX - 4, winY + 2, 8, Math.max(2, Math.round(winH * 0.35)));
+        ctx.fillStyle = theme.midDark; ctx.fillRect(midX, winY, 1, winH);
+        ctx.fillRect(midX - 5, winY + Math.round(winH * 0.48), 10, 1);
+        // 壁炬暖火（柔和圆晕）
+        const ty = Math.min(horizonY - 6, winY + winH - 3);
+        drawSoftEllipseGlow(ctx, midX, ty, 10, 7, a.light, 0.24);
+        ctx.fillStyle = inkCol; ctx.fillRect(midX - 1, ty + 2, 3, 4);
+        ctx.fillStyle = a.light; ctx.fillRect(midX - 2, ty - 1, 5, 3);
+        ctx.fillStyle = a.lightCore; ctx.fillRect(midX - 1, ty - 2, 3, 2);
+        warmLights.push({ x: midX, rx: 15, ry: 6, alpha: 0.22 });
+      }
+      // 立体受光石柱
+      ctx.fillStyle = inkCol; ctx.fillRect(cx - 5, 4, 10, horizonY - 4);
+      ctx.fillStyle = theme.midDark; ctx.fillRect(cx - 4, 5, 8, horizonY - 5);
+      ctx.fillStyle = theme.midBase; ctx.fillRect(cx - 3, 5, 5, horizonY - 5);
+      ctx.fillStyle = theme.midHi; ctx.fillRect(cx - 3, 5, 2, horizonY - 5);
+      ctx.fillStyle = theme.midHi; ctx.fillRect(cx - 5, 6, 10, 2);
+      ctx.fillStyle = theme.midBase; ctx.fillRect(cx - 5, horizonY - 4, 10, 3);
+    }
+  } else {
+    // 室外多段天光渐变 + 细腻过渡
+    const band1 = Math.max(4, Math.round(horizonY * 0.36));
+    const band2 = Math.max(4, Math.round(horizonY * 0.72));
+    ctx.fillStyle = a.skyTop; ctx.fillRect(0, 0, vw, horizonY);
+    fillBayerBand(ctx, 0, Math.max(0, band1 - 4), vw, Math.max(6, band2 - band1 + 6), 2, 15, a.skyMid, 6);
+    ctx.fillStyle = a.skyMid; ctx.fillRect(0, band2, vw, Math.max(1, horizonY - band2));
+    fillBayerBand(ctx, 0, Math.max(2, band2 - 5), vw, Math.max(6, horizonY - band2 + 5), 2, 15, a.skyLow, 6);
+    fillBayerBand(ctx, 0, Math.max(4, horizonY - Math.round(horizonY * 0.34)), vw, Math.max(4, Math.round(horizonY * 0.34)), 1, 10, a.skyGlow, 5);
+
+    if (atmoKey === 'night') {
+      // 层次星点
+      const starCount = Math.max(14, Math.round(vw * 0.09));
+      for (let s = 0; s < starCount; s++) {
+        const sx = (s * 41 + (seed % 53) * 3) % vw;
+        const sy = 2 + ((s * 17 + (seed % 19) * 5) % Math.max(4, horizonY - 10));
+        ctx.fillStyle = s % 5 === 0 ? a.lightCore : (s % 2 === 0 ? a.farRim : a.cloudHi);
+        ctx.fillRect(sx, sy, 1, 1);
+      }
+      // 柔和弯月 + 椭圆月晕
+      moonX = Math.round(vw * (0.74 + ((seed % 11) - 5) * 0.015));
+      const my = Math.max(6, Math.round(horizonY * 0.28));
+      drawSoftEllipseGlow(ctx, moonX, my, 12, 9, a.farRim, 0.22);
+      ctx.fillStyle = a.lightCore; ctx.fillRect(moonX - 2, my - 3, 5, 6); ctx.fillRect(moonX - 3, my - 2, 7, 4);
+      ctx.fillStyle = a.skyTop; ctx.fillRect(moonX, my - 3, 4, 5); ctx.fillRect(moonX + 1, my - 2, 3, 3);
+    } else if (atmoKey === 'day' || atmoKey === 'dusk') {
+      // 天空蓬松像素云带（顶暖亮、底冷阴影）
+      const cloudCnt = Math.max(3, Math.round(vw / 68));
+      for (let c = 0; c < cloudCnt; c++) {
+        const cx = Math.round(((c + 0.35 + rng() * 0.3) / cloudCnt) * vw);
+        const cy = Math.max(4, Math.round(horizonY * (0.20 + rng() * 0.34)));
+        const cw = 16 + Math.floor(rng() * 16);
+        const ch = 4 + Math.floor(rng() * 3);
+        ctx.fillStyle = a.cloudLo;
+        ctx.fillRect(cx - (cw >> 1), cy + 1, cw, ch);
+        ctx.fillStyle = a.cloudHi;
+        ctx.fillRect(cx - (cw >> 1) + 2, cy, cw - 4, Math.max(2, ch - 1));
+        ctx.fillRect(cx - (cw >> 2), cy - 2, Math.max(6, cw >> 1), 3);
+      }
+      if (atmoKey === 'dusk') {
+        const sx = Math.round(vw * 0.72), sy = Math.max(8, horizonY - 8);
+        drawSoftEllipseGlow(ctx, sx, sy, 18, 9, a.skyGlow, 0.26);
+        ctx.fillStyle = a.lightCore; ctx.fillRect(sx - 4, sy - 3, 8, 5);
+      }
+    } else if (atmoKey === 'war') {
+      for (let c = 0; c < 4; c++) {
+        const cx = Math.round(((c + 0.25) / 4) * vw + (rng() - 0.5) * 14);
+        const cy = Math.max(5, Math.round(horizonY * (0.24 + rng() * 0.34)));
+        const cw = 20 + Math.floor(rng() * 14);
+        drawSoftEllipseGlow(ctx, cx, cy + 3, cw >> 1, 5, a.cloudLo, 0.42);
+        drawSoftEllipseGlow(ctx, cx + 2, cy + 5, (cw >> 1) - 3, 3, a.cloudHi, 0.25);
       }
     }
-  } else if (atmo === 'day') {
-    fillBayerBand(ctx, 0, 0, vw, horizonY, 4, 10, pal.K1, 5);
-  } else if (atmo === 'dusk') {
-    fillBayerBand(ctx, 0, 0, vw, horizonY, 2, 7, pal.K1, 4);
-    fillBayerBand(ctx, 0, Math.round(horizonY * 0.45), vw, Math.round(horizonY * 0.55), 1, 6, pal.GOLD.dark, 3);
-  } else if (atmo === 'war') {
-    fillBayerBand(ctx, 0, 0, vw, horizonY, 2, 6, pal.K1, 4);
-    fillBayerBand(ctx, 0, Math.round(horizonY * 0.38), vw, Math.round(horizonY * 0.62), 1, 7, pal.RED.dark, 3);
-  } else {
-    fillBayerBand(ctx, 0, 0, vw, horizonY, 1, 4, pal.K1, 4);
-    for (let s = 0; s < 14; s++) {
-      const sx = (s * 37 + (seed % 53)) % vw, sy = 2 + ((s * 17 + (seed % 19)) % Math.max(4, horizonY - 6));
-      ctx.fillStyle = s % 4 === 0 ? pal.K3 : pal.K2; ctx.fillRect(sx, sy, 1, 1);
+
+    // === L1 · 远景剪影层（双层空气透视远山，低对比不抢前景） ===
+    const p1 = (seed % 17) * 0.37, p2 = (seed % 23) * 0.29;
+    const far1Max = Math.max(7, Math.round(horizonY * 0.48));
+    const far2Max = Math.max(5, Math.round(horizonY * 0.32));
+    for (let x = 0; x < vw; x++) {
+      const nx = x / Math.max(1, vw);
+      const ridge1 = Math.sin(nx * 6.2 + p1) * 0.45 + Math.sin(nx * 14.5 + p1 * 1.7) * 0.32 + Math.cos(nx * 23.0 + p2) * 0.16;
+      const h1 = Math.max(3, Math.round((0.48 + ridge1 * 0.42) * far1Max));
+      const y1 = horizonY - h1;
+      ctx.fillStyle = a.far1; ctx.fillRect(x, y1, 1, h1);
+      if ((x & 1) === 0 && h1 > 5) { ctx.fillStyle = a.farRim; ctx.fillRect(x, y1, 1, 1); }
+
+      const ridge2 = Math.sin(nx * 8.4 + p2 + 1.2) * 0.45 + Math.cos(nx * 19.0 + p1) * 0.35;
+      const h2 = Math.max(2, Math.round((0.44 + ridge2 * 0.44) * far2Max));
+      const y2 = horizonY - h2;
+      ctx.fillStyle = a.far2; ctx.fillRect(x, y2, 1, h2);
+    }
+    // 远景底部柔和空气薄雾（平滑低透明带，杜绝粗糙棋盘条）
+    ctx.fillStyle = hexToRgbaStr(a.haze, 0.14); ctx.fillRect(0, Math.max(0, horizonY - 8), vw, 8);
+    ctx.fillStyle = hexToRgbaStr(a.haze, 0.20); ctx.fillRect(0, Math.max(0, horizonY - 4), vw, 4);
+
+    // === L2 · 中景生态地标层（5 大生态高辨识箱庭像素景物） ===
+    const propCnt = biomeKey === 'forest'
+      ? Math.max(9, Math.min(16, Math.round(vw / 18)))
+      : Math.max(5, Math.min(10, Math.round(vw / 28)));
+    if (biomeKey === 'forest') {
+      // 林缘连续深绿远灌木带，杜绝树间发空
+      for (let x = 0; x < vw; x += 4) {
+        const bh = 4 + ((x * 7 + seed) % 5);
+        ctx.fillStyle = theme.midDark; ctx.fillRect(x, horizonY - bh, 5, bh);
+        ctx.fillStyle = theme.midBase; ctx.fillRect(x, horizonY - bh, 3, Math.max(2, bh - 2));
+      }
+    }
+    for (let i = 0; i < propCnt; i++) {
+      const px = Math.round(((i + 0.5) / propCnt) * vw + (rng() - 0.5) * (biomeKey === 'forest' ? 7 : 10));
+      const ph = Math.max(10, Math.round(horizonY * (biomeKey === 'forest' ? (0.44 + rng() * 0.38) : (0.34 + rng() * 0.40))));
+      if (biomeKey === 'town') {
+        const bw = 13 + Math.floor(rng() * 8);
+        const x0 = px - (bw >> 1), y0 = horizonY - ph;
+        ctx.fillStyle = theme.midDark; ctx.fillRect(x0 - 1, y0, bw + 2, ph);
+        ctx.fillStyle = theme.midBase; ctx.fillRect(x0, y0, bw, ph);
+        ctx.fillStyle = theme.midHi; ctx.fillRect(x0, y0, Math.max(2, Math.round(bw * 0.35)), ph);
+        ctx.fillStyle = theme.midDark;
+        ctx.fillRect(x0, y0 + Math.round(ph * 0.48), bw, 1);
+        ctx.fillRect(x0 + (bw >> 1), y0, 1, ph);
+        const roofH = Math.min(7, Math.max(4, Math.round(bw * 0.38)));
+        for (let r = 0; r < roofH; r++) {
+          const rw = Math.max(2, bw + 2 - r * 2);
+          ctx.fillStyle = r < roofH - 1 ? theme.accent : theme.accentHi;
+          ctx.fillRect(px - (rw >> 1), y0 - r, rw, 1);
+          if (rw > 4) { ctx.fillStyle = theme.accentHi; ctx.fillRect(px - (rw >> 1), y0 - r, Math.max(2, rw >> 2), 1); }
+        }
+        for (let wy = y0 + 3; wy < horizonY - 3; wy += 5) {
+          for (const wxOff of [-3, 2]) {
+            const wx = px + wxOff;
+            if (wx <= x0 || wx + 2 >= x0 + bw) continue;
+            const lit = isWarmLitAtmo && (((i + wy) & 1) === 0);
+            ctx.fillStyle = theme.midDark; ctx.fillRect(wx - 1, wy - 1, 4, 4);
+            ctx.fillStyle = lit ? a.light : a.far2; ctx.fillRect(wx, wy, 2, 2);
+            if (lit) { ctx.fillStyle = a.lightCore; ctx.fillRect(wx, wy, 1, 1); }
+          }
+        }
+        if (i % 2 === 0) {
+          const lx = x0 + bw + 2;
+          if (lx < vw - 4) {
+            ctx.fillStyle = inkCol; ctx.fillRect(lx, horizonY - 10, 1, 10);
+            ctx.fillStyle = theme.midHi; ctx.fillRect(lx, horizonY - 10, 2, 1);
+            if (isWarmLitAtmo) {
+              drawSoftEllipseGlow(ctx, lx + 1, horizonY - 8, 9, 6, a.light, 0.25);
+              ctx.fillStyle = a.light; ctx.fillRect(lx, horizonY - 9, 2, 2);
+              ctx.fillStyle = a.lightCore; ctx.fillRect(lx, horizonY - 9, 1, 1);
+              warmLights.push({ x: lx + 1, rx: 14, ry: 6, alpha: 0.22 });
+            } else {
+              ctx.fillStyle = a.light; ctx.fillRect(lx, horizonY - 9, 2, 2);
+            }
+          }
+        }
+      } else if (biomeKey === 'forest') {
+        // 高低错落密林杉树 + 温暖营火圆晕
+        const trunkH = Math.max(5, Math.round(ph * 0.28));
+        const tiers = ph > 20 ? 5 : 4;
+        ctx.fillStyle = theme.accent; ctx.fillRect(px - 1, horizonY - trunkH, 3, trunkH);
+        ctx.fillStyle = theme.accentHi; ctx.fillRect(px - 1, horizonY - trunkH, 1, trunkH);
+        for (let t = 0; t < tiers; t++) {
+          const tw = Math.max(4, Math.round(18 - t * 3.1) + (i % 2) * 2);
+          const ty = horizonY - trunkH - t * 4;
+          const x0 = px - (tw >> 1);
+          ctx.fillStyle = theme.midDark; ctx.fillRect(x0, ty - 3, tw, 4);
+          ctx.fillStyle = theme.midBase; ctx.fillRect(x0 + 1, ty - 4, Math.max(2, tw - 2), 3);
+          ctx.fillStyle = theme.midHi; ctx.fillRect(x0 + 1, ty - 4, Math.max(2, Math.round(tw * 0.44)), 2);
+        }
+        if (isWarmLitAtmo && (i === 2 || i === propCnt - 3)) {
+          const fx = px + 4;
+          if (fx > 10 && fx < vw - 10) {
+            drawSoftEllipseGlow(ctx, fx, horizonY - 3, 13, 8, a.light, 0.28);
+            ctx.fillStyle = theme.accent; ctx.fillRect(fx - 2, horizonY - 1, 5, 2);
+            ctx.fillStyle = a.light; ctx.fillRect(fx - 2, horizonY - 4, 4, 3);
+            ctx.fillStyle = a.lightCore; ctx.fillRect(fx - 1, horizonY - 5, 2, 3);
+            warmLights.push({ x: fx, rx: 18, ry: 7, alpha: 0.26 });
+          }
+        }
+      } else if (biomeKey === 'mountain') {
+        const halfBase = 10 + Math.floor(rng() * 8);
+        for (let r = 0; r < ph; r++) {
+          const frac = r / Math.max(1, ph);
+          const rw = Math.max(2, Math.round(frac * halfBase * 2));
+          const x0 = px - (rw >> 1);
+          ctx.fillStyle = theme.midDark; ctx.fillRect(x0, horizonY - ph + r, rw, 1);
+          const litW = Math.max(1, Math.round(rw * 0.48));
+          ctx.fillStyle = frac < 0.38 ? theme.accentHi : theme.midBase;
+          ctx.fillRect(x0, horizonY - ph + r, litW, 1);
+          if (frac < 0.32 && rw > 3) {
+            ctx.fillStyle = theme.accent;
+            ctx.fillRect(x0 + litW, horizonY - ph + r, Math.max(1, Math.round(rw * 0.22)), 1);
+          }
+        }
+        if (i % 2 === 1) {
+          ctx.fillStyle = theme.midDark; ctx.fillRect(px - 5, horizonY - 4, 1, 4); ctx.fillRect(px + 4, horizonY - 4, 1, 4);
+          ctx.fillStyle = theme.midHi; ctx.fillRect(px - 6, horizonY - 3, 12, 1);
+        }
+        if (isWarmLitAtmo && i === Math.floor(propCnt / 2)) {
+          drawSoftEllipseGlow(ctx, px, horizonY - 3, 11, 7, a.light, 0.24);
+          ctx.fillStyle = a.light; ctx.fillRect(px - 1, horizonY - 3, 3, 2);
+          ctx.fillStyle = a.lightCore; ctx.fillRect(px, horizonY - 4, 1, 2);
+          warmLights.push({ x: px, rx: 15, ry: 6, alpha: 0.22 });
+        }
+      } else if (biomeKey === 'castle') {
+        const bw = 16 + (i % 2) * 4, x0 = px - (bw >> 1), y0 = horizonY - ph;
+        ctx.fillStyle = theme.midDark; ctx.fillRect(x0 - 1, y0, bw + 2, ph);
+        ctx.fillStyle = theme.midBase; ctx.fillRect(x0, y0, bw, ph);
+        ctx.fillStyle = theme.midHi; ctx.fillRect(x0, y0, 3, ph); ctx.fillRect(x0, y0, bw, 1);
+        ctx.fillStyle = theme.midDark;
+        for (let by = y0 + 4; by < horizonY - 1; by += 4) ctx.fillRect(x0, by, bw, 1);
+        for (let mx = x0; mx < x0 + bw - 2; mx += 5) {
+          ctx.fillStyle = theme.midBase; ctx.fillRect(mx, y0 - 3, 3, 3);
+          ctx.fillStyle = theme.midHi; ctx.fillRect(mx, y0 - 3, 3, 1);
+        }
+        if (i % 2 === 0) {
+          ctx.fillStyle = theme.accent; ctx.fillRect(px - 2, y0 + 3, 5, Math.min(9, ph - 4));
+          ctx.fillStyle = theme.accentHi; ctx.fillRect(px - 1, y0 + 3, 2, Math.min(7, ph - 6));
+        } else {
+          const by = y0 - 3;
+          ctx.fillStyle = inkCol; ctx.fillRect(px - 2, by, 5, 3);
+          drawSoftEllipseGlow(ctx, px, by - 2, 11, 7, a.light, isWarmLitAtmo ? 0.28 : 0.14);
+          ctx.fillStyle = a.light; ctx.fillRect(px - 1, by - 2, 3, 2);
+          ctx.fillStyle = a.lightCore; ctx.fillRect(px, by - 3, 1, 2);
+          warmLights.push({ x: px, rx: 16, ry: 6, alpha: isWarmLitAtmo ? 0.24 : 0.10 });
+        }
+      } else {
+        const bw = 7 + (i % 3) * 2, x0 = px - (bw >> 1), y0 = horizonY - ph;
+        ctx.fillStyle = theme.midDark; ctx.fillRect(x0 - 1, y0, bw + 2, ph);
+        ctx.fillStyle = theme.midBase; ctx.fillRect(x0, y0, bw, ph);
+        ctx.fillStyle = theme.midHi; ctx.fillRect(x0, y0, 2, ph);
+        ctx.fillStyle = a.skyLow; ctx.fillRect(x0 + bw - 2, y0, 3, 2);
+        ctx.fillStyle = theme.accent; ctx.fillRect(x0, y0 + 1, bw - 1, 2); ctx.fillRect(x0 + 1, y0 + 3, 2, Math.min(7, ph - 4));
+        ctx.fillStyle = theme.accentHi; ctx.fillRect(x0, y0 + 1, Math.max(2, bw - 3), 1);
+        ctx.fillStyle = theme.midHi; ctx.fillRect(x0 - 1, horizonY - 2, bw + 2, 2);
+        if (isWarmLitAtmo && i % 3 === 1) {
+          drawSoftEllipseGlow(ctx, px, horizonY - 4, 10, 6, a.light, 0.24);
+          ctx.fillStyle = a.light; ctx.fillRect(px - 1, horizonY - 4, 2, 2);
+          ctx.fillStyle = a.lightCore; ctx.fillRect(px, horizonY - 4, 1, 1);
+          warmLights.push({ x: px, rx: 14, ry: 5, alpha: 0.20 });
+        }
+      }
     }
   }
-  const cnt = indoor ? 0 : (6 + (seed % 4));
-  for (let i = 0; i < cnt; i++) {
-    const px = Math.round(((i + 0.5) / cnt) * vw + (rng() - 0.5) * 14), ph = 9 + Math.floor(rng() * Math.max(8, horizonY - 8));
-    if (biome === 'town') {
-      const bw = 11 + Math.floor(rng() * 8); ctx.fillStyle = pal.K0; ctx.fillRect(px - (bw >> 1), horizonY - ph, bw, ph);
-      // 尖顶石砌屋檐
-      for (let r = 0; r < 5; r++) { const rw = Math.max(2, bw - r * 2); ctx.fillStyle = pal.K1; ctx.fillRect(px - (rw >> 1), horizonY - ph - r, rw, 1); }
-      for (let wy = horizonY - ph + 3; wy < horizonY - 2; wy += 4) { ctx.fillStyle = ((wy + i) % 8 === 0) ? pal.GOLD.dark : pal.K1; ctx.fillRect(px - 2, wy, 2, 2); }
-    } else if (biome === 'mountain') {
-      for (let r = 0; r < ph; r++) { const rw = Math.max(2, Math.round((r / ph) * 26)); ctx.fillStyle = r < ph * 0.28 ? pal.K2 : pal.K1; ctx.fillRect(px - (rw >> 1), horizonY - ph + r, rw, 1); }
-    } else if (biome === 'forest') {
-      ctx.fillStyle = pal.K1; ctx.fillRect(px - 1, horizonY - 6, 3, 6);
-      for (let t = 0; t < 3; t++) { const tw = 14 - t * 4, ty = horizonY - 5 - t * 4; ctx.fillStyle = pal.K0; ctx.fillRect(px - (tw >> 1), ty - 4, tw, 4); fillBayer(ctx, px - (tw >> 1) + 1, ty - 4, tw - 2, 3, 5, pal.K1); }
-    } else if (biome === 'castle') {
-      const bw = 15; ctx.fillStyle = pal.K0; ctx.fillRect(px - 7, horizonY - ph, bw, ph);
-      fillHatch(ctx, px - 6, horizonY - ph + 2, bw - 2, ph - 2, 4, pal.K1, false);
-      ctx.fillStyle = pal.K2; ctx.fillRect(px - 7, horizonY - ph, bw, 1);
-      ctx.fillRect(px - 7, horizonY - ph - 3, 3, 3); ctx.fillRect(px - 1, horizonY - ph - 3, 3, 3); ctx.fillRect(px + 5, horizonY - ph - 3, 3, 3);
-    } else {
-      const bw = 7 + (i % 4); ctx.fillStyle = pal.K0; ctx.fillRect(px - (bw >> 1), horizonY - ph, bw, ph);
-      fillHatch(ctx, px - (bw >> 1) + 1, horizonY - ph + 2, bw - 2, ph - 2, 3, pal.K1, true);
-      drawPxLine(ctx, px - (bw >> 1), horizonY - ph, px + (bw >> 1), horizonY - ph + 3, pal.K2, 1);
-    }
-  }
+
+  // === L3 · 透视地面层（微俯视纹理 + 柔和地平线薄雾 + 椭圆暖光落斑） ===
   const floorH = vh - horizonY;
-  ctx.fillStyle = pal.K0; ctx.fillRect(0, horizonY, vw, floorH);
-  fillBayerBand(ctx, 0, horizonY + 1, vw, floorH - 3, 7, 2, pal.K1, 4);
-  for (const ly of [horizonY + 6, horizonY + 14, horizonY + 24, horizonY + 34]) if (ly < vh - 3) { ctx.fillStyle = pal.K1; ctx.fillRect(0, ly, vw, 1); }
-  const midX = vw * 0.5;
-  for (let i = -5; i <= 5; i++) drawPxLine(ctx, midX + i * 14, horizonY + 2, midX + i * 32, vh - 3, pal.K1, 1);
-  ctx.fillStyle = pal.K1; ctx.fillRect(0, vh - 3, vw, 3); ctx.fillStyle = pal.K2; ctx.fillRect(0, vh - 3, vw, 1);
+  ctx.fillStyle = theme.groundA; ctx.fillRect(0, horizonY, vw, floorH);
+  fillBayerBand(ctx, 0, horizonY + Math.round(floorH * 0.48), vw, Math.max(4, Math.round(floorH * 0.52)), 2, 10, theme.groundB, 5);
+
+  if (biomeKey === 'forest' && !indoor) {
+    // 森林林间泥土小径 + 两侧柔软草坡与零星草簇/石子
+    const pathTopW = Math.round(vw * 0.42), pathBotW = Math.round(vw * 0.72);
+    const dirtCol = mixHex(theme.groundB, theme.accent, 0.22);
+    const dirtEdge = mixHex(theme.groundA, theme.groundLine, 0.35);
+    for (let dy = 1; dy < floorH - 2; dy++) {
+      const t = dy / Math.max(1, floorH);
+      const halfW = Math.round(lerp(pathTopW, pathBotW, t) * 0.5);
+      const sway = Math.round(Math.sin(t * 2.8 + (seed & 7)) * 3);
+      const px0 = Math.round(vw * 0.5 + sway - halfW);
+      ctx.fillStyle = dirtEdge; ctx.fillRect(px0 - 1, horizonY + dy, halfW * 2 + 2, 1);
+      ctx.fillStyle = dirtCol; ctx.fillRect(px0, horizonY + dy, halfW * 2, 1);
+      if (dy % 4 === 0) {
+        ctx.fillStyle = theme.groundHi;
+        const gxL = Math.max(2, px0 - 8 - (dy % 7)), gxR = Math.min(vw - 6, px0 + halfW * 2 + 3 + (dy % 6));
+        ctx.fillRect(gxL, horizonY + dy, 3, 1); ctx.fillRect(gxL + 1, horizonY + dy - 1, 1, 1);
+        ctx.fillRect(gxR, horizonY + dy, 3, 1); ctx.fillRect(gxR + 1, horizonY + dy - 1, 1, 1);
+      }
+      if (dy % 6 === 2) {
+        ctx.fillStyle = theme.groundLine;
+        const rx = Math.round(px0 + ((dy * 19 + seed) % Math.max(8, halfW * 2 - 4)));
+        ctx.fillRect(rx, horizonY + dy, 2, 1);
+      }
+    }
+  } else if (biomeKey === 'mountain' && !indoor) {
+    for (let row = 0, ly = horizonY + 4; ly < vh - 3; row++, ly += 4 + row * 2) {
+      ctx.fillStyle = theme.groundLine; ctx.fillRect(0, ly, vw, 1);
+      for (let sx = (row * 13 + (seed % 11)) % 24; sx < vw; sx += 26) {
+        ctx.fillStyle = hexToRgbaStr(theme.groundHi, 0.36);
+        ctx.fillRect(sx, ly + 1, 11, Math.min(2, vh - ly - 3));
+        ctx.fillStyle = hexToRgbaStr(theme.groundHi, 0.52);
+        ctx.fillRect(sx + 2, ly + 1, 6, 1);
+      }
+    }
+  } else {
+    let step = 4;
+    let rowIdx = 0;
+    for (let ly = horizonY + 4; ly < vh - 3; ly += step) {
+      const nextStep = Math.min(11, step + (rowIdx < 3 ? 2 : 1));
+      ctx.fillStyle = theme.groundLine; ctx.fillRect(0, ly, vw, 1);
+      if (ly + 1 < vh - 3) {
+        ctx.fillStyle = hexToRgbaStr(theme.groundHi, 0.24);
+        ctx.fillRect(0, ly + 1, vw, 1);
+      }
+      const brickW = 14 + rowIdx * 5;
+      const offset = (rowIdx & 1) ? (brickW >> 1) : 0;
+      const bandH = Math.min(nextStep - 1, vh - 3 - ly);
+      for (let bx = offset; bx < vw; bx += brickW) {
+        ctx.fillStyle = theme.groundLine; ctx.fillRect(bx, ly + 1, 1, Math.max(1, bandH));
+        if (((bx + rowIdx * 7 + seed) % 5) === 0 && bandH > 1) {
+          ctx.fillStyle = hexToRgbaStr(theme.groundHi, 0.16);
+          ctx.fillRect(bx + 2, ly + 1, Math.min(brickW - 3, vw - bx - 2), Math.max(1, bandH - 1));
+        }
+      }
+      step = nextStep;
+      rowIdx++;
+    }
+  }
+
+  // 地平线柔和空气雾过渡带（零硬格子，自然衔接天地）
+  ctx.fillStyle = hexToRgbaStr(a.haze, 0.22); ctx.fillRect(0, horizonY, vw, 2);
+  ctx.fillStyle = hexToRgbaStr(a.haze, 0.11); ctx.fillRect(0, horizonY + 2, vw, 3);
+
+  // 柔和椭圆暖光落斑（彻底替代方框网点，呈现箱庭地面打光）
+  for (const wl of warmLights) {
+    drawSoftEllipseGlow(ctx, wl.x, horizonY + 5, wl.rx || 15, wl.ry || 6, a.light, wl.alpha || 0.22);
+    drawSoftEllipseGlow(ctx, wl.x, horizonY + 4, Math.max(4, Math.round((wl.rx || 15) * 0.45)), Math.max(2, Math.round((wl.ry || 6) * 0.45)), a.lightCore, (wl.alpha || 0.22) * 0.85);
+  }
+
+  // 垂直渐隐双层软边斜向丁达尔光束（上淡入、中透、下消隐，绝不拉成硬边框条）
+  if (!indoor && a.beam) {
+    ctx.save();
+    const beamHex = atmoKey === 'night' ? a.farRim : (atmoKey === 'war' ? a.light : a.skyGlow);
+    const beamTopA = atmoKey === 'day' ? 0.11 : (atmoKey === 'dusk' ? 0.11 : 0.08);
+    const beamSpecs = atmoKey === 'night'
+      ? [{ x: moonX - 6, w: Math.max(12, Math.round(vw * 0.09)) }]
+      : (atmoKey === 'day'
+        ? [{ x: Math.round(vw * 0.26), w: Math.max(11, Math.round(vw * 0.085)) }, { x: Math.round(vw * 0.64), w: Math.max(12, Math.round(vw * 0.095)) }]
+        : [{ x: Math.round(vw * 0.62), w: Math.max(12, Math.round(vw * 0.10)) }]);
+    for (const bs of beamSpecs) {
+      const grad = ctx.createLinearGradient(0, 0, 0, vh - 4);
+      grad.addColorStop(0, hexToRgbaStr(beamHex, beamTopA * 0.65));
+      grad.addColorStop(0.45, hexToRgbaStr(beamHex, beamTopA));
+      grad.addColorStop(1, hexToRgbaStr(beamHex, 0));
+      const slant = Math.round(vh * 0.34);
+      // 外软层
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(bs.x - 3, 0);
+      ctx.lineTo(bs.x + bs.w + 3, 0);
+      ctx.lineTo(bs.x + bs.w + 3 - slant, vh - 4);
+      ctx.lineTo(bs.x - 3 - slant, vh - 4);
+      ctx.closePath();
+      ctx.fill();
+      // 内核轻亮层
+      const gradCore = ctx.createLinearGradient(0, 0, 0, vh - 6);
+      gradCore.addColorStop(0, hexToRgbaStr(beamHex, beamTopA * 0.55));
+      gradCore.addColorStop(0.40, hexToRgbaStr(beamHex, beamTopA * 0.75));
+      gradCore.addColorStop(1, hexToRgbaStr(beamHex, 0));
+      ctx.fillStyle = gradCore;
+      ctx.beginPath();
+      ctx.moveTo(bs.x + 2, 0);
+      ctx.lineTo(bs.x + bs.w - 2, 0);
+      ctx.lineTo(bs.x + bs.w - 2 - slant, vh - 6);
+      ctx.lineTo(bs.x + 2 - slant, vh - 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 前景底部深冷景深压边
+  ctx.fillStyle = theme.groundLine; ctx.fillRect(0, vh - 3, vw, 3);
+  ctx.fillStyle = mixHex(theme.groundHi, theme.groundA, 0.5); ctx.fillRect(0, vh - 3, vw, 1);
+
   if (BG_CACHE.size >= MAX_BG_CACHE) {
     const oldestKey = BG_CACHE.keys().next().value;
     releaseCanvas(BG_CACHE.get(oldestKey));
@@ -527,123 +998,248 @@ function getBakedBg(vw, vh, biome, atmo, indoor, seed, pal, paletteId) {
 
 function drawWeather(vCtx, vw, vh, weather, tSec, seed, pal, perfTier) {
   if (prefs.perfTier === 'eco' || perfTier === 'eco') return;
-  if (weather === 'rain') { for (let i = 0; i < 15; i++) { const rx = (((i * 23 + (seed % 37) - Math.floor(tSec * 48)) % (vw + 12)) + (vw + 12)) % (vw + 12) - 6, ry = (i * 11 + Math.floor(tSec * 92)) % (vh - 6); drawPxLine(vCtx, rx, ry, rx - 3, ry + 5, i % 3 === 0 ? pal.K3 : pal.K2, 1); } }
-  else if (weather === 'snow') { for (let i = 0; i < 14; i++) { const sx = Math.round((i * 29 + (seed % 31) + Math.sin(tSec * 3.5 + i) * 5) % vw); vCtx.fillStyle = pal.K3; vCtx.fillRect(sx < 0 ? sx + vw : sx, Math.round((i * 9 + tSec * 16) % vh), 1, 1); } }
-  else if (weather === 'embers') { for (let i = 0; i < 12; i++) { const ex = Math.round((i * 31 + (seed % 29) + Math.sin(tSec * 4 + i) * 5) % vw); vCtx.fillStyle = i % 3 === 0 ? pal.GOLD.mid : pal.K2; vCtx.fillRect(ex < 0 ? ex + vw : ex, Math.round(vh - ((i * 11 + tSec * 22) % vh)), 1, 1); } }
-  else if (weather === 'fog') { fillBayer(vCtx, 0, vh - 16, vw, 13, 3, pal.K2); }
-  else { for (let i = 0; i < 8; i++) { vCtx.fillStyle = pal.K2; vCtx.fillRect(Math.round((i * 37 + tSec * 8) % vw), Math.round(vh - ((i * 13 + tSec * 9) % vh)), 1, 1); } }
+  const ramps = (pal && pal.ELEM_RAMPS) || PALETTES.octopath_hd2d.ELEM_RAMPS;
+  if (weather === 'rain') {
+    for (let i = 0; i < 16; i++) {
+      const rx = (((i * 23 + (seed % 37) - Math.floor(tSec * 48)) % (vw + 12)) + (vw + 12)) % (vw + 12) - 6;
+      const ry = (i * 11 + Math.floor(tSec * 92)) % (vh - 6);
+      drawPxLine(vCtx, rx, ry, rx - 3, ry + 5, i % 3 === 0 ? ramps.ice.hi : ramps.ice.mid, 1);
+    }
+  } else if (weather === 'snow') {
+    for (let i = 0; i < 16; i++) {
+      const sx = Math.round((i * 29 + (seed % 31) + Math.sin(tSec * 3.0 + i) * 5) % vw);
+      const sy = Math.round((i * 9 + tSec * 14) % (vh - 4));
+      vCtx.fillStyle = i % 3 === 0 ? ramps.ice.core : ramps.ice.hi;
+      vCtx.fillRect(sx < 0 ? sx + vw : sx, sy, 1, 1);
+    }
+  } else if (weather === 'embers') {
+    for (let i = 0; i < 14; i++) {
+      const ex = Math.round((i * 31 + (seed % 29) + Math.sin(tSec * 3.8 + i) * 5) % vw);
+      const ey = Math.round(vh - 3 - ((i * 11 + tSec * 20) % (vh - 4)));
+      const rx = ex < 0 ? ex + vw : ex;
+      vCtx.fillStyle = i % 3 === 0 ? ramps.fire.core : (i % 2 === 0 ? ramps.fire.hi : ramps.fire.mid);
+      vCtx.fillRect(rx, ey, 1, 1);
+    }
+  } else if (weather === 'fog') {
+    fillBayer(vCtx, 0, Math.round(vh * 0.42) - 4, vw, 10, 3, pal.K2);
+    fillBayer(vCtx, 0, vh - 16, vw, 13, 3, pal.K2);
+  } else {
+    // 空气漂浮微粒（暖金晨尘 / 柔光微尘）
+    for (let i = 0; i < 10; i++) {
+      const mx = Math.round((i * 37 + (seed % 19) + Math.sin(tSec * 1.4 + i) * 4 + tSec * 5) % vw);
+      const my = Math.round(vh - 5 - ((i * 13 + tSec * 7) % Math.max(8, vh - 8)));
+      vCtx.fillStyle = i % 3 === 0 ? ramps.holy.hi : pal.K3;
+      vCtx.fillRect(mx < 0 ? mx + vw : mx, my, 1, 1);
+    }
+  }
 }
 
+
+const PORTRAIT_HAIR_RAMPS = [
+  { hi: '#f2c97d', mid: '#c48a3b', dark: '#784926', out: '#3b2117' }, // 暖金
+  { hi: '#c98863', mid: '#8c4f38', dark: '#542a24', out: '#2e1618' }, // 栗棕
+  { hi: '#f07b6e', mid: '#c23f48', dark: '#702033', out: '#361321' }, // 绯红
+  { hi: '#7fa8e8', mid: '#4266b0', dark: '#26386e', out: '#161e3d' }, // 靛蓝
+  { hi: '#f2f5fa', mid: '#bcc7d9', dark: '#75829e', out: '#32384f' }, // 银白
+  { hi: '#8cd487', mid: '#459460', dark: '#235942', out: '#152e27' }, // 森绿
+  { hi: '#d49bf5', mid: '#8d53bd', dark: '#4f2878', out: '#271540' }, // 绛紫
+  { hi: '#8c94b3', mid: '#505675', dark: '#2d304a', out: '#19192b' }  // 曜蓝黑发
+];
+const PORTRAIT_SKIN_RAMPS = [
+  { hi: '#fff1e0', mid: '#f5c79e', dark: '#c98867', out: '#78463a', blush: '#f29b9b' }, // 亮暖肤
+  { hi: '#fbe4ca', mid: '#e8b387', dark: '#b87654', out: '#6b3c31', blush: '#e88b8b' }, // 自然暖肤
+  { hi: '#e6c29c', mid: '#c99368', dark: '#945d42', out: '#573128', blush: '#d67c7c' }, // 小麦肤
+  { hi: '#f5ebec', mid: '#d9ccd4', dark: '#9e8fa3', out: '#574a63', blush: '#cf9cb8' }  // 苍白精灵/亡灵肤
+];
+const PORTRAIT_BEAST_RAMPS = [
+  { hi: '#d9a473', mid: '#9e643c', dark: '#5e3628', out: '#301a18' }, // 棕熊/野狼
+  { hi: '#c9d1de', mid: '#828da3', dark: '#4b526b', out: '#242738' }, // 灰狼
+  { hi: '#eb8967', mid: '#b8483c', dark: '#6e2329', out: '#36131c' }, // 赤鬃炎兽
+  { hi: '#f2f7fc', mid: '#bcd0e3', dark: '#728ba8', out: '#33415c' }  // 霜白雪兽
+];
 
 function drawPortrait20(vCtx, pGenes, ox, oy, flipX, pal, tone, opts, archetype = 'human') {
   const g = acquireGrid(20, 20);
   const put = (x, y, v) => { const ix = Math.round(x), iy = Math.round(y); if (ix >= 1 && ix <= 18 && iy >= 1 && iy <= 18) g[iy * 20 + ix] = v; };
   const fill = (x, y, w, h, v) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) put(x + dx, y + dy, v); };
   const hatch = (x, y, w, h, v) => { for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) if (((dx + dy) & 1) === 0) put(x + dx, y + dy, v); };
-  const lut = [null, pal.K3, pal.K2, pal.K0, tone.mid, opts.glintPulse ? pal.K3 : tone.hi, pal.K1];
+  const genes = pGenes || { shoulder: 0, head: 0, glint: 0, prop: 0 };
+  const o = opts || {};
+  const t = tone || pal.GOLD;
+  const ramps = (pal && pal.ELEM_RAMPS) || PALETTES.octopath_hd2d.ELEM_RAMPS;
+  const outSet = (pal && pal.OUTLINE) || { ink: '#1e162b', warm: '#36201a', cool: '#17223a', moss: '#1b2d22', stone: '#252436' };
+  const eyeInk = '#251a36';
+  const glintHi = o.glintPulse ? '#fffdf5' : (t.hi || pal.K3);
+  const gHash = ((genes.shoulder || 0) * 13 + (genes.head || 0) * 7 + (genes.glint || 0) * 5 + (genes.prop || 0) * 3) >>> 0;
 
+  // 1) SLIME · 水润 4 阶果冻渐变 + 内部辉光晶核（纯 Cluster 色块，零网格噪点）
   if (archetype === 'slime') {
-    const sq = opts.breath ? 1 : 0;
-    fill(3, 14 + sq, 14, 4 - sq, 6); fill(4, 10 + sq, 12, 7 - sq, 2); fill(5, 7 + sq, 10, 8 - sq, 2);
-    fill(7, 5 + sq, 6, 3, 1); fill(5, 8 + sq, 9, 4, 1); hatch(4, 12 + sq, 12, 5 - sq, 6);
-    fill(6, 7 + sq, 2, 2, 5); fill(9, 10 + sq, 4, 4, 4); fill(10, 11 + sq, 2, 2, 5);
-    put(13, 10 + sq, 3); put(14, 10 + sq, 5);
-    renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: opts.ditherLv, hitFlash: opts.hitFlash, outline: true }); return;
+    const sq = o.breath ? 1 : 0;
+    const slimeRamp = (gHash % 3 === 0) ? ramps.poison : ((gHash % 3 === 1) ? ramps.ice : ramps.void);
+    const lut = [null, slimeRamp.hi, slimeRamp.mid, slimeRamp.dark, slimeRamp.outline, slimeRamp.core, t.mid, t.hi, eyeInk];
+    fill(3, 14 + sq, 14, 4 - sq, 3);
+    fill(4, 10 + sq, 12, 7 - sq, 2);
+    fill(5, 7 + sq, 10, 8 - sq, 2);
+    fill(7, 5 + sq, 6, 3, 1);
+    fill(5, 8 + sq, 9, 4, 1);
+    // 柔润底部背光弧带（左暗右微透）
+    fill(4, 15 + sq, 12, 2 - Math.min(1, sq), 3);
+    fill(4, 12 + sq, 3, 4 - sq, 3);
+    // 顶部水珠高光 + 内部晶核 + 干净萌眼
+    fill(6, 7 + sq, 2, 2, 5); put(8, 6 + sq, 5);
+    fill(9, 10 + sq, 4, 4, 6); fill(10, 11 + sq, 2, 2, 7);
+    fill(13, 10 + sq, 1, 2, 8); put(13, 10 + sq, 5);
+    fill(15, 10 + sq, 1, 2, 8);
+    renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: o.ditherLv, hitFlash: o.hitFlash, outline: true, outlineHex: slimeRamp.outline || outSet.moss });
+    return;
   }
+
+  // 2) SPIRIT · 灵能 4 阶飘逸幽影 + 发光魂瞳（纯 Cluster 色带过渡）
   if (archetype === 'spirit') {
-    const fl = opts.breath ? -1 : 0;
-    fill(6, 4 + fl, 8, 9, 6); hatch(6, 4 + fl, 8, 9, 2); fill(7, 3 + fl, 6, 2, 2); fill(5, 12 + fl, 10, 4, 6);
-    fill(5, 15, 2, 3, 2); fill(9, 15, 2, 4, 4); fill(13, 15, 2, 3, 2);
-    fill(7, 7 + fl, 6, 4, 3); put(8, 8 + fl, 5); put(11, 8 + fl, 5); put(10, 6 + fl, 4);
-    renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: opts.ditherLv, hitFlash: opts.hitFlash, outline: true }); return;
+    const fl = o.breath ? -1 : 0;
+    const spRamp = (gHash % 3 === 0) ? ramps.void : ((gHash % 3 === 1) ? ramps.ice : ramps.holy);
+    const lut = [null, spRamp.hi, spRamp.mid, spRamp.dark, eyeInk, spRamp.core, t.hi, t.mid];
+    fill(6, 4 + fl, 8, 9, 3);
+    fill(7, 3 + fl, 6, 3, 1);
+    fill(6, 5 + fl, 8, 6, 2);
+    fill(10, 4 + fl, 4, 5, 1);
+    fill(5, 11 + fl, 10, 5, 3);
+    fill(7, 11 + fl, 7, 4, 2);
+    fill(10, 12 + fl, 4, 2, 1);
+    fill(5, 15, 2, 3, 2); fill(9, 15, 2, 4, 1); fill(13, 15, 2, 3, 2);
+    fill(7, 7 + fl, 6, 4, 4);
+    put(8, 8 + fl, 5); put(9, 8 + fl, 6);
+    put(11, 8 + fl, 5); put(12, 8 + fl, 6);
+    put(10, 6 + fl, 7);
+    renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: o.ditherLv, hitFlash: o.hitFlash, outline: true, outlineHex: spRamp.outline || outSet.ink });
+    return;
   }
+
+  // 3) BEAST · 4 阶冷暖毛皮/鳞甲 + 暖骨尖牙 + 凛冽兽瞳
   if (archetype === 'beast') {
-    const ear = pGenes.head % 4, snout = pGenes.shoulder % 4, crest = pGenes.prop % 4, eye = pGenes.glint % 4;
-    fill(3, 12, 12, 6, 6); hatch(3, 12, 7, 6, 2); fill(4, 6, 10, 8, 2); fill(8, 6, 7, 6, 1);
-    if (ear === 0) { fill(4, 2, 3, 4, 1); fill(11, 3, 3, 3, 1); }
-    else if (ear === 1) { fill(3, 1, 2, 5, 4); put(2, 1, 5); fill(12, 2, 2, 4, 4); }
+    const ear = (genes.head || 0) % 4, snout = (genes.shoulder || 0) % 4, crest = (genes.prop || 0) % 4, eye = (genes.glint || 0) % 4;
+    const fur = PORTRAIT_BEAST_RAMPS[gHash % PORTRAIT_BEAST_RAMPS.length];
+    const lut = [null, fur.hi, fur.mid, fur.dark, eyeInk, t.mid, glintHi, '#fff5e4', '#e07a68'];
+    fill(3, 12, 12, 6, 3); fill(5, 12, 9, 5, 2);
+    fill(4, 6, 10, 8, 2); fill(8, 6, 7, 6, 1); fill(4, 9, 3, 5, 3);
+    if (ear === 0) { fill(4, 2, 3, 4, 1); put(5, 3, 8); fill(11, 3, 3, 3, 1); }
+    else if (ear === 1) { fill(3, 1, 2, 5, 5); put(2, 1, 7); fill(12, 2, 2, 4, 5); put(12, 2, 7); }
     else if (ear === 2) { fill(3, 5, 3, 2, 1); fill(12, 5, 3, 2, 1); }
     else { fill(5, 2, 2, 4, 2); fill(9, 1, 2, 5, 1); fill(13, 2, 2, 4, 2); }
-    if (snout === 0) { fill(13, 8, 5, 5, 1); fill(12, 11, 6, 1, 3); put(14, 12, 1); put(16, 12, 1); }
-    else if (snout === 1) { fill(13, 7, 5, 4, 2); fill(14, 10, 4, 2, 4); put(17, 11, 5); }
-    else if (snout === 2) { fill(12, 9, 6, 4, 1); fill(13, 11, 5, 1, 3); put(15, 10, 5); put(17, 12, 1); }
-    else { fill(13, 8, 4, 5, 2); fill(16, 9, 2, 3, 4); }
+    if (snout === 0) { fill(13, 8, 5, 5, 1); fill(12, 11, 6, 1, 4); put(14, 12, 7); put(16, 12, 7); }
+    else if (snout === 1) { fill(13, 7, 5, 4, 2); fill(14, 10, 4, 2, 5); put(17, 11, 7); }
+    else if (snout === 2) { fill(12, 9, 6, 4, 1); fill(13, 11, 5, 1, 4); put(15, 10, 6); put(17, 12, 7); }
+    else { fill(13, 8, 4, 5, 2); fill(16, 9, 2, 3, 5); }
     if (crest === 0) { put(3, 8, 1); put(2, 10, 2); put(3, 12, 1); }
-    else if (crest === 1) { fill(2, 7, 3, 6, 6); put(2, 8, 4); put(2, 11, 4); }
-    else if (crest === 2) { for (let y = 7; y <= 13; y += 2) { put(3, y, 1); put(4, y, 4); } }
+    else if (crest === 1) { fill(2, 7, 3, 6, 3); put(2, 8, 5); put(2, 11, 5); }
+    else if (crest === 2) { for (let y = 7; y <= 13; y += 2) { put(3, y, 1); put(4, y, 5); } }
     else { fill(3, 10, 4, 4, 2); }
-    fill(10, 8, 3, 2, 3);
-    if (eye === 0) { put(11, 8, 4); put(12, 8, 5); }
-    else if (eye === 1) { put(10, 8, 5); put(12, 8, 5); }
-    else if (eye === 2) { fill(10, 8, 3, 1, 4); put(12, 8, 5); }
-    else { put(11, 8, 5); put(11, 9, 4); }
-    renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: opts.ditherLv, hitFlash: opts.hitFlash, outline: true }); return;
+    fill(10, 8, 3, 2, 4);
+    if (eye === 0) { put(11, 8, 5); put(12, 8, 6); }
+    else if (eye === 1) { put(10, 8, 6); put(12, 8, 6); }
+    else if (eye === 2) { fill(10, 8, 3, 1, 5); put(12, 8, 6); }
+    else { put(11, 8, 6); put(11, 9, 5); }
+    renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: o.ditherLv, hitFlash: o.hitFlash, outline: true, outlineHex: fur.out || outSet.warm });
+    return;
   }
+
+  // 4) MECH · 4 阶冷钢蓝灰金属装甲 + 发光目镜与能量炉
   if (archetype === 'mech') {
-    const chassis = pGenes.shoulder % 4, visor = pGenes.glint % 4, ant = pGenes.head % 4, core = pGenes.prop % 4;
-    fill(3, 12, 14, 6, 6); fill(4, 12, 12, 4, 2);
-    if (chassis === 0) { fill(5, 4, 10, 8, 2); fill(8, 4, 7, 6, 1); }
-    else if (chassis === 1) { fill(4, 5, 12, 7, 2); fill(2, 10, 3, 6, 1); fill(15, 10, 3, 6, 1); }
-    else if (chassis === 2) { fill(6, 3, 8, 9, 2); fill(4, 8, 12, 4, 1); }
-    else { fill(4, 4, 12, 8, 6); hatch(4, 4, 12, 8, 2); }
-    if (ant === 0) { fill(6, 1, 1, 3, 1); put(6, 1, 5); }
-    else if (ant === 1) { fill(5, 1, 1, 3, 1); fill(14, 1, 1, 3, 1); put(14, 1, 5); }
-    else if (ant === 2) { fill(8, 1, 4, 3, 2); put(10, 1, 4); }
-    else { fill(13, 2, 4, 2, 1); put(16, 2, 5); }
-    fill(6, 6, 9, 3, 3);
-    if (visor === 0) { fill(8, 7, 6, 1, 4); put(11, 7, 5); }
-    else if (visor === 1) { put(8, 7, 5); put(12, 7, 5); }
-    else if (visor === 2) { fill(7, 7, 7, 1, 5); }
-    else { fill(9, 6, 3, 3, 4); put(10, 7, 5); }
-    if (core === 0) { fill(9, 14, 3, 3, 3); put(10, 15, 5); }
-    else if (core === 1) { fill(7, 14, 6, 2, 4); }
-    else if (core === 2) { put(8, 15, 5); put(11, 15, 5); }
-    else { fill(8, 13, 4, 4, 3); fill(9, 14, 2, 2, 4); }
-    renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: opts.ditherLv, hitFlash: opts.hitFlash, outline: true }); return;
+    const chassis = (genes.shoulder || 0) % 4, visor = (genes.glint || 0) % 4, ant = (genes.head || 0) % 4, core = (genes.prop || 0) % 4;
+    const st = ramps.steel;
+    const lut = [null, st.hi, st.mid, st.dark, eyeInk, t.mid, glintHi, st.core];
+    fill(3, 12, 14, 6, 3); fill(4, 12, 12, 4, 2); fill(5, 12, 9, 1, 1);
+    if (chassis === 0) { fill(5, 4, 10, 8, 2); fill(8, 4, 7, 6, 1); fill(10, 4, 4, 2, 7); }
+    else if (chassis === 1) { fill(4, 5, 12, 7, 2); fill(2, 10, 3, 6, 1); fill(15, 10, 3, 6, 1); fill(7, 5, 7, 2, 7); }
+    else if (chassis === 2) { fill(6, 3, 8, 9, 2); fill(4, 8, 12, 4, 1); fill(8, 3, 4, 2, 7); }
+    else { fill(4, 4, 12, 8, 3); fill(6, 4, 9, 6, 2); fill(9, 4, 5, 2, 1); }
+    if (ant === 0) { fill(6, 1, 1, 3, 1); put(6, 1, 6); }
+    else if (ant === 1) { fill(5, 1, 1, 3, 1); fill(14, 1, 1, 3, 1); put(14, 1, 6); }
+    else if (ant === 2) { fill(8, 1, 4, 3, 2); put(10, 1, 5); }
+    else { fill(13, 2, 4, 2, 1); put(16, 2, 6); }
+    fill(6, 6, 9, 3, 4);
+    if (visor === 0) { fill(8, 7, 6, 1, 5); put(11, 7, 6); }
+    else if (visor === 1) { put(8, 7, 6); put(12, 7, 6); }
+    else if (visor === 2) { fill(7, 7, 7, 1, 6); }
+    else { fill(9, 6, 3, 3, 5); put(10, 7, 6); }
+    if (core === 0) { fill(9, 14, 3, 3, 4); put(10, 15, 6); }
+    else if (core === 1) { fill(7, 14, 6, 2, 5); put(10, 14, 6); }
+    else if (core === 2) { put(8, 15, 6); put(11, 15, 6); }
+    else { fill(8, 13, 4, 4, 4); fill(9, 14, 2, 2, 5); put(10, 14, 6); }
+    renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: o.ditherLv, hitFlash: o.hitFlash, outline: true, outlineHex: st.outline || outSet.cool });
+    return;
   }
 
-  const sh = pGenes.shoulder, hd = pGenes.head, gl = pGenes.glint, pr = pGenes.prop;
-  fill(3, 13, 14, 6, 6); hatch(3, 13, 8, 6, 2); fill(8, 13, 7, 5, 2); fill(11, 13, 4, 3, 1); fill(8, 11, 4, 3, 2);
-  if (sh === 0) { fill(1, 12, 5, 6, 2); fill(14, 12, 5, 6, 2); put(10, 14, 4); }
-  else if (sh === 1) { fill(5, 10, 2, 5, 1); fill(13, 10, 2, 5, 1); fill(9, 14, 2, 5, 4); }
-  else if (sh === 2) { fill(3, 12, 14, 7, 6); fill(6, 12, 8, 7, 2); fill(9, 13, 2, 6, 4); }
-  else if (sh === 3) { fill(4, 13, 12, 2, 1); put(9, 15, 4); }
-  else if (sh === 4) { fill(2, 13, 16, 5, 2); fill(9, 14, 2, 2, 4); }
-  else if (sh === 5) { fill(2, 11, 16, 7, 6); for (let bx = 2; bx <= 16; bx += 3) fill(bx, 11, 2, 3, 1); }
-  else if (sh === 6) { fill(5, 13, 10, 3, 6); fill(10, 16, 3, 3, 1); }
-  else { fill(6, 13, 8, 6, 2); fill(7, 15, 6, 1, 3); }
+  // 5) HUMAN · CQ 洁净 4 阶暖肤 + 腮红 + 8 色冷暖发色 + 阵营服饰/甲胄 + 亮刃道具
+  const sh = genes.shoulder || 0, hd = genes.head || 0, gl = genes.glint || 0, pr = genes.prop || 0;
+  const skin = PORTRAIT_SKIN_RAMPS[(o.isFoe && (gHash % 4 === 3)) ? 3 : (gHash % 3)];
+  const hair = PORTRAIT_HAIR_RAMPS[(gHash + hd * 3) % PORTRAIT_HAIR_RAMPS.length];
+  const garbHi = t.hi || pal.GOLD.hi;
+  const garbMid = t.mid || pal.GOLD.mid;
+  const garbDark = t.dark || pal.GOLD.dark;
+  const metalHi = ramps.steel.core;
+  const metalMid = ramps.steel.hi;
+  // LUT 槽位：1~4 肤色4阶 | 5~8 发色4阶 | 9~11 服饰阵营3阶 | 12 金属高光 | 13 眼神/宝石高光 | 14 暖粉腮红 | 15 深瞳/暗槽 | 16 金属中调
+  const lut = [
+    null,
+    skin.hi, skin.mid, skin.dark, skin.out,
+    hair.hi, hair.mid, hair.dark, hair.out,
+    garbHi, garbMid, garbDark,
+    metalHi, glintHi, skin.blush, eyeInk, metalMid
+  ];
 
-  fill(6, 4, 8, 8, 2); fill(10, 4, 4, 7, 1); fill(6, 4, 3, 8, 6); fill(7, 11, 6, 1, 3);
-  if (hd === 0) { fill(5, 4, 10, 8, 6); fill(6, 6, 8, 4, 3); fill(3, 3, 3, 2, 1); fill(14, 3, 3, 2, 1); }
-  else if (hd === 1) { fill(2, 5, 16, 2, 3); fill(5, 2, 10, 3, 6); fill(5, 4, 10, 1, 4); }
-  else if (hd === 2) { fill(4, 2, 12, 10, 6); fill(6, 5, 8, 6, 3); }
-  else if (hd === 3) { fill(5, 3, 10, 9, 2); fill(6, 7, 9, 2, 3); fill(9, 2, 2, 3, 4); }
-  else if (hd === 4) { fill(5, 3, 10, 4, 2); fill(5, 7, 10, 2, 4); fill(8, 7, 6, 1, 5); }
-  else if (hd === 5) { fill(5, 3, 10, 2, 4); put(10, 1, 5); }
-  else if (hd === 6) { fill(5, 3, 10, 3, 6); fill(1, 5, 3, 5, 6); }
-  else if (hd === 7) { fill(4, 3, 3, 11, 6); fill(13, 3, 3, 10, 2); fill(5, 2, 10, 3, 6); }
-  else if (hd === 8) { fill(5, 3, 10, 3, 6); put(9, 1, 2); }
-  else if (hd === 9) { fill(4, 2, 2, 3, 1); fill(14, 2, 2, 3, 1); fill(4, 5, 12, 7, 2); }
-  else if (hd === 10) { fill(6, 1, 8, 1, 4); fill(4, 3, 12, 9, 6); }
-  else { fill(5, 3, 10, 9, 2); fill(7, 6, 7, 3, 3); fill(9, 7, 3, 1, 4); }
+  // 肩甲与胸衣（阵营色 9/10/11 + 金属饰带 12/16）
+  fill(3, 13, 14, 6, 11); fill(5, 13, 10, 5, 10); fill(10, 13, 5, 3, 9); fill(8, 11, 4, 3, 2);
+  if (sh === 0) { fill(1, 12, 5, 6, 10); fill(2, 12, 3, 2, 16); fill(14, 12, 5, 6, 10); fill(15, 12, 3, 2, 12); put(10, 14, 13); }
+  else if (sh === 1) { fill(5, 10, 2, 5, 9); fill(13, 10, 2, 5, 9); fill(9, 14, 2, 5, 13); }
+  else if (sh === 2) { fill(3, 12, 14, 7, 11); fill(6, 12, 8, 7, 10); fill(9, 13, 2, 6, 9); put(10, 14, 13); }
+  else if (sh === 3) { fill(4, 13, 12, 2, 12); put(9, 15, 13); }
+  else if (sh === 4) { fill(2, 13, 16, 5, 10); fill(3, 13, 14, 1, 9); fill(9, 14, 2, 2, 13); }
+  else if (sh === 5) { fill(2, 11, 16, 7, 11); for (let bx = 2; bx <= 16; bx += 3) fill(bx, 11, 2, 3, 16); }
+  else if (sh === 6) { fill(5, 13, 10, 3, 11); fill(10, 16, 3, 3, 9); }
+  else { fill(6, 13, 8, 6, 10); fill(7, 15, 6, 1, 15); }
 
+  // 头部暖肤 4 阶体积（左背光柔影 3 → 主肤 2 → 右迎光亮颊 1 + 下颌接触影 4 + 柔和腮红 14）
+  fill(6, 4, 8, 8, 2); fill(10, 4, 4, 7, 1); fill(6, 4, 2, 8, 3); fill(7, 11, 6, 1, 4);
+  put(7, 9, 14); put(13, 9, 14);
+
+  // 12 种头饰/发型（区分自然发色 5/6/7 与头盔金属 12/16 及阵营饰带 9/10）
+  if (hd === 0) { fill(5, 4, 10, 8, 11); fill(6, 4, 8, 2, 16); fill(6, 6, 8, 4, 15); fill(3, 3, 3, 2, 12); fill(14, 3, 3, 2, 12); }
+  else if (hd === 1) { fill(2, 5, 16, 2, 8); fill(5, 2, 10, 3, 7); fill(7, 2, 6, 1, 5); fill(5, 4, 10, 1, 10); }
+  else if (hd === 2) { fill(4, 2, 12, 10, 11); fill(5, 2, 10, 2, 10); fill(6, 5, 8, 6, 15); }
+  else if (hd === 3) { fill(5, 3, 10, 9, 16); fill(8, 3, 6, 3, 12); fill(6, 7, 9, 2, 15); fill(9, 2, 2, 3, 10); }
+  else if (hd === 4) { fill(5, 3, 10, 4, 16); fill(8, 3, 5, 2, 12); fill(5, 7, 10, 2, 10); fill(8, 7, 6, 1, 13); }
+  else if (hd === 5) { fill(5, 3, 10, 2, 6); fill(7, 3, 6, 1, 5); fill(6, 2, 8, 1, 10); put(10, 1, 13); }
+  else if (hd === 6) { fill(5, 3, 10, 3, 6); fill(8, 3, 6, 1, 5); fill(1, 5, 4, 5, 7); fill(2, 5, 2, 2, 6); }
+  else if (hd === 7) { fill(4, 3, 3, 11, 7); fill(13, 3, 3, 10, 6); fill(5, 2, 10, 3, 6); fill(8, 2, 6, 2, 5); }
+  else if (hd === 8) { fill(5, 3, 10, 3, 6); fill(7, 3, 6, 1, 5); put(9, 1, 5); put(10, 2, 5); }
+  else if (hd === 9) { fill(4, 2, 2, 3, 12); fill(14, 2, 2, 3, 12); fill(4, 5, 12, 2, 6); fill(6, 5, 8, 1, 5); }
+  else if (hd === 10) { fill(6, 1, 8, 1, 13); fill(4, 3, 12, 3, 7); fill(6, 3, 8, 2, 6); fill(4, 5, 2, 6, 7); fill(14, 5, 2, 6, 6); }
+  else { fill(5, 3, 10, 9, 16); fill(8, 3, 6, 3, 12); fill(7, 6, 7, 3, 15); fill(9, 7, 3, 1, 13); }
+
+  // 洁净 CQ 眼神（暗槽兜帽/全盔确保双眼微亮可辨，露脸保持 1×2 深瞳 + 瞳光）
+  const isDarkMask = hd === 0 || hd === 2 || hd === 3;
   if (hd !== 4 && hd !== 11) {
-    if (gl === 0) { put(8, 7, 4); put(12, 7, 5); }
-    else if (gl === 1) { fill(11, 7, 2, 1, 5); }
-    else if (gl === 2) { fill(7, 7, 3, 2, 3); fill(11, 7, 3, 2, 3); put(8, 7, 5); put(12, 7, 5); }
-    else if (gl === 3) { fill(11, 6, 3, 3, 3); put(12, 7, 5); }
-    else if (gl === 4) { fill(7, 7, 7, 1, 4); put(10 + (opts.glintPulse ? 2 : 0), 7, 5); }
-    else if (gl === 5) { put(8, 7, 4); put(12, 7, 4); put(10, 5, 5); }
-    else { fill(7, 7, 6, 1, 3); put(9, 7, 5); }
+    if (isDarkMask) {
+      put(8, 7, 10); put(8, 8, 13); put(12, 7, 13); put(12, 8, 10);
+    } else if (gl === 0) { put(8, 7, 15); put(8, 8, 10); put(12, 7, 15); put(12, 8, 13); }
+    else if (gl === 1) { put(8, 7, 15); fill(11, 7, 2, 1, 15); put(12, 7, 13); }
+    else if (gl === 2) { fill(7, 7, 3, 2, 15); fill(11, 7, 3, 2, 15); put(8, 7, 13); put(12, 7, 13); }
+    else if (gl === 3) { put(8, 7, 15); fill(11, 6, 3, 3, 15); put(12, 7, 13); }
+    else if (gl === 4) { fill(7, 7, 7, 1, 10); put(10 + (o.glintPulse ? 2 : 0), 7, 13); }
+    else if (gl === 5) { put(8, 7, 15); put(12, 7, 15); put(10, 5, 13); }
+    else { fill(7, 7, 2, 2, 15); put(8, 7, 13); fill(11, 7, 2, 2, 15); put(12, 7, 13); }
   }
-  if (pr === 0) { put(16, 11, 2); put(17, 9, 1); put(18, 7, 5); }
-  else if (pr === 1) { fill(15, 11, 4, 2, 2); put(18, 11, 5); }
-  else if (pr === 2) { fill(16, 9, 1, 6, 2); fill(15, 7, 3, 3, 4); }
-  else if (pr === 3) { fill(15, 12, 3, 4, 3); fill(16, 13, 1, 2, 5); }
-  else if (pr === 4) { fill(16, 11, 3, 6, 1); fill(17, 12, 1, 4, 4); }
-  else { put(16, 8, 5); fill(17, 10, 2, 1, 4); }
 
-  renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: opts.ditherLv, hitFlash: opts.hitFlash, outline: true });
+  // 标志性斜举小道具/武器（冷钢刃锋 12/16 + 阵营/宝石微芒 10/13）
+  if (pr === 0) { put(16, 11, 16); put(17, 9, 12); put(18, 7, 13); }
+  else if (pr === 1) { fill(15, 11, 4, 2, 16); put(18, 11, 13); }
+  else if (pr === 2) { fill(16, 9, 1, 6, 7); fill(15, 7, 3, 3, 10); put(16, 8, 13); }
+  else if (pr === 3) { fill(15, 12, 3, 4, 11); fill(16, 13, 1, 2, 13); }
+  else if (pr === 4) { fill(16, 11, 3, 6, 16); fill(17, 12, 1, 4, 10); put(17, 11, 12); }
+  else { put(16, 8, 13); fill(17, 10, 2, 1, 10); }
+
+  renderGridRLE(vCtx, g, 20, 20, ox, oy, flipX, lut, pal, { ditherLv: o.ditherLv, hitFlash: o.hitFlash, outline: true, outlineHex: outSet.ink });
 }
 
 
@@ -773,13 +1369,13 @@ function computeStageMetrics(w, h, vw, vh) {
   const vW = Math.max(1, Math.round(Number(vw) || Math.max(80, Math.floor(sw / 2))));
   const vH = Math.max(1, Math.round(Number(vh) || Math.max(40, Math.floor(sh / 2))));
   const scaleX = clamp(vW / 240, 0.56, 1.0);
-  const scaleY = clamp(vH / 56, 0.76, 1.0);
+  const scaleY = clamp(vH / 72, 0.72, 1.0);
   const scale = Math.min(scaleX, scaleY);
   const tier = sw < 340 ? 'compact' : (sw < 460 ? 'mobile' : 'wide');
   const isNarrow = sw < 430;
   const isCompact = tier === 'compact';
   const padX = clamp(Math.round(vW * 0.06), 6, 16);
-  const padTop = clamp(Math.round(vH * 0.10), 4, 8);
+  const padTop = clamp(Math.round(vH * 0.11), 5, 10);
   const padBot = clamp(Math.round(vH * 0.07), 3, 6);
   const safeW = Math.max(16, vW - padX * 2);
   const safeH = Math.max(16, vH - padTop - padBot);
@@ -844,6 +1440,15 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
   let lastObsW = 0, lastObsH = 0;
   const io = _ensureLifecycleHooks();
   const autoPlay = opts.autoPlay !== undefined ? Boolean(opts.autoPlay) : true;
+  const resolveTargetHeight = (widthPx) => {
+    if (typeof opts.resolveHeightPx === 'function') {
+      try {
+        const nextH = Math.round(Number(opts.resolveHeightPx(widthPx, stageEl)));
+        if (Number.isFinite(nextH) && nextH >= 64) return nextH;
+      } catch (_) {}
+    }
+    return heightPx;
+  };
   const emitState = (st) => { if (typeof onStateChange === 'function') onStateChange(st); };
   const raf = (fn) => (_hostWin?.requestAnimationFrame || requestAnimationFrame)(fn);
   const caf = (id) => (_hostWin?.cancelAnimationFrame || cancelAnimationFrame)(id);
@@ -859,8 +1464,14 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
       const t0 = _hostWin?.performance?.now ? _hostWin.performance.now() : Date.now();
       const rect = stageEl.getBoundingClientRect();
       const rawW = Math.round(rect.width || stageEl.clientWidth || 320);
-      const rawH = Math.round(rect.height || stageEl.clientHeight || heightPx);
-      const w = Math.max(160, rawW), h = Math.max(heightPx, rawH);
+      const w = Math.max(160, rawW);
+      const targetH = resolveTargetHeight(w);
+      if (typeof opts.resolveHeightPx === 'function' && stageEl.style) {
+        const cssH = targetH + 'px';
+        if (stageEl.style.height !== cssH) stageEl.style.height = cssH;
+      }
+      const rawH = Math.round(rect.height || stageEl.clientHeight || targetH);
+      const h = typeof opts.resolveHeightPx === 'function' ? targetH : Math.max(targetH, rawH);
       lastObsW = w; lastObsH = h;
       const dpr = Math.min(_hostWin?.devicePixelRatio || 1, 2), bw = Math.round(w * dpr), bh = Math.round(h * dpr);
       if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
@@ -874,7 +1485,7 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
       const info = mod.renderFrame(ctx, vCanvas, { w, h }, ctrl.simMs, durMs, data, {
         invertNow: allowInvert && ctrl.invertMs > 0 && prefs.enableInvertFlash,
         invertKind: ctrl.invertKind || 'invert',
-        pal: getPal(), paletteId: prefs.paletteId, tickerStyle: prefs.tickerStyle,
+        pal: getPal(), paletteId: normalizePaletteId(prefs.paletteId), tickerStyle: prefs.tickerStyle,
         metrics
       });
       ctrl.hasPainted = true;
@@ -978,8 +1589,13 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
       if (!controllers.has(ctrl)) return;
       const rect = stageEl.getBoundingClientRect();
       const nw = Math.max(160, Math.round(rect.width || stageEl.clientWidth || 320));
-      const nh = Math.max(heightPx, Math.round(rect.height || stageEl.clientHeight || heightPx));
+      const targetH = resolveTargetHeight(nw);
+      const nh = typeof opts.resolveHeightPx === 'function' ? targetH : Math.max(targetH, Math.round(rect.height || stageEl.clientHeight || targetH));
       if (Math.abs(nw - lastObsW) < 2 && Math.abs(nh - lastObsH) < 2) return;
+      if (typeof opts.resolveHeightPx === 'function' && stageEl.style) {
+        const cssH = targetH + 'px';
+        if (stageEl.style.height !== cssH) stageEl.style.height = cssH;
+      }
       if (ctrl.visible && !_hostDoc?.hidden) ctrl.drawFrame(false);
       else ctrl.hasPainted = false;
     }, 120);
@@ -1018,7 +1634,7 @@ function createStageController(stageEl, heightPx, mod, getStageData, onTickInfo,
 
   return {
     KERNEL_VER, PALETTES, prefs, BAYER_4X4, isObj,
-    setHostWindow, registerPalette,
+    setHostWindow, registerPalette, normalizePaletteId,
     clamp, lerp, easeInQuad, easeOutQuad, easeOutCubic, easeOutExpo,
     hash32, makeRng, mixHex, getPal, getTone,
     createOffscreen, releaseCanvas, clearPatternCache, clearBackdropCache,

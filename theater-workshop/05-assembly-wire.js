@@ -29,9 +29,11 @@ const MVU_THEATER_ASSEMBLY = (() => {
   const MAX_POLL_TICKS = 25;
   const POLL_INTERVAL_MS = 400;
 
+  const LEGACY_MONO_PALETTE_IDS = new Set(['classic_mono', 'warm_ink', 'gb_slate']);
+
   const DEFAULT_PREFS = Object.freeze({
     enabled: true,
-    paletteId: 'classic_mono',
+    paletteId: 'octopath_hd2d',
     perfTier: 'retro',
     playbackSpeed: 1.0,
     enableFrameBreak: true,
@@ -40,9 +42,9 @@ const MVU_THEATER_ASSEMBLY = (() => {
     enableCardSkin: false
   });
 
-  // A 区 kind -> B 区剧场模块路由表（契约基准）
+  // A 区 kind -> B 区剧场模块路由表（契约基准；combat 按 <430px / >=430px 响应式阶梯高度）
   const KIND_ROUTES = Object.freeze({
-    combat:     Object.freeze({ target: 'combat',    heightPx: 112 }),
+    combat:     Object.freeze({ target: 'combat',    heightPx: 152, wideHeightPx: 180, breakpointPx: 430 }),
     character:  Object.freeze({ target: 'character', heightPx: 112 }),
     check:      Object.freeze({ target: 'check',     heightPx: 96 }),
     loot:       Object.freeze({ target: 'loot',      heightPx: 96 }),
@@ -54,6 +56,28 @@ const MVU_THEATER_ASSEMBLY = (() => {
     quest:      Object.freeze({ target: 'vignette',  heightPx: 96 }),
     crisis:     Object.freeze({ target: 'vignette',  heightPx: 96 })
   });
+
+  function resolveRouteHeightPx(route, stageEl) {
+    if (!route) return 96;
+    const baseH = Number(route.heightPx) || 96;
+    const wideH = Number(route.wideHeightPx) || 0;
+    const bp = Number(route.breakpointPx) || 430;
+    if (!wideH || wideH === baseH) return baseH;
+    let measuredW = 0;
+    try {
+      if (stageEl) {
+        const rect = typeof stageEl.getBoundingClientRect === 'function' ? stageEl.getBoundingClientRect() : null;
+        measuredW = Math.round((rect && rect.width) || stageEl.clientWidth || 0);
+        if (!measuredW && stageEl.parentElement) {
+          const pr = typeof stageEl.parentElement.getBoundingClientRect === 'function' ? stageEl.parentElement.getBoundingClientRect() : null;
+          measuredW = Math.round((pr && pr.width) || stageEl.parentElement.clientWidth || 0);
+        }
+      }
+      if (!measuredW && _hostWin) measuredW = Math.round(_hostWin.innerWidth || 0);
+    } catch (_) {}
+    if (!measuredW) return baseH;
+    return measuredW >= bp ? wideH : baseH;
+  }
 
   function resolveHostWin(preferredWin) {
     if (typeof ATOMIC_UTILS !== 'undefined' && typeof ATOMIC_UTILS.resolveHostWin === 'function') {
@@ -168,6 +192,15 @@ const MVU_THEATER_ASSEMBLY = (() => {
     try { return _hostWin[OWNER_KEY] === _ownerToken; } catch (_) { return false; }
   }
 
+  function normalizePaletteId(id) {
+    const raw = String(id || '').trim();
+    if (!raw || LEGACY_MONO_PALETTE_IDS.has(raw)) return 'octopath_hd2d';
+    const K = getKernel(_hostWin);
+    if (K && typeof K.normalizePaletteId === 'function') return K.normalizePaletteId(raw);
+    if (K && K.PALETTES && !K.PALETTES[raw]) return 'octopath_hd2d';
+    return raw;
+  }
+
   function loadPrefs() {
     const next = { ...DEFAULT_PREFS };
     try {
@@ -181,6 +214,7 @@ const MVU_THEATER_ASSEMBLY = (() => {
         }
       }
     } catch (_) {}
+    next.paletteId = normalizePaletteId(next.paletteId);
     _prefs = next;
     applyPrefsToKernel();
     return { ..._prefs };
@@ -198,7 +232,8 @@ const MVU_THEATER_ASSEMBLY = (() => {
     const K = getKernel(_hostWin);
     if (!K || !K.prefs) return;
     try {
-      if (_prefs.paletteId && K.PALETTES && K.PALETTES[_prefs.paletteId]) K.prefs.paletteId = _prefs.paletteId;
+      const nextPalId = normalizePaletteId(_prefs.paletteId);
+      if (nextPalId) K.prefs.paletteId = nextPalId;
       if (_prefs.perfTier === 'high' || _prefs.perfTier === 'retro' || _prefs.perfTier === 'eco') K.prefs.perfTier = _prefs.perfTier;
       if (typeof _prefs.playbackSpeed === 'number' && Number.isFinite(_prefs.playbackSpeed)) K.prefs.playbackSpeed = _prefs.playbackSpeed;
       K.prefs.enableFrameBreak = Boolean(_prefs.enableFrameBreak);
@@ -210,7 +245,7 @@ const MVU_THEATER_ASSEMBLY = (() => {
   function setPref(key, val) {
     if (!(key in DEFAULT_PREFS)) return false;
     const prevEnabled = _prefs.enabled;
-    _prefs[key] = val;
+    _prefs[key] = key === 'paletteId' ? normalizePaletteId(val) : val;
     savePrefs();
     applyPrefsToKernel();
     if (key === 'enabled' && prevEnabled !== Boolean(val)) {
@@ -314,7 +349,7 @@ const MVU_THEATER_ASSEMBLY = (() => {
       };
     }
 
-    const heightPx = route ? route.heightPx : 96;
+    const heightPx = resolveRouteHeightPx(route, stageEl);
     let autoPlay = true;
     try {
       const Render = _hostWin && _hostWin.__MVU_RENDER__;
@@ -334,7 +369,8 @@ const MVU_THEATER_ASSEMBLY = (() => {
       ctrl = K.createStageController(stageEl, heightPx, mod, () => stageData, null, null, {
         autoPlay,
         eagerPaint: true,
-        isStudio: false
+        isStudio: false,
+        resolveHeightPx: (route && route.wideHeightPx) ? ((wPx) => (wPx >= (route.breakpointPx || 430) ? route.wideHeightPx : route.heightPx)) : null
       });
     } catch (_) {
       ctrl = null;
