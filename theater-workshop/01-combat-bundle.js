@@ -2299,10 +2299,10 @@ const MVU_COMBAT_PARSER = ((K, A, WA) => {
   };
 
   const INTENSITY_PROFILES = [
-    { tier: 0, key: 'graze',     label: '刮擦', scale: 0.70, debris: 4,  knock: 3,  lift: 0, shake: 0, stopMs: 0,  invMs: 0,  oscPow: 0.45, scar: false, speedLines: false },
-    { tier: 1, key: 'normal',    label: '常规', scale: 0.96, debris: 7,  knock: 7,  lift: 1, shake: 2, stopMs: 38, invMs: 0,  oscPow: 0.88, scar: false, speedLines: false },
-    { tier: 2, key: 'heavy',     label: '重创', scale: 1.18, debris: 11, knock: 11, lift: 2, shake: 4, stopMs: 68, invMs: 0,  oscPow: 1.28, scar: true,  speedLines: true  },
-    { tier: 3, key: 'devastate', label: '斩杀', scale: 1.30, debris: 15, knock: 14, lift: 3, shake: 5, stopMs: 92, invMs: 65, oscPow: 1.55, scar: true,  speedLines: true  }
+    { tier: 0, key: 'graze',     label: '刮擦', scale: 0.70, debris: 4,  knock: 3,  lift: 0, shake: 0, stopMs: 0,  invMs: 0,  scar: false, speedLines: false },
+    { tier: 1, key: 'normal',    label: '常规', scale: 0.96, debris: 7,  knock: 7,  lift: 1, shake: 2, stopMs: 38, invMs: 0,  scar: false, speedLines: false },
+    { tier: 2, key: 'heavy',     label: '重创', scale: 1.18, debris: 11, knock: 11, lift: 2, shake: 4, stopMs: 68, invMs: 0,  scar: true,  speedLines: true  },
+    { tier: 3, key: 'devastate', label: '斩杀', scale: 1.30, debris: 15, knock: 14, lift: 3, shake: 5, stopMs: 92, invMs: 65, scar: true,  speedLines: true  }
   ];
 
   function parseRoundHeader(roundRaw, initRaw) {
