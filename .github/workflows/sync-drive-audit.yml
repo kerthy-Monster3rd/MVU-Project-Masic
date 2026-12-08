@@ -1,135 +1,71 @@
 name: Sync Audit Snapshot to Drive
-
 on:
   workflow_dispatch:
   push:
     branches: ['**']
-
+concurrency:
+  group: sync-audit
+  cancel-in-progress: true
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout full history
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Pack whitelist and diff to Drive
         env:
           WEBHOOK_URL: ${{ secrets.GDRIVE_WEBHOOK_URL }}
           SYNC_SECRET: ${{ secrets.GDRIVE_SYNC_SECRET }}
           REPO_NAME: ${{ github.event.repository.name }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
           BRANCH_NAME: ${{ github.ref_name }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           node <<'EOF'
           const fs = require("fs");
-          const { execSync } = require("child_process");
-
-          const WHITELIST = ["GEMINI.md", "CONTRACTS.md", "ART_DIRECTION.md", "APP_CONTEXT.md"];
-          const MAX_DIFF_CHARS = 400000;
-          const repo = process.env.REPO_NAME;
-          const shortSha = process.env.COMMIT_SHA.slice(0, 7);
-
-          function truncateDiff(text) {
-            if (text.length > MAX_DIFF_CHARS) {
-              return text.slice(0, MAX_DIFF_CHARS) + "\n... (truncated at 400000 chars)";
-            }
-            return text;
-          }
-
+          const { execFileSync } = require("child_process");
+          const E = process.env;
+          const git = (a, o) => execFileSync("git", a, { encoding: "utf8", ...o });
+          const esc = s => String(s || "(none)").replace(/(^|\n)(~{5,})/g, "$1\\$2");
+          const blk = (t, b, l = "text") => `## ${t}\n~~~~~${l}\n${esc(b)}\n~~~~~\n\n`;
+          const cap = s => s.length > 307200 ? s.slice(0, 307200) + "\n[TRUNCATED]" : s;
+          const WHITELIST = ["GEMINI.md", "CONTRACTS.md", "ART_DIRECTION.md"];
+          const EXCL = [
+            ".", ":!dist/", ":!*/dist/", ":!scratch/", ":!*/scratch/",
+            ":!theater-workshop/01-combat-bundle.js",
+            ":!theater-workshop/02-paint-engine-bundle.js",
+            ":!theater-workshop/03-noncombat-theater-bundle.js",
+            ":!theater-workshop/04-paint-frontend-bundle.js",
+            ":!*package-lock.json", ":!*yarn.lock", ":!*pnpm-lock.yaml", ":!*.lock", ":!*.min.*", ":!*.map"
+          ];
+          const big = { maxBuffer: 20 * 1024 * 1024 };
+          const h = ["show", "-m", "--first-parent"];
+          const base = `origin/${E.BASE_BRANCH}`;
           let baseSha = "(unknown)";
-          try {
-            baseSha = execSync("git merge-base origin/main HEAD", { encoding: "utf8" }).trim().slice(0, 7);
-          } catch (e) {
-            try {
-              baseSha = execSync("git rev-parse --short origin/main", { encoding: "utf8" }).trim();
-            } catch (e2) {
-              baseSha = "(unknown)";
-            }
+          try { baseSha = git(["merge-base", base, "HEAD"]).trim().slice(0, 7); } catch {}
+          const hdr = `# Audit Snapshot\n- Repo: ${E.REPO_NAME}\n- Branch: ${E.BRANCH_NAME}\n- Base:${baseSha}\n- Commit: ${E.COMMIT_SHA.slice(0, 7)}\n- Synced:${new Date().toISOString()}\n\n`;
+          const docs = WHITELIST.map(p => blk(`FILE: ${p}`, cap(fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "[MISSING]"), "markdown")).join(""); const files = [{ name: `${E.REPO_NAME}__DOCS.md`, content: hdr + (docs || "(Empty whitelist)") }];
+          if (E.BRANCH_NAME !== E.BASE_BRANCH) {
+            files.unshift({
+              name: `${E.REPO_NAME}__DIFF.md`, content: hdr + blk("Commits", git(["log", "--format=%h %p %s", `${base}..HEAD`]))
+                + blk("Head Stat", git([...h, "--format=%h %p %s", "--stat", "HEAD"]))
+                + blk("Head Diff", cap(git([...h, "--format=", "HEAD", "--", ...EXCL], big)), "diff")
+                + blk("Diff Stat", git(["diff", "--stat", `${base}...HEAD`])) + blk("Full Diff", cap(git(["diff", `${base}...HEAD`, "--", ...EXCL], big)), "diff")
+            });
           }
-
-          const header = `# Audit Snapshot\n- Repo: ${repo}\n- Branch: ${process.env.BRANCH_NAME}\n- Base: ${baseSha}\n- Commit: ${shortSha}\n- Synced: ${new Date().toISOString()}\n\n`;
-
-          let commits = "(No commits ahead of origin/main)";
-          try {
-            const out = execSync("git log --oneline origin/main..HEAD", { encoding: "utf8" }).trim();
-            if (out) commits = out;
-          } catch (e) {
-            commits = "(No commits ahead of origin/main)";
-          }
-
-          let diffStat = "";
-          let diffBody = "";
-          try {
-            diffStat = execSync('git diff --stat origin/main...HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8" });
-            diffBody = truncateDiff(
-              execSync('git diff origin/main...HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
-            );
-          } catch (e) {
-            diffStat = "(No diff against origin/main)";
-          }
-
-          let headStat = "";
-          let headDiff = "";
-          try {
-            let hasParent = false;
-            try {
-              execSync("git rev-parse --verify HEAD^1", { stdio: "ignore" });
-              hasParent = true;
-            } catch (e) {
-              hasParent = false;
-            }
-            if (hasParent) {
-              const headSubject = execSync("git log -1 --oneline HEAD", { encoding: "utf8" }).trim();
-              const headDiffStat = execSync('git diff --stat HEAD^1..HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8" });
-              headStat = headSubject + "\n" + headDiffStat;
-              headDiff = truncateDiff(
-                execSync('git diff HEAD^1..HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
-              );
-            } else {
-              headStat = execSync('git show --stat HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8" });
-              headDiff = truncateDiff(
-                execSync('git show --format="" HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
-              );
-            }
-          } catch (e) {
-            headStat = "(No head commit diff)";
-          }
-
-          let docsBody = "";
-          for (const p of WHITELIST) {
-            if (fs.existsSync(p)) {
-              docsBody += `## FILE: ${p}\n\`\`\`markdown\n${fs.readFileSync(p, "utf8")}\n\`\`\`\n\n`;
-            }
-          }
-
-          const diffMd =
-            header +
-            "## Commits\n```text\n" + commits + "\n```\n\n" +
-            "## Diff Stat\n```text\n" + diffStat + "\n```\n\n" +
-            "## Full Diff\n```diff\n" + diffBody + "\n```\n\n" +
-            "## Head Stat\n```text\n" + headStat + "\n```\n\n" +
-            "## Head Diff\n```diff\n" + headDiff + "\n```";
-
-          const payload = {
-            secret: process.env.SYNC_SECRET,
-            files: [
-              { name: `${repo}__DIFF.md`, content: diffMd },
-              { name: `${repo}__DOCS.md`, content: header + (docsBody || "(No whitelist files matched)") }
-            ]
-          };
-
-          fetch(process.env.WEBHOOK_URL, {
+          fetch(E.WEBHOOK_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ secret: E.SYNC_SECRET, files }),
             redirect: "follow"
           })
-            .then(r => r.json())
-            .then(res => {
-              if (!res.ok) throw new Error("GAS Error: " + res.error);
-              console.log("Synced files:", res.count);
+            .then(async r => {
+              const t = await r.text();
+              let d;
+              try { d = JSON.parse(t); } catch { throw new Error(`HTTP ${r.status}:${t.slice(0, 200)}`); }
+              if (!d.ok) throw new Error("GAS: " + d.error);
+              console.log(`Synced files: ${d.count} | Branch: ${E.BRANCH_NAME} | Commit:${E.COMMIT_SHA.slice(0, 7)}`);
             })
-            .catch(err => { console.error(err); process.exit(1); });
+            .catch(e => { console.error(e); process.exit(1); });
           EOF

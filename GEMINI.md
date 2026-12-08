@@ -60,7 +60,7 @@
   - 受管剧场包（`01` / `02` / `03` / `04`）改动：`node tools/sync-theater.mjs pack && node tools/sync-theater.mjs verify`
   - 剧场/工坊 JS 改动：`node --check theater-workshop/<file>.js`
   - 大 JSON 改动：Node `JSON.parse(...)` 校验且核对条目数无意外丢失
-- 验收全部通过且 `git diff` 确认未越界修改其他模块后，**自动 `git add`、`git commit`（清晰中文/双语提交说明）并 `git push origin main`** 完成交付闭环。
+- 验收全部通过且 `git diff` 确认未越界修改其他模块后，**在独立功能分支执行白名单 `git add`、`git commit`（清晰中文/双语提交说明）并仅推送该功能分支供外部盲审；未获明确合并放行单前，严禁切换、修改或推送 `main` 主干**。
 
 ---
 
