@@ -48,7 +48,7 @@ jobs:
           const docs = WHITELIST.map(p => blk(`FILE: ${p}`, cap(fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "[MISSING]"), "markdown")).join(""); const files = [{ name: `${E.REPO_NAME}__DOCS.md`, content: hdr + (docs || "(Empty whitelist)") }];
           if (E.BRANCH_NAME !== E.BASE_BRANCH) {
             files.unshift({
-              name: `${E.REPO_NAME}__DIFF.md`, content: hdr + blk("Commits", git(["log", "--format=\%h \%p \%s", `${base}..HEAD`]))
+              name: `${E.REPO_NAME}__DIFF.md`, content: hdr + blk("Commits", git(["log", "--format=%h %p %s", `${base}..HEAD`]))
                 + blk("Head Stat", git([...h, "--format=%h %p %s", "--stat", "HEAD"]))
                 + blk("Head Diff", cap(git([...h, "--format=", "HEAD", "--", ...EXCL], big)), "diff")
                 + blk("Diff Stat", git(["diff", "--stat", `${base}...HEAD`])) + blk("Full Diff", cap(git(["diff", `${base}...HEAD`, "--", ...EXCL], big)), "diff")
@@ -65,7 +65,7 @@ jobs:
               let d;
               try { d = JSON.parse(t); } catch { throw new Error(`HTTP ${r.status}:${t.slice(0, 200)}`); }
               if (!d.ok) throw new Error("GAS: " + d.error);
-              console.log(`Synced files: ${d.count} | Branch: ${E.BRANCH_NAME} \vert{} Commit:${E.COMMIT_SHA.slice(0, 7)}`);
+              console.log(`Synced files: ${d.count} | Branch: ${E.BRANCH_NAME} | Commit:${E.COMMIT_SHA.slice(0, 7)}`);
             })
             .catch(e => { console.error(e); process.exit(1); });
           EOF
