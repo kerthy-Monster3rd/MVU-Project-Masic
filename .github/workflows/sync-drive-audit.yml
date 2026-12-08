@@ -1,187 +1,71 @@
 name: Sync Audit Snapshot to Drive
-
 on:
   workflow_dispatch:
   push:
     branches: ['**']
-
 concurrency:
-  group: sync-drive-audit-${{ github.repository }}
-  cancel-in-progress: false
-
+  group: sync-audit
+  cancel-in-progress: true
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout full history
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Pack whitelist and diff to Drive
         env:
           WEBHOOK_URL: ${{ secrets.GDRIVE_WEBHOOK_URL }}
           SYNC_SECRET: ${{ secrets.GDRIVE_SYNC_SECRET }}
           REPO_NAME: ${{ github.event.repository.name }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
           BRANCH_NAME: ${{ github.ref_name }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           node <<'EOF'
           const fs = require("fs");
-          const { execSync } = require("child_process");
-
+          const { execFileSync } = require("child_process");
+          const E = process.env;
+          const git = (a, o) => execFileSync("git", a, { encoding: "utf8", ...o });
+          const esc = s => String(s || "(none)").replace(/(^|\n)(~{5,})/g, "$1\\$2");
+          const blk = (t, b, l = "text") => `## ${t}\n~~~~~${l}\n${esc(b)}\n~~~~~\n\n`;
+          const cap = s => s.length > 307200 ? s.slice(0, 307200) + "\n[TRUNCATED]" : s;
           const WHITELIST = ["GEMINI.md", "CONTRACTS.md", "ART_DIRECTION.md"];
-          const MAX_DIFF_CHARS = 307200;
           const EXCL = [
-            '":!dist/"',
-            '":!*/dist/"',
-            '":!scratch/"',
-            '":!*/scratch/"',
-            '":!theater-workshop/0[1-4]-*-bundle.js"',
-            '":!package-lock.json"',
-            '":!*/package-lock.json"',
-            '":!yarn.lock"',
-            '":!*/yarn.lock"',
-            '":!pnpm-lock.yaml"',
-            '":!*/pnpm-lock.yaml"',
-            '":!*.lock"',
-            '":!*.zip"',
-            '":!*.tar"',
-            '":!*.gz"',
-            '":!*.tgz"',
-            '":!*.7z"',
-            '":!*.rar"',
-            '":!*.bz2"',
-            '":!*.xz"'
-          ].join(" ");
-
-          const repo = process.env.REPO_NAME;
-          const branchName = process.env.BRANCH_NAME || "";
-          const defaultBranch = process.env.DEFAULT_BRANCH || "main";
-          const isDefaultBranch = branchName === defaultBranch;
-          const shortSha = (process.env.COMMIT_SHA || "").slice(0, 7);
-
-          function escapeFence(text) {
-            return String(text ?? "").replace(/~{4}(?=~)/g, "~~~~\\");
-          }
-
-          function fence(lang, text) {
-            return `~~~~~${lang}\n${escapeFence(text)}\n~~~~~`;
-          }
-
-          function truncateDiff(text) {
-            if (text.length > MAX_DIFF_CHARS) {
-              return text.slice(0, MAX_DIFF_CHARS) + "\n... [TRUNCATED]";
-            }
-            return text;
-          }
-
-          let baseSha = "(unknown)";
-          try {
-            baseSha = execSync(`git merge-base origin/${defaultBranch} HEAD`, { encoding: "utf8" }).trim().slice(0, 7);
-          } catch (e) {
-            try {
-              baseSha = execSync(`git rev-parse --short origin/${defaultBranch}`, { encoding: "utf8" }).trim();
-            } catch (e2) {
-              baseSha = "(unknown)";
-            }
-          }
-
-          const header = `# Audit Snapshot\n- Repo: ${repo}\n- Branch: ${branchName}\n- Base: ${baseSha}\n- Commit: ${shortSha}\n- Synced: ${new Date().toISOString()}\n\n`;
-
-          let docsBody = "";
-          for (const p of WHITELIST) {
-            if (fs.existsSync(p)) {
-              docsBody += `## FILE: ${p}\n${fence("markdown", fs.readFileSync(p, "utf8"))}\n\n`;
-            }
-          }
-
-          const files = [
-            { name: `${repo}__DOCS.md`, content: header + (docsBody || "(No whitelist files matched)") }
+            ".", ":!dist/", ":!*/dist/", ":!scratch/", ":!*/scratch/",
+            ":!theater-workshop/01-combat-bundle.js",
+            ":!theater-workshop/02-paint-engine-bundle.js",
+            ":!theater-workshop/03-noncombat-theater-bundle.js",
+            ":!theater-workshop/04-paint-frontend-bundle.js",
+            ":!*package-lock.json", ":!*yarn.lock", ":!*pnpm-lock.yaml", ":!*.lock", ":!*.min.*", ":!*.map"
           ];
-
-          if (!isDefaultBranch) {
-            let commits = `(No commits ahead of origin/${defaultBranch})`;
-            try {
-              const out = execSync(`git log --oneline origin/${defaultBranch}..HEAD`, { encoding: "utf8" }).trim();
-              if (out) commits = out;
-            } catch (e) {
-              commits = `(No commits ahead of origin/${defaultBranch})`;
-            }
-
-            let diffStat = "";
-            let diffBody = "";
-            try {
-              diffStat = execSync(`git diff --stat origin/${defaultBranch}...HEAD`, { encoding: "utf8" });
-              diffBody = truncateDiff(
-                execSync(`git diff origin/${defaultBranch}...HEAD -- . ${EXCL}`, { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
-              );
-            } catch (e) {
-              diffStat = `(No diff against origin/${defaultBranch})`;
-            }
-
-            let headStat = "";
-            let headDiff = "";
-            try {
-              let hasParent = false;
-              try {
-                execSync("git rev-parse --verify HEAD^1", { stdio: "ignore" });
-                hasParent = true;
-              } catch (e) {
-                hasParent = false;
-              }
-              if (hasParent) {
-                const headSubject = execSync("git log -1 --oneline HEAD", { encoding: "utf8" }).trim();
-                const headDiffStat = execSync("git diff --stat HEAD^1..HEAD", { encoding: "utf8" });
-                headStat = headSubject + "\n" + headDiffStat;
-                headDiff = truncateDiff(
-                  execSync(`git diff HEAD^1..HEAD -- . ${EXCL}`, { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
-                );
-              } else {
-                headStat = execSync("git show --stat HEAD", { encoding: "utf8" });
-                headDiff = truncateDiff(
-                  execSync(`git show --format="" HEAD -- . ${EXCL}`, { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
-                );
-              }
-            } catch (e) {
-              headStat = "(No head commit diff)";
-            }
-
-            const diffMd =
-              header +
-              `## Commits\n${fence("text", commits)}\n\n` +
-              `## Diff Stat\n${fence("text", diffStat)}\n\n` +
-              `## Full Diff\n${fence("diff", diffBody)}\n\n` +
-              `## Head Stat\n${fence("text", headStat)}\n\n` +
-              `## Head Diff\n${fence("diff", headDiff)}`;
-
-            files.unshift({ name: `${repo}__DIFF.md`, content: diffMd });
+          const big = { maxBuffer: 20 * 1024 * 1024 };
+          const h = ["show", "-m", "--first-parent"];
+          const base = `origin/${E.BASE_BRANCH}`;
+          let baseSha = "(unknown)";
+          try { baseSha = git(["merge-base", base, "HEAD"]).trim().slice(0, 7); } catch {}
+          const hdr = `# Audit Snapshot\n- Repo: ${E.REPO_NAME}\n- Branch: ${E.BRANCH_NAME}\n- Base:${baseSha}\n- Commit: ${E.COMMIT_SHA.slice(0, 7)}\n- Synced:${new Date().toISOString()}\n\n`;
+          const docs = WHITELIST.map(p => blk(`FILE: ${p}`, cap(fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "[MISSING]"), "markdown")).join(""); const files = [{ name: `${E.REPO_NAME}__DOCS.md`, content: hdr + (docs || "(Empty whitelist)") }];
+          if (E.BRANCH_NAME !== E.BASE_BRANCH) {
+            files.unshift({
+              name: `${E.REPO_NAME}__DIFF.md`, content: hdr + blk("Commits", git(["log", "--format=\%h \%p \%s", `${base}..HEAD`]))
+                + blk("Head Stat", git([...h, "--format=%h %p %s", "--stat", "HEAD"]))
+                + blk("Head Diff", cap(git([...h, "--format=", "HEAD", "--", ...EXCL], big)), "diff")
+                + blk("Diff Stat", git(["diff", "--stat", `${base}...HEAD`])) + blk("Full Diff", cap(git(["diff", `${base}...HEAD`, "--", ...EXCL], big)), "diff")
+            });
           }
-
-          const payload = {
-            secret: process.env.SYNC_SECRET,
-            files
-          };
-
-          fetch(process.env.WEBHOOK_URL, {
+          fetch(E.WEBHOOK_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ secret: E.SYNC_SECRET, files }),
             redirect: "follow"
           })
-            .then(async (r) => {
-              const text = await r.text();
-              let res;
-              try {
-                res = JSON.parse(text);
-              } catch (parseErr) {
-                throw new Error(`HTTP ${r.status} ${r.statusText} (non-JSON response): ${text.slice(0, 500)}`);
-              }
-              if (!r.ok || !res.ok) {
-                throw new Error(`GAS Error (HTTP ${r.status}): ${res.error || text.slice(0, 500)}`);
-              }
-              console.log("Synced files:", res.count);
+            .then(async r => {
+              const t = await r.text();
+              let d;
+              try { d = JSON.parse(t); } catch { throw new Error(`HTTP ${r.status}:${t.slice(0, 200)}`); }
+              if (!d.ok) throw new Error("GAS: " + d.error);
+              console.log(`Synced files: ${d.count} | Branch: ${E.BRANCH_NAME} \vert{} Commit:${E.COMMIT_SHA.slice(0, 7)}`);
             })
-            .catch(err => { console.error(err); process.exit(1); });
+            .catch(e => { console.error(e); process.exit(1); });
           EOF
