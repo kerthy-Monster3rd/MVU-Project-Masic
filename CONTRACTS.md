@@ -15,10 +15,13 @@
 | 世界书规则集 | `tavern-suite/worldbook/mvu-ruleset-v8.1.0-worldbook.json` | MVU v8.1.0 双模规则集（10 条目，UID 0~9） |
 | 正则合集 | `tavern-suite/regex/mvu-dramatron-regex-v8.0.3-allinone-13.json` | Dramatron v6.6.3 + MVU v8.0.1/v8.0.3 共 13 条正则 |
 | 对话预设 | `tavern-suite/preset/dramatron-v6.6.4-pure-st-native.json` | Dramatron v6.6.4 纯 ST 原生叙事预设 |
-| 像素剧场与绘画工坊 | `theater-workshop/00-*.js` ~ `05-*.js` | L1 → L1.5 → L2 → UI → L3 总装 单向分层前端/渲染与 A/B 接线包（其中 `02-paint-engine-bundle.js` 成品由 `src/02-paint-engine/` 回包生成，禁止直接手改） |
+| 像素剧场与绘画工坊 | `theater-workshop/00-*.js` ~ `05-*.js` | L1 → L1.5 → L2 → UI → L3 总装 单向分层前端/渲染与 A/B 接线包（其中 `01` / `02` / `03` / `04` 成品均由 `theater-workshop/src/` 回包生成，禁止直接手改） |
+| 战斗剧场拆包源码 | `theater-workshop/src/01-combat/` | `01` 战斗剧场按 3 段 `MODULE` 拆包的可读源码与 `_manifest.json`（唯一合法修改入口） |
 | 绘画引擎拆包源码 | `theater-workshop/src/02-paint-engine/` | `02` 绘画引擎按 7 段 `MODULE` 拆包的可读源码与 `_manifest.json`（唯一合法修改入口） |
+| 非战剧场拆包源码 | `theater-workshop/src/03-noncombat-theater/` | `03` 非战剧场按 8 段 `MODULE` 拆包的可读源码与 `_manifest.json`（唯一合法修改入口） |
+| 工坊前端拆包源码 | `theater-workshop/src/04-paint-frontend/` | `04` 工坊前端按 3 段 `MODULE` 拆包的可读源码与 `_manifest.json`（唯一合法修改入口） |
 | 工程同步工具 | `tools/sync-scripts.mjs` | `unpack` / `pack` / `verify` 拆回包与语法/ID 校验工具 |
-| 剧场包同步工具 | `tools/sync-theater.mjs` | 受管剧场包 `unpack` / `pack` / `verify` 拆回包与语法/标记/sha256 校验工具 |
+| 剧场包同步工具 | `tools/sync-theater.mjs` | 受管剧场包（`01` / `02` / `03` / `04`）`unpack` / `pack` / `verify` 拆回包与语法/标记/sha256 校验工具 |
 
 ### 酒馆助手 4 脚本不可变 ID 表（`pack` 强制锁定）
 

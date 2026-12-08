@@ -1,0 +1,24 @@
+{
+  "bundleFile": "theater-workshop/04-paint-frontend-bundle.js",
+  "header": [
+    "// =========================================================================",
+    "// MVU 04_paint_frontend 独立模块化绘画与全剧场演出控制前端包（纯通用 1D 工作台 + 世界观道具/特效 + 5态过场与演出更换）",
+    "// 版本: v10.0.0-unified-frontend",
+    "// 前置依赖 (L1): MONO_KERNEL, ATOMIC_UTILS, WORLD_ADAPTERS, MVU_ASSET_BRIDGE",
+    "// 前置依赖 (L1.5): 02-paint-engine-bundle.js (CQPixelEngine, MVU_CHARACTER_RIG_LIB 等)",
+    "// 可选软接入 (L2): 01-combat-bundle.js (COMBAT_MODULE) + 03-noncombat-theater-bundle.js (CHARACTER_MODULE, CHECK_MODULE, LOOT_MODULE, VIGNETTE_MODULE)",
+    "// 导出符号: MVU_WORKSHOP_TEMPLATE, MVU_DIALOG, CQ_FREE_DRAW_STUDIO, MVU_WORKSHOP_FRONTEND",
+    "// 使用方式: 依次加载 00-shared-atomic-kernel.js -> (01-combat-bundle.js 可选) -> 02-paint-engine-bundle.js -> (03-noncombat-theater-bundle.js 可选) -> 04-paint-frontend-bundle.js，调用 MVU_WORKSHOP_FRONTEND.mount()",
+    "// 支持 pack_theater.js split 无损拆回 3 个前端子模块",
+    "// ========================================================================="
+  ],
+  "modules": [
+    "01-ui-workshop-template.js",
+    "02-ui-free-draw.js",
+    "03-ui-workshop-shell.js"
+  ],
+  "eol": "\n",
+  "headerSeparator": "\n",
+  "moduleSeparator": "\n\n",
+  "trailingNewline": false
+}

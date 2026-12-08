@@ -1,0 +1,22 @@
+{
+  "bundleFile": "theater-workshop/01-combat-bundle.js",
+  "header": [
+    "// =========================================================================",
+    "// MVU 01_combat 独立模块化战斗整合包（不含 L1 共享核）",
+    "// 版本: v10.2.0-combat-bundle (对齐 L1 v10.2.0 + CQPixelEngine v2.2 + MVU_ASSET_BRIDGE 逆向软读取)",
+    "// 前置依赖 (L1 顶层共享核): MONO_KERNEL, ATOMIC_UTILS, WORLD_ADAPTERS",
+    "// 可选软桥接: globalThis.__MVU_SPRITE_BANK__ (MVU_CHAR_TOKEN_V2, 无则回退 20x20 头像)",
+    "// 导出符号: COMBAT_VFX_EXT, MVU_COMBAT_PARSER, COMBAT_MODULE",
+    "// 支持 pack_theater.js split 无损拆回 3 个子模块，或与 00-shared-atomic-kernel.js 直接 merge",
+    "// ========================================================================="
+  ],
+  "modules": [
+    "01-combat-vfx-ext.js",
+    "02-l2a-combat-parser.js",
+    "03-l2b-combat-renderer.js"
+  ],
+  "eol": "\n",
+  "headerSeparator": "\n\n",
+  "moduleSeparator": "\n\n",
+  "trailingNewline": false
+}
