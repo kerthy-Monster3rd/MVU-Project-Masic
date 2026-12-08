@@ -36,6 +36,12 @@
      node tools/sync-scripts.mjs verify
      ```
   3. **严禁篡改**任何脚本的原始 `id`（`pack` 工具会强制拦截 `id` 变更）。
+- **受管剧场包修改红线**：**严禁直接手改**已拆包受管的 `theater-workshop/02-paint-engine-bundle.js` 成品；必须编辑可读子模块 `theater-workshop/src/02-paint-engine/*.js` 后执行回包与校验：
+  ```bash
+  node tools/sync-theater.mjs pack
+  node tools/sync-theater.mjs verify
+  ```
+  未拆包的 `00` / `01` / `03` / `04` / `05` 仍保持原直改方式。
 
 ## 4. 【契约先行红线】
 - 任何涉及以下跨模块契约的变更，动工前**必须先用 `/plan` 列出完整跨模块影响面**，并在改动落盘时**同步更新 `CONTRACTS.md`**：
@@ -51,6 +57,7 @@
 ## 6. 【交付闭环】
 - 每次改动完成后，必须先执行对应的验收校验（确认零 JS 语法错误、零 JSON 解析错误、脚本 `verify` 通过）：
   - 脚本改动：`node tools/sync-scripts.mjs pack && node tools/sync-scripts.mjs verify`
+  - 受管剧场包（`02`）改动：`node tools/sync-theater.mjs pack && node tools/sync-theater.mjs verify`
   - 剧场/工坊 JS 改动：`node --check theater-workshop/<file>.js`
   - 大 JSON 改动：Node `JSON.parse(...)` 校验且核对条目数无意外丢失
 - 验收全部通过且 `git diff` 确认未越界修改其他模块后，**自动 `git add`、`git commit`（清晰中文/双语提交说明）并 `git push origin main`** 完成交付闭环。
