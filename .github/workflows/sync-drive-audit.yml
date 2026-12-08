@@ -23,22 +23,79 @@ jobs:
           BRANCH_NAME: ${{ github.ref_name }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
-          node -e '
+          node <<'EOF'
           const fs = require("fs");
           const { execSync } = require("child_process");
 
           const WHITELIST = ["GEMINI.md", "CONTRACTS.md", "ART_DIRECTION.md", "APP_CONTEXT.md"];
+          const MAX_DIFF_CHARS = 400000;
           const repo = process.env.REPO_NAME;
           const shortSha = process.env.COMMIT_SHA.slice(0, 7);
-          const header = `# Audit Snapshot\n- Repo: ${repo}\n- Branch: ${process.env.BRANCH_NAME}\n- Commit: ${shortSha}\n- Synced: ${new Date().toISOString()}\n\n`;
+
+          function truncateDiff(text) {
+            if (text.length > MAX_DIFF_CHARS) {
+              return text.slice(0, MAX_DIFF_CHARS) + "\n... (truncated at 400000 chars)";
+            }
+            return text;
+          }
+
+          let baseSha = "(unknown)";
+          try {
+            baseSha = execSync("git merge-base origin/main HEAD", { encoding: "utf8" }).trim().slice(0, 7);
+          } catch (e) {
+            try {
+              baseSha = execSync("git rev-parse --short origin/main", { encoding: "utf8" }).trim();
+            } catch (e2) {
+              baseSha = "(unknown)";
+            }
+          }
+
+          const header = `# Audit Snapshot\n- Repo: ${repo}\n- Branch: ${process.env.BRANCH_NAME}\n- Base: ${baseSha}\n- Commit: ${shortSha}\n- Synced: ${new Date().toISOString()}\n\n`;
+
+          let commits = "(No commits ahead of origin/main)";
+          try {
+            const out = execSync("git log --oneline origin/main..HEAD", { encoding: "utf8" }).trim();
+            if (out) commits = out;
+          } catch (e) {
+            commits = "(No commits ahead of origin/main)";
+          }
 
           let diffStat = "";
           let diffBody = "";
           try {
-            diffStat = execSync("git diff --stat origin/main...HEAD -- . \":!dist/\" \":!scratch/\"", { encoding: "utf8" });
-            diffBody = execSync("git diff origin/main...HEAD -- . \":!dist/\" \":!scratch/\"", { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 });
+            diffStat = execSync('git diff --stat origin/main...HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8" });
+            diffBody = truncateDiff(
+              execSync('git diff origin/main...HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
+            );
           } catch (e) {
             diffStat = "(No diff against origin/main)";
+          }
+
+          let headStat = "";
+          let headDiff = "";
+          try {
+            let hasParent = false;
+            try {
+              execSync("git rev-parse --verify HEAD^1", { stdio: "ignore" });
+              hasParent = true;
+            } catch (e) {
+              hasParent = false;
+            }
+            if (hasParent) {
+              const headSubject = execSync("git log -1 --oneline HEAD", { encoding: "utf8" }).trim();
+              const headDiffStat = execSync('git diff --stat HEAD^1..HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8" });
+              headStat = headSubject + "\n" + headDiffStat;
+              headDiff = truncateDiff(
+                execSync('git diff HEAD^1..HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
+              );
+            } else {
+              headStat = execSync('git show --stat HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8" });
+              headDiff = truncateDiff(
+                execSync('git show --format="" HEAD -- . ":!dist/" ":!scratch/"', { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 })
+              );
+            }
+          } catch (e) {
+            headStat = "(No head commit diff)";
           }
 
           let docsBody = "";
@@ -48,10 +105,18 @@ jobs:
             }
           }
 
+          const diffMd =
+            header +
+            "## Commits\n```text\n" + commits + "\n```\n\n" +
+            "## Diff Stat\n```text\n" + diffStat + "\n```\n\n" +
+            "## Full Diff\n```diff\n" + diffBody + "\n```\n\n" +
+            "## Head Stat\n```text\n" + headStat + "\n```\n\n" +
+            "## Head Diff\n```diff\n" + headDiff + "\n```";
+
           const payload = {
             secret: process.env.SYNC_SECRET,
             files: [
-              { name: `${repo}__DIFF.md`, content: header + "## Diff Stat\n```text\n" + diffStat + "\n```\n\n## Full Diff\n```diff\n" + diffBody + "\n```" },
+              { name: `${repo}__DIFF.md`, content: diffMd },
               { name: `${repo}__DOCS.md`, content: header + (docsBody || "(No whitelist files matched)") }
             ]
           };
@@ -68,4 +133,4 @@ jobs:
               console.log("Synced files:", res.count);
             })
             .catch(err => { console.error(err); process.exit(1); });
-          '
+          EOF
