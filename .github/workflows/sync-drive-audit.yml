@@ -49,7 +49,7 @@ jobs:
           const checks = [];
           const runCmd = (name, cmd, args) => {
             const t0 = Date.now();
-            const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+            const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 10 * 1024 * 1024, timeout: 120000 });
             const ms = Date.now() - t0;
             const ok = !r.error && r.status === 0;
             const out = [r.error ? String(r.error) : "", r.stdout || "", r.stderr || ""].filter(Boolean).join("\n").trim();
@@ -145,7 +145,7 @@ jobs:
             if (GEN_BUNDLES.has(filePath)) return `- ${filePath} (${lines}L)${warn} [GENERATED]`;
 
             const uniq = arr => [...new Set(arr)];
-            const mods = uniq([...text.matchAll(/\/\*\s*={3,}\s*MODULE:\s*([^\s*]+)/g)].map(m => m[1]));
+            const mods = uniq([...text.matchAll(/^[ \t]*\/\*\s*={3,}\s*MODULE:\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*={3,}\s*\*\/[ \t]*\r?$/gm)].map(m => m[1]));
             const syms = uniq([
               ...[...text.matchAll(/^(?:export\s+)?(?:const|let|var|class|function)\s+([A-Z][A-Z0-9_]{2,}|CQ[A-Za-z0-9_]+)/gm)].map(m => m[1]),
               ...[...text.matchAll(/(?:globalThis|hostWin|window|root)\.(__(?:MVU|SIMPLE_MVU)[A-Z0-9_]*__|[A-Z][A-Z0-9_]{3,}|CQ[A-Za-z0-9_]+)\s*=/g)].map(m => m[1])
