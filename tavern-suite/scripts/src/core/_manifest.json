@@ -1,0 +1,14 @@
+{
+  "scriptBase": "script-MVU核心状态引擎-v7.8.44-core",
+  "trailingNewline": false,
+  "modules": [
+    "01-bootstrap-and-host-io.js",
+    "02-dsl-parser.js",
+    "03-worldbook-and-diagnostics.js",
+    "04-rules-and-execution.js",
+    "05-floor-pipeline.js",
+    "06-ui-styles-and-editor.js",
+    "07-ui-console-and-modal.js",
+    "08-tavern-events-and-api.js"
+  ]
+}
