@@ -17,7 +17,7 @@
 
 ### 纯全彩 HD-2D 单轨铁律
 - **全面拥抱全彩 HD-2D × CQ 单轨制**：以 `octopath_hd2d`（标准全彩 HD-2D）作为唯一默认主轨，并可按氛围提供同源全彩微调预设（如 `octopath_cinematic` 电影深影、`octopath_dawn` 晨光清透），覆盖 `day / dusk / night / war` 全场景光照映射。
-- **彻底移除黑白老皮肤与双轨兼容包袱**：删除旧版 `classic_mono`、`warm_ink`、`gb_slate` 三套黑白灰底皮肤与黑白双轨渲染分支；对历史存档中残留的旧 `paletteId`，底层自动透明迁移回退至 `octopath_hd2d`，同时保留 `K0~K3` 与五色系向后兼容字段确保未改动模块零报错。
+- **彻底移除黑白老皮肤与双轨兼容包袱**：删除旧版 `classic_mono`、`warm_ink`、`gb_slate` 三套黑白灰底皮肤与黑白双轨渲染分支；已彻底移除旧黑白 ID 迁移表，未知或缺失 `paletteId` 直接回退 `octopath_hd2d`，同时保留 `K0~K3` 与五色系向后兼容字段确保未改动模块零报错。
 
 ---
 

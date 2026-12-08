@@ -14,8 +14,6 @@ let _hostDoc = (() => {
 })();
 function setHostWindow(w) { if (w) { _hostWin = w; _hostDoc = w.document || _hostDoc; } }
 
-const LEGACY_MONO_IDS = new Set(['classic_mono', 'warm_ink', 'gb_slate']);
-
 function buildHd2dPalette(spec) {
   const s = spec || {};
   return {
@@ -141,7 +139,7 @@ function mixHex(hexA, hexB, t) {
 const CUSTOM_PALETTES = new Map();
 function normalizePaletteId(id) {
   const key = String(id || '').trim();
-  if (!key || LEGACY_MONO_IDS.has(key)) return 'octopath_hd2d';
+  if (!key) return 'octopath_hd2d';
   if (CUSTOM_PALETTES.has(key) || PALETTES[key]) return key;
   return 'octopath_hd2d';
 }

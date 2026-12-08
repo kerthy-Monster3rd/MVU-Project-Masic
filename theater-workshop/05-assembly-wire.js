@@ -29,8 +29,6 @@ const MVU_THEATER_ASSEMBLY = (() => {
   const MAX_POLL_TICKS = 25;
   const POLL_INTERVAL_MS = 400;
 
-  const LEGACY_MONO_PALETTE_IDS = new Set(['classic_mono', 'warm_ink', 'gb_slate']);
-
   const DEFAULT_PREFS = Object.freeze({
     enabled: true,
     paletteId: 'octopath_hd2d',
@@ -194,7 +192,7 @@ const MVU_THEATER_ASSEMBLY = (() => {
 
   function normalizePaletteId(id) {
     const raw = String(id || '').trim();
-    if (!raw || LEGACY_MONO_PALETTE_IDS.has(raw)) return 'octopath_hd2d';
+    if (!raw) return 'octopath_hd2d';
     const K = getKernel(_hostWin);
     if (K && typeof K.normalizePaletteId === 'function') return K.normalizePaletteId(raw);
     if (K && K.PALETTES && !K.PALETTES[raw]) return 'octopath_hd2d';

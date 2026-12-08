@@ -13,7 +13,7 @@ const VIGNETTE_MODULE = ((K, P, WA, Helper) => {
 
   function renderFrame(ctx, vCanvas, rect, simMs, durMs, stageData, fxState) {
     const pal = WA.getEffectivePalette(fxState?.pal || K.getPal());
-    const palId = fxState?.paletteId || K.prefs?.paletteId || 'classic_mono';
+    const palId = fxState?.paletteId || K.prefs?.paletteId || 'octopath_hd2d';
     const perfTier = fxState?.perfTier || K.prefs?.perfTier || 'high';
     const vw = vCanvas.width || 160, vh = vCanvas.height || 48;
     const vCtx = vCanvas.getContext('2d');
