@@ -1,0 +1,26 @@
+{
+  "bundleFile": "theater-workshop/02-paint-engine-bundle.js",
+  "header": [
+    "// =========================================================================",
+    "// 02 Paint Engine Bundle.js — 纯净 L1.5 绘画引擎包 (零正文演出 / 零前端 UI)",
+    "// 包含: CQPixelEngine v2.8.1, MVU_SEMANTIC_CODEC, MVU_PART_LIB,",
+    "//       MVU_CHARACTER_RIG_LIB, MVU_CHAR_COMPILER, MVU_CARD_ADAPTER,",
+    "//       MVU_IMAGE_TO_RIG, MVU_SUBAPI_PAINTER",
+    "// 前置依赖 (L1): 00 Shared Atomic Kernel (1).js (MONO_KERNEL, ATOMIC_UTILS, WORLD_ADAPTERS, MVU_ASSET_BRIDGE)",
+    "// 说明: 角色登场演出 (MVU_CHARACTER_PARSER / CHARACTER_MODULE) 已剥离至 03 Non Combat Theater Bundle.js",
+    "// ========================================================================="
+  ],
+  "modules": [
+    "01-l15-cq-pixel-engine.js",
+    "02-l2-semantic-codec.js",
+    "03-l2-rig-lib.js",
+    "04-l2-char-compiler.js",
+    "05-l2a-card-adapter.js",
+    "06-l2a-image-to-rig.js",
+    "07-l2a-subapi-painter.js"
+  ],
+  "eol": "\n",
+  "headerSeparator": "\n",
+  "moduleSeparator": "\n\n",
+  "trailingNewline": false
+}
