@@ -3,9 +3,9 @@
  * Theater Workshop Bundle Unpack / Pack / Verify Tool
  *
  * Usage:
- *   node tools/sync-theater.mjs unpack   # bundle -> src/<bundle>/*.js + _manifest.json
- *   node tools/sync-theater.mjs pack     # src/<bundle>/*.js + _manifest.json -> bundle
- *   node tools/sync-theater.mjs verify   # Read-only verify syntax, markers & byte-level sha256
+ *   node tools/sync-theater.mjs unpack [bundle...]   # bundle -> src/<bundle>/*.js + _manifest.json
+ *   node tools/sync-theater.mjs pack   [bundle...]   # src/<bundle>/*.js + _manifest.json -> bundle
+ *   node tools/sync-theater.mjs verify [bundle...]   # Read-only verify syntax, markers & byte-level sha256
  */
 
 import fs from 'node:fs';
@@ -20,9 +20,24 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 
 const BUNDLES = [
   {
+    id: '01-combat',
+    bundleFile: 'theater-workshop/01-combat-bundle.js',
+    srcDir: 'theater-workshop/src/01-combat',
+  },
+  {
     id: '02-paint-engine',
     bundleFile: 'theater-workshop/02-paint-engine-bundle.js',
     srcDir: 'theater-workshop/src/02-paint-engine',
+  },
+  {
+    id: '03-noncombat-theater',
+    bundleFile: 'theater-workshop/03-noncombat-theater-bundle.js',
+    srcDir: 'theater-workshop/src/03-noncombat-theater',
+  },
+  {
+    id: '04-paint-frontend',
+    bundleFile: 'theater-workshop/04-paint-frontend-bundle.js',
+    srcDir: 'theater-workshop/src/04-paint-frontend',
   },
 ];
 
@@ -343,25 +358,54 @@ function verifyBundle(entry) {
   );
 }
 
-function cmdUnpack() {
-  console.log(`[unpack] Unpacking ${BUNDLES.length} theater bundle(s)...`);
-  for (const entry of BUNDLES) {
+function selectBundles(filters) {
+  if (!filters || filters.length === 0) {
+    return BUNDLES;
+  }
+  const selected = [];
+  const seen = new Set();
+  for (const rawFilter of filters) {
+    const token = String(rawFilter).trim();
+    const matches = BUNDLES.filter(
+      (b) =>
+        b.id === token ||
+        b.id.startsWith(`${token}-`) ||
+        b.bundleFile === token ||
+        path.basename(b.bundleFile) === token
+    );
+    if (matches.length === 0) {
+      const validIds = BUNDLES.map((b) => b.id).join(', ');
+      throw new Error(`Unknown bundle filter "${token}". Valid bundle IDs: ${validIds}`);
+    }
+    for (const m of matches) {
+      if (!seen.has(m.id)) {
+        seen.add(m.id);
+        selected.push(m);
+      }
+    }
+  }
+  return selected;
+}
+
+function cmdUnpack(targets) {
+  console.log(`[unpack] Unpacking ${targets.length} theater bundle(s)...`);
+  for (const entry of targets) {
     unpackBundle(entry);
   }
   console.log('[unpack] Done.');
 }
 
-function cmdPack() {
-  console.log(`[pack] Packing ${BUNDLES.length} theater bundle(s)...`);
-  for (const entry of BUNDLES) {
+function cmdPack(targets) {
+  console.log(`[pack] Packing ${targets.length} theater bundle(s)...`);
+  for (const entry of targets) {
     packBundle(entry);
   }
   console.log('[pack] Done. All module & bundle checks passed.');
 }
 
-function cmdVerify() {
-  console.log(`[verify] Verifying ${BUNDLES.length} theater bundle(s) (read-only)...`);
-  for (const entry of BUNDLES) {
+function cmdVerify(targets) {
+  console.log(`[verify] Verifying ${targets.length} theater bundle(s) (read-only)...`);
+  for (const entry of targets) {
     verifyBundle(entry);
   }
   console.log('[verify] All checks passed: 100% byte-identical lossless round-trip verified.');
@@ -369,15 +413,16 @@ function cmdVerify() {
 
 function main() {
   const cmd = process.argv[2];
+  const filters = process.argv.slice(3);
   try {
     if (cmd === 'unpack') {
-      cmdUnpack();
+      cmdUnpack(selectBundles(filters));
     } else if (cmd === 'pack') {
-      cmdPack();
+      cmdPack(selectBundles(filters));
     } else if (cmd === 'verify') {
-      cmdVerify();
+      cmdVerify(selectBundles(filters));
     } else {
-      console.error('Usage: node tools/sync-theater.mjs <unpack|pack|verify>');
+      console.error('Usage: node tools/sync-theater.mjs <unpack|pack|verify> [bundle...]');
       process.exit(1);
     }
   } catch (err) {

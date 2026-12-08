@@ -1,0 +1,29 @@
+{
+  "bundleFile": "theater-workshop/03-noncombat-theater-bundle.js",
+  "header": [
+    "// =========================================================================",
+    "// 03 Non Combat Theater Bundle.js — L2 非战与角色演出合集包 (v1.1.0 · 5轴原子化契约 · 全契约校准)",
+    "// 包含 4 套纯演出模块:",
+    "//   - character : MVU_CHARACTER_PARSER + CHARACTER_MODULE (角色登场/变化)",
+    "//   - check     : MVU_NONCOMBAT_PARSER + CHECK_MODULE     (非战检定/探索/社交)",
+    "//   - loot/lvup : MVU_NONCOMBAT_PARSER + LOOT_MODULE      (战利品/升级/v8.1.0结算)",
+    "//   - vignette  : MVU_NONCOMBAT_PARSER + VIGNETTE_MODULE  (危机/休整/任务/切景过场条)",
+    "// 前置依赖 (L1): 00 Shared Atomic Kernel (1).js (MONO_KERNEL, ATOMIC_UTILS, WORLD_ADAPTERS, MVU_ASSET_BRIDGE)",
+    "// 可选依赖 (L1.5): 02 Paint Engine Bundle.js (软接入 CQPixelEngine + __MVU_SPRITE_BANK__，缺省自动降级 portrait20)",
+    "// ========================================================================="
+  ],
+  "modules": [
+    "08-l2a-character-parser.js",
+    "09-l2b-character-renderer.js",
+    "10-l2-noncombat-actor-helper.js",
+    "11-l2a-noncombat-parser.js",
+    "12-l2b-check-renderer.js",
+    "13-l2b-loot-renderer.js",
+    "14-l2b-vignette-renderer.js",
+    "15-noncombat-pack-export.js"
+  ],
+  "eol": "\n",
+  "headerSeparator": "\n",
+  "moduleSeparator": "\n\n",
+  "trailingNewline": false
+}
