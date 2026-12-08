@@ -701,24 +701,6 @@
   }
 
   /**
-   * Query the exact world-space cell coordinate (and optional pixel coordinate if opts.pixelScale is given)
-   * of a named socket on a layer.
-   */
-  function resolveSocketWorldPos(rig, layerId, socketName, opts) {
-    if (!rig || !Array.isArray(rig.layers)) return null;
-    const L = rig.layers.find(l => l && l.id === layerId);
-    if (!L) return null;
-    const sock = getSocketCoords(L, socketName);
-    if (!sock) return null;
-    const wm = resolveWorldTransforms(rig, opts);
-    const entry = wm.get(L.id);
-    if (!entry) return null;
-    const pt = applyMatToPoint(entry.mat, sock.x, sock.y);
-    const P = opts && opts.pixelScale ? finiteNum(opts.pixelScale, 1) : 1;
-    return { cellX: pt.x, cellY: pt.y, px: pt.x * P, py: pt.y * P };
-  }
-
-  /**
    * Sort layers stably by effective zIndex (fast path returns original order when no layer overrides zIndex).
    */
   function getOrderedLayers(layers, limit) {
@@ -1678,13 +1660,6 @@
     return _defaultRenderer;
   }
 
-  function disposeDefaultRenderer() {
-    if (_defaultRenderer) {
-      _defaultRenderer.dispose();
-      _defaultRenderer = null;
-    }
-  }
-
   function renderToBuffer(rig, opts) {
     const out = getDefaultRenderer().renderToBuffer(rig, opts);
     return {
@@ -1946,70 +1921,6 @@
     return changed;
   }
 
-  function shiftGrid(layer, dx, dy, opts) {
-    const o = opts || {};
-    const wrap = !!o.wrap;
-    const sx = Math.round(finiteNum(dx, 0));
-    const sy = Math.round(finiteNum(dy, 0));
-    if (!sx && !sy) return false;
-    const shiftOne = (g) => {
-      const { gw, gh } = getGridDims(g);
-      if (!gw || !gh) return g;
-      const matrixMode = isMatrixGrid(g);
-      const next = [];
-      for (let r = 0; r < gh; r++) {
-        const sr = wrap ? (((r - sy) % gh) + gh) % gh : (r - sy);
-        const arr = new Array(gw);
-        for (let c = 0; c < gw; c++) {
-          const sc = wrap ? (((c - sx) % gw) + gw) % gw : (c - sx);
-          arr[c] = (sr >= 0 && sr < gh && sc >= 0 && sc < gw) ? getCellToken(g, sr, sc) : '.';
-        }
-        next.push(matrixMode ? arr : arr.join(''));
-      }
-      return next;
-    };
-    if (typeof o.frameIndex === 'number' && Array.isArray(layer.frames) && layer.frames[o.frameIndex]) {
-      layer.frames[o.frameIndex] = shiftOne(layer.frames[o.frameIndex]);
-      if (o.frameIndex === 0) layer.grid = layer.frames[0];
-    } else {
-      layer.grid = shiftOne(layer.grid || []);
-      if (Array.isArray(layer.frames) && layer.frames.length > 0 && o.allFrames !== false) {
-        layer.frames = layer.frames.map(shiftOne);
-      }
-    }
-    return true;
-  }
-
-  function flipGrid(layer, axis = 'x', frameIndex) {
-    const isY = String(axis).toLowerCase() === 'y';
-    const flipOne = (g) => {
-      const { gw, gh } = getGridDims(g);
-      if (!gw || !gh) return g;
-      const matrixMode = isMatrixGrid(g);
-      const next = [];
-      for (let r = 0; r < gh; r++) {
-        const sr = isY ? (gh - 1 - r) : r;
-        const arr = new Array(gw);
-        for (let c = 0; c < gw; c++) {
-          const sc = isY ? c : (gw - 1 - c);
-          arr[c] = getCellToken(g, sr, sc);
-        }
-        next.push(matrixMode ? arr : arr.join(''));
-      }
-      return next;
-    };
-    if (typeof frameIndex === 'number' && Array.isArray(layer.frames) && layer.frames[frameIndex]) {
-      layer.frames[frameIndex] = flipOne(layer.frames[frameIndex]);
-      if (frameIndex === 0) layer.grid = layer.frames[0];
-    } else {
-      layer.grid = flipOne(layer.grid || []);
-      if (Array.isArray(layer.frames) && layer.frames.length > 0) {
-        layer.frames = layer.frames.map(flipOne);
-      }
-    }
-    return true;
-  }
-
   function trimGrid(rawGrid, opts) {
     const o = opts || {};
     const pad = Math.max(0, Math.round(finiteNum(o.pad, 0)));
@@ -2229,66 +2140,6 @@
     return parts;
   }
 
-  function mergeLayers(baseLayer, topLayer, opts) {
-    const o = opts || {};
-    const gA = normalizeSingleGrid(baseLayer && baseLayer.grid);
-    const gB = normalizeSingleGrid(topLayer && topLayer.grid);
-    const dA = getGridDims(gA);
-    const dB = getGridDims(gB);
-    const ax = finiteNum(baseLayer && baseLayer.x, 0);
-    const ay = finiteNum(baseLayer && baseLayer.y, 0);
-    const bx = finiteNum(topLayer && topLayer.x, 0);
-    const by = finiteNum(topLayer && topLayer.y, 0);
-    const offX = o.dx != null ? Math.round(finiteNum(o.dx, 0)) : Math.round(bx - ax);
-    const offY = o.dy != null ? Math.round(finiteNum(o.dy, 0)) : Math.round(by - ay);
-
-    const minX = Math.min(0, offX);
-    const minY = Math.min(0, offY);
-    const maxX = Math.max(dA.gw, offX + dB.gw);
-    const maxY = Math.max(dA.gh, offY + dB.gh);
-    const outW = Math.max(1, maxX - minX);
-    const outH = Math.max(1, maxY - minY);
-    const useMatrix = isMatrixGrid(gA) || isMatrixGrid(gB);
-
-    const out = Array.from({ length: outH }, () => new Array(outW).fill('.'));
-    for (let r = 0; r < dA.gh; r++) {
-      for (let c = 0; c < dA.gw; c++) {
-        const tok = getCellToken(gA, r, c);
-        if (tok !== '.') out[r - minY][c - minX] = tok;
-      }
-    }
-    for (let r = 0; r < dB.gh; r++) {
-      for (let c = 0; c < dB.gw; c++) {
-        const tok = getCellToken(gB, r, c);
-        if (tok !== '.') out[r + offY - minY][c + offX - minX] = tok;
-      }
-    }
-    const mergedGrid = useMatrix ? out : out.map(row => row.join(''));
-    return Object.assign({}, clone(baseLayer || {}), {
-      x: ax + minX,
-      y: ay + minY,
-      grid: mergedGrid
-    });
-  }
-
-  function bakeRigToGrid(rig, opts) {
-    const o = Object.assign({}, opts || {}, { pixelScale: 1 });
-    const res = getDefaultRenderer().renderToBuffer(rig, o);
-    const { width, height, data } = res;
-    const grid = [];
-    for (let r = 0; r < height; r++) {
-      const row = new Array(width);
-      for (let c = 0; c < width; c++) {
-        const idx = (r * width + c) * 4;
-        const a = data[idx + 3];
-        row[c] = a <= 0 ? '.' : rgbaToHex(data[idx], data[idx + 1], data[idx + 2], a);
-      }
-      grid.push(row);
-    }
-    return { grid, width, height, bbox: res.bbox };
-  }
-
-
   /**
    * Decompose a 2D affine matrix [a, b, c, d, tx, ty] back into { angle, scaleX, scaleY, tx, ty }.
    */
@@ -2307,258 +2158,6 @@
       shearAmount,
       hasShear: shearAmount > 1e-3
     };
-  }
-
-  /**
-   * World-preserving reparenting: changes layer.parentId (and optional attachSocket) while recomputing
-   * local (x, y, angle, scaleX, scaleY) via inv(newParentWorld) * childWorld for 0-pixel visual drift.
-   * Pass opts.diagnostics = {} to inspect { hasShear, shearAmount } when reparenting under non-uniformly scaled parents.
-   */
-  function reparentLayer(rig, layerId, newParentId, opts) {
-    if (!rig || !Array.isArray(rig.layers)) return false;
-    const L = rig.layers.find(l => l && l.id === layerId);
-    if (!L) return false;
-    const targetParentId = (typeof newParentId === 'string' && newParentId.trim()) ? newParentId.trim() : null;
-    if (targetParentId === L.id) return false;
-
-    const byId = new Map(rig.layers.filter(l => l && l.id).map(l => [l.id, l]));
-    if (targetParentId && !byId.has(targetParentId)) return false;
-    let walk = targetParentId ? byId.get(targetParentId) : null;
-    while (walk) {
-      if (walk.id === L.id) return false;
-      walk = walk.parentId ? byId.get(walk.parentId) : null;
-    }
-
-    const o = opts || {};
-    const worldMap = resolveWorldTransforms(rig, o);
-    const childWorld = worldMap.get(L.id);
-    if (!childWorld) return false;
-
-    const newParent = targetParentId ? byId.get(targetParentId) : null;
-    let newLocalMat;
-    if (newParent) {
-      const parentWorld = worldMap.get(newParent.id);
-      if (!parentWorld || !parentWorld.inv) return false;
-      newLocalMat = mulMat(parentWorld.inv, childWorld.mat);
-    } else {
-      newLocalMat = childWorld.mat.slice();
-    }
-
-    const activeGrid = resolveLayerGrid(L, o);
-    const { gw, gh } = getGridDims(activeGrid);
-    const px = gw * (L.pivotX == null ? 0.5 : finiteNum(L.pivotX, 0.5));
-    const py = gh * (L.pivotY == null ? 0.5 : finiteNum(L.pivotY, 0.5));
-    const pivotInParent = applyMatToPoint(newLocalMat, px, py);
-    const dec = decomposeMat(newLocalMat);
-    if (o.diagnostics && typeof o.diagnostics === 'object') {
-      o.diagnostics.hasShear = dec.hasShear;
-      o.diagnostics.shearAmount = dec.shearAmount;
-    }
-
-    const sockName = (o.attachSocket !== undefined) ? (o.attachSocket || null) : null;
-    const sockAnchor = (newParent && sockName) ? getSocketCoords(newParent, sockName) : null;
-
-    L.parentId = targetParentId;
-    if (sockAnchor) {
-      L.attachSocket = sockName;
-      L.x = pivotInParent.x - sockAnchor.x;
-      L.y = pivotInParent.y - sockAnchor.y;
-    } else {
-      delete L.attachSocket;
-      L.x = pivotInParent.x - px;
-      L.y = pivotInParent.y - py;
-    }
-    L.angle = dec.angle;
-    L.scaleX = dec.scaleX;
-    L.scaleY = dec.scaleY;
-    return true;
-  }
-
-  /**
-   * Exact affine-invariant & flip-aware trim:
-   * Trims empty borders of `layerId` in-place while compensating pivot shift under arbitrary
-   * rotation/scale/flipX/flipY/attachSocket, plus compensating all sockets and direct children for 0-pixel drift!
-   */
-  function trimLayerInRig(rig, layerId, opts) {
-    if (!rig || !Array.isArray(rig.layers)) return null;
-    const L = rig.layers.find(l => l && l.id === layerId);
-    if (!L || !Array.isArray(L.grid) || !L.grid.length) return null;
-
-    const oldGrid = normalizeSingleGrid(L.grid);
-    const { gw: oldGw, gh: oldGh } = getGridDims(oldGrid);
-    const trimmed = trimGrid(oldGrid, opts);
-    if (trimmed.empty) return trimmed;
-
-    const newGw = trimmed.width;
-    const newGh = trimmed.height;
-    // Account for flipX/flipY: rendered local (0,0) of trimmed grid corresponds to (shiftX, shiftY) in old rendered local space
-    const shiftX = L.flipX ? (oldGw - trimmed.offsetX - newGw) : trimmed.offsetX;
-    const shiftY = L.flipY ? (oldGh - trimmed.offsetY - newGh) : trimmed.offsetY;
-
-    const byId = new Map(rig.layers.filter(l => l && l.id).map(l => [l.id, l]));
-    const parent = (L.parentId && byId.has(L.parentId)) ? byId.get(L.parentId) : null;
-    const sockAnchor = (parent && L.attachSocket) ? getSocketCoords(parent, L.attachSocket) : null;
-    const oldLocalMat = computeLocalMatrix(L, oldGrid, sockAnchor);
-
-    // Where the new grid's local (0,0) must land in parent space
-    const targetOrigin = applyMatToPoint(oldLocalMat, shiftX, shiftY);
-    const newPx = newGw * (L.pivotX == null ? 0.5 : finiteNum(L.pivotX, 0.5));
-    const newPy = newGh * (L.pivotY == null ? 0.5 : finiteNum(L.pivotY, 0.5));
-    const a = oldLocalMat[0], b = oldLocalMat[1], c = oldLocalMat[2], d = oldLocalMat[3];
-    const tx = targetOrigin.x + (a * newPx + c * newPy);
-    const ty = targetOrigin.y + (b * newPx + d * newPy);
-
-    L.grid = trimmed.grid;
-    if (sockAnchor) {
-      L.x = tx - sockAnchor.x;
-      L.y = ty - sockAnchor.y;
-    } else {
-      L.x = tx - newPx;
-      L.y = ty - newPy;
-    }
-
-    // Compensate sockets & direct non-socket children in L's local rendered frame
-    if (L.sockets && typeof L.sockets === 'object') {
-      for (const s of Object.values(L.sockets)) {
-        if (s && typeof s === 'object') {
-          s.x = finiteNum(s.x, 0) - shiftX;
-          s.y = finiteNum(s.y, 0) - shiftY;
-        }
-      }
-    }
-    for (const child of rig.layers) {
-      if (child && child.parentId === L.id && !child.attachSocket) {
-        child.x = finiteNum(child.x, 0) - shiftX;
-        child.y = finiteNum(child.y, 0) - shiftY;
-      }
-    }
-    return trimmed;
-  }
-
-  /**
-   * Full affine-exact stage-to-local converter:
-   * Converts layers authored in stage-absolute coordinates (coordSpace === 'stage' or opts.force === true)
-   * into exact parent-relative local coordinates even when parents are rotated or scaled!
-   */
-  function convertStageCoordsToLocal(rig, opts) {
-    if (!rig || !Array.isArray(rig.layers)) return rig;
-    const o = opts || {};
-    const out = o.mutate ? rig : clone(rig);
-    const byId = new Map(out.layers.filter(l => l && l.id).map(l => [l.id, l]));
-
-    // Precompute each layer's intended stage-space matrix BEFORE mutating any layer
-    const stageMatMap = new Map();
-    for (const L of out.layers) {
-      if (!L || !L.id) continue;
-      if (o.force || L.coordSpace === 'stage' || !L.parentId) {
-        stageMatMap.set(L.id, computeLocalMatrix(L, resolveLayerGrid(L, o)));
-      }
-    }
-    // For any non-stage layer mixed in, fall back to its current world matrix
-    const origWorld = resolveWorldTransforms(out, o);
-    for (const L of out.layers) {
-      if (L && L.id && !stageMatMap.has(L.id)) {
-        const w = origWorld.get(L.id);
-        if (w) stageMatMap.set(L.id, w.mat);
-      }
-    }
-
-    for (const L of out.layers) {
-      if (!L || !L.id) continue;
-      const shouldConvert = o.force || L.coordSpace === 'stage';
-      if (!shouldConvert) continue;
-      if (!L.parentId || !byId.has(L.parentId)) {
-        delete L.coordSpace;
-        continue;
-      }
-      const myMat = stageMatMap.get(L.id);
-      const pMat = stageMatMap.get(L.parentId);
-      const pInv = pMat ? invertMat(pMat) : null;
-      if (myMat && pInv) {
-        const localMat = mulMat(pInv, myMat);
-        const { gw, gh } = getGridDims(resolveLayerGrid(L, o));
-        const px = gw * (L.pivotX == null ? 0.5 : finiteNum(L.pivotX, 0.5));
-        const py = gh * (L.pivotY == null ? 0.5 : finiteNum(L.pivotY, 0.5));
-        const pivotInParent = applyMatToPoint(localMat, px, py);
-        const dec = decomposeMat(localMat);
-        const parent = byId.get(L.parentId);
-        const sockAnchor = (parent && L.attachSocket) ? getSocketCoords(parent, L.attachSocket) : null;
-        if (sockAnchor) {
-          L.x = pivotInParent.x - sockAnchor.x;
-          L.y = pivotInParent.y - sockAnchor.y;
-        } else {
-          L.x = pivotInParent.x - px;
-          L.y = pivotInParent.y - py;
-        }
-        L.angle = dec.angle;
-        L.scaleX = dec.scaleX;
-        L.scaleY = dec.scaleY;
-      }
-      delete L.coordSpace;
-    }
-    return out;
-  }
-
-  function extendJointOverlap(rawGrid, edge = 'bottom', amount = 1) {
-    const grid = normalizeSingleGrid(rawGrid);
-    const { gw, gh } = getGridDims(grid);
-    const n = clamp(Math.round(finiteNum(amount, 1)), 0, 4);
-    if (!gw || !gh || n <= 0) return grid;
-    const matrixMode = isMatrixGrid(grid);
-    const toRow = (arr) => matrixMode ? arr : arr.join('');
-
-    if (edge === 'bottom') {
-      const last = Array.from({ length: gw }, (_, c) => getCellToken(grid, gh - 1, c));
-      const out = grid.slice();
-      for (let i = 0; i < n; i++) out.push(toRow(last.slice()));
-      return out;
-    }
-    if (edge === 'top') {
-      const first = Array.from({ length: gw }, (_, c) => getCellToken(grid, 0, c));
-      const out = [];
-      for (let i = 0; i < n; i++) out.push(toRow(first.slice()));
-      return out.concat(grid);
-    }
-    if (edge === 'right') {
-      return grid.map((row, r) => {
-        const lastTok = getCellToken(grid, r, gw - 1);
-        const pad = new Array(n).fill(lastTok);
-        return matrixMode ? row.concat(pad) : (row + pad.join(''));
-      });
-    }
-    if (edge === 'left') {
-      return grid.map((row, r) => {
-        const firstTok = getCellToken(grid, r, 0);
-        const pad = new Array(n).fill(firstTok);
-        return matrixMode ? pad.concat(row) : (pad.join('') + row);
-      });
-    }
-    return grid;
-  }
-
-  function resizeLayerGrid(layer, newW, newH) {
-    const w = clamp(Math.round(finiteNum(newW, 1)), 1, 256);
-    const h = clamp(Math.round(finiteNum(newH, 1)), 1, 256);
-    const resizeOne = (g) => {
-      const matrixMode = isMatrixGrid(g);
-      const next = [];
-      for (let r = 0; r < h; r++) {
-        if (matrixMode) {
-          const oldRow = Array.isArray(g[r]) ? g[r] : [];
-          const row = new Array(w);
-          for (let c = 0; c < w; c++) row[c] = (c < oldRow.length && !EMPTY_TOKENS.has(oldRow[c])) ? oldRow[c] : '.';
-          next.push(row);
-        } else {
-          const oldRow = typeof g[r] === 'string' ? g[r] : '';
-          next.push(oldRow.length >= w ? oldRow.slice(0, w) : oldRow + '.'.repeat(w - oldRow.length));
-        }
-      }
-      return next;
-    };
-    layer.grid = resizeOne(layer.grid || []);
-    if (Array.isArray(layer.frames) && layer.frames.length > 0) {
-      layer.frames = layer.frames.map(resizeOne);
-    }
   }
 
 
@@ -2737,91 +2336,6 @@
       }
     }
     return classified;
-  }
-
-  /**
-   * Build a per-layer or rig-level paletteOverride map from a semanticMap and a compact target color form:
-   * targetColors: { hair, eye, skin, garbMain, garbTrim, accent, metal, outline }
-   */
-  function buildSemanticRecolorMap(semanticMap, targetColors) {
-    if (!semanticMap || typeof semanticMap !== 'object' || !targetColors || typeof targetColors !== 'object') return {};
-    let resolvedBlush = null;
-    if (targetColors.blush === 'none' || targetColors.blush === 'off') {
-      const baseSkin = targetColors.skin || '#ffddbb';
-      const [sr, sg, sb] = hexToRGBA(baseSkin);
-      const [sh, ss, sl] = rgbToHsl(sr, sg, sb);
-      const [br, bg, bb] = hslToRgb((sh - 4 + 360) % 360, Math.max(0.18, ss * 0.65), Math.max(0.28, sl - 0.14));
-      resolvedBlush = rgbaToHex(br, bg, bb, 255);
-    } else if (typeof targetColors.blush === 'string' && targetColors.blush.startsWith('#')) {
-      resolvedBlush = targetColors.blush;
-    }
-    const channelTarget = {
-      hair: targetColors.hair || null,
-      eye: targetColors.eye || targetColors.accent || null,
-      skin: targetColors.skin || null,
-      blush: resolvedBlush,
-      garb: targetColors.garbMain || null,
-      accent: targetColors.accent || targetColors.garbTrim || null,
-      metal: targetColors.metal || null,
-      highlight: targetColors.highlight || null,
-      outline: targetColors.outline || null
-    };
-
-    // Compute per-channel original luminance bounds so every micro-shading step is preserved continuously
-    const chBounds = Object.create(null);
-    for (const info of Object.values(semanticMap)) {
-      if (!info || !info.channel) continue;
-      let b = chBounds[info.channel];
-      if (!b) { b = { minL: info.l, maxL: info.l }; chBounds[info.channel] = b; }
-      else {
-        if (info.l < b.minL) b.minL = info.l;
-        if (info.l > b.maxL) b.maxL = info.l;
-      }
-    }
-
-    const targetHslCache = Object.create(null);
-    const getTargetHsl = (hex) => {
-      if (!targetHslCache[hex]) {
-        const [tr, tg, tb, ta] = hexToRGBA(hex);
-        const [th, ts, tl] = rgbToHsl(tr, tg, tb);
-        targetHslCache[hex] = { h: th, s: ts, l: tl, a: ta };
-      }
-      return targetHslCache[hex];
-    };
-
-    const out = {};
-    for (const [k, info] of Object.entries(semanticMap)) {
-      if (!info) continue;
-      const base = channelTarget[info.channel];
-      if (!base) continue;
-      // Preserve mouth/lip definition when blush:'none' suppresses pink cheek blush
-      if (info.channel === 'blush' && (targetColors.blush === 'none' || targetColors.blush === 'off')) {
-        const [pr, pg, pb] = hexToRGBA(info.hex);
-        if (pr - pg >= 120 && pg <= pb + 8) {
-          out[k] = '#9a444e';
-          continue;
-        }
-        out[k] = base;
-        continue;
-      }
-      if (info.channel === 'outline') {
-        out[k] = base;
-        continue;
-      }
-      const t = getTargetHsl(base);
-      const b = chBounds[info.channel] || { minL: info.l, maxL: info.l };
-      const midL = (b.minL + b.maxL) * 0.5;
-      const deltaL = info.l - midL;
-      // Preserve relative pixel contrast + apply gentle CQ warm-highlight / cool-shadow hue shift
-      const nl = clamp(t.l + deltaL * 0.88, 0.12, 0.95);
-      const nh = t.s > 0.06
-        ? (deltaL >= 0 ? shiftHueToward(t.h, 52, Math.min(12, deltaL * 38)) : shiftHueToward(t.h, 265, Math.min(14, -deltaL * 42)))
-        : t.h;
-      const ns = clamp(t.s * 0.85 + info.s * 0.15, 0, Math.min(0.88, t.s + 0.08));
-      const [rr, gg, bb] = hslToRgb(nh, ns, nl);
-      out[k] = rgbaToHex(rr, gg, bb, t.a);
-    }
-    return out;
   }
 
   /**
@@ -3319,7 +2833,6 @@
     validateRig,
     normalizeRig,
     resolveWorldTransforms,
-    resolveSocketWorldPos,
     rasterizeLayer,
     applyOutline,
     resolveBoneRole,
@@ -3333,7 +2846,6 @@
     createRenderer,
     renderToBuffer,
     renderToCanvas,
-    disposeDefaultRenderer,
     releaseCanvas,
     mapToCell,
     hitTest,
@@ -3342,26 +2854,16 @@
     drawRect,
     drawEllipse,
     floodFill,
-    shiftGrid,
-    flipGrid,
     trimGrid,
-    trimLayerInRig,
-    reparentLayer,
-    convertStageCoordsToLocal,
-    extendJointOverlap,
     extractConnectedComponent,
     extractMaskToLayer,
     splitByComponents,
-    mergeLayers,
-    bakeRigToGrid,
-    resizeLayerGrid,
     convertLayerGridToMatrix,
     // v2.5.0 Foundation Extensions
     rgbToHsl,
     hslToRgb,
     deriveCQRamp,
     classifyPaletteSemantics,
-    buildSemanticRecolorMap,
     computeRigBounds,
     autoFitRigStage,
     rasterizePrimitivesToGrid,
@@ -3667,13 +3169,6 @@
     if (role === 'leg' || /\b(leg|boot)\b|下肢|腿|靴/.test(s)) return 'legs';
     if (role === 'body' || /\b(torso|body|garb)\b|躯干|身体|服饰/.test(s)) return 'torso';
     return 'accessory';
-  }
-
-  function mapSlotToClassifierHint(slot) {
-    if (slot === 'head_base' || slot === 'headwear' || slot === 'hair_front' || slot === 'hair_back') return 'head';
-    if (slot === 'acc_back') return 'back';
-    if (slot === 'legs') return 'legs';
-    return 'torso';
   }
 
   function resolveHexFromRig(tok, palette) {
@@ -4559,57 +4054,6 @@
     }
     return folded;
   }
-
-  /* 纯中性 3/4 朝右非对称比例标尺（彻底打破正面乐高对称陷阱，展示 CQ 顶光弧与 3/4 体块） */
-  const DEFAULT_MANNEQUIN_REF_TEXT = [
-    '@MVU_ISOLATED_REF_V1 | rule: cq_master_1d_v35 | format: y_delta | name: 3/4中性比例素体 | stage: 32x32',
-    '@COLORS hair:#94a3b8 eye:#5c7cfa skin:#f8d8ba garb:#6c757d trim:#cbd5e1 accent:#4dabf7 metal:#adb5bd',
-    '',
-    '=== [SLOT: head_base | size: 12x8 | anchor: head_center | desc: 冻结3/4朝右面容底模（左眼宽3px、右眼宽2px，眼区自动保护）] ===',
-    '.fF8f.',
-    '~=',
-    '.EEEFF4EE.',
-    '.EYqFF4qf.',
-    '.fWeFF4ef.',
-    '.PPF6PP.',
-    '..fFFlLLFs..',
-    '..ssffffsk..',
-    '=== [/SLOT: head_base] ===',
-    '',
-    '=== [SLOT: torso | size: 14x11 | anchor: neck_top | rimStyle: cq_selout | desc: 3/4朝右中性躯干（领口略偏右+1px，肩部左收右展，落脚稳居中轴）] ===',
-    '...GggIIWIGg..',
-    '..GGggIWWgGG..',
-    '..GgggTTgggG..',
-    '..gggcTTcggc..',
-    '..ggccTTccgc..',
-    '..GgccTTccgG..',
-    '..gccccccccc..',
-    '...cccccccc...',
-    '....fF..fF....',
-    '....KK..KK....',
-    '~=',
-    '=== [/SLOT: torso] ===',
-    '',
-    '=== [SLOT: hair_front | size: 18x12 | anchor: hair_crown | rimStyle: cq_selout | desc: 3/4朝右发冠（左侧后脑更饱满，顶弧带H高光，右额自然偏分）] ===',
-    '....hhhhHHhh......',
-    '..hhHHH4HHhh....',
-    '.hhH6hH4hh..',
-    '.hHHh8hHHh..',
-    '.hhhd..hhHHh..dhh.',
-    '.dhh....h.hh...hd.',
-    '.dhd.10.dh..',
-    '~=',
-    '.dd..10.dd..',
-    '..d..10..d..',
-    '=== [/SLOT: hair_front] ===',
-    '',
-    '# [可选分层槽位（按需启用，均支持 autoShade / rimStyle / subShapes）]',
-    '# - hair_back (z:15): anchor "hair_nape", rimStyle "cq_selout"',
-    '# - headwear (z:45): anchor "head_upper" | "head_top" | "head_brow", rimStyle "cq_selout" | "hard"',
-    '# - acc_back (z:10): anchor "back_center" | "back_diag", rimStyle "none" | "cq_selout"（白旗/光效推荐 none）',
-    '# - prop_front (z:43): anchor "hand_left" | "hand_right", rimStyle "cq_selout" | "hard"',
-    '# - companion (z:42): anchor "side_left" | "side_right", 可写独立 colors'
-  ].join('\n');
 
   function parseIsolatedText(rawText) {
     const txt = String(rawText || '').replace(RE_THINK, '').trim();
@@ -5947,41 +5391,6 @@
   }
 
   /**
-   * 多模态纯文本「2D 字符透视图自检精修」Prompt（无需传图，直接让多模态模型看着总装透视图做主美终审）
-   */
-  function buildAsciiCritiquePrompt(userPrompt, asciiViewportText, prevJsonText, lintReport) {
-    const lintIssues = []
-      .concat(lintReport?.errors || [], lintReport?.warnings || [])
-      .map(humanizeLintIssue);
-    const lintHint = lintIssues.length ? ('\n【几何预检提示】' + Array.from(new Set(lintIssues)).join('；')) : '';
-    return [
-      {
-        role: 'system',
-        content: [
-          '你是《克鲁塞德战记》(Crusaders Quest) 资深美术总监，正在对刚刚渲染总装完成的 2D 像素字符透视图做最终品控。',
-          '字母含义：`.`=透明背景，`F/f/P/L`=脸肤腮唇，`E/e/q/Y/W`=眼睛高光，`H/h/d/u`=头发，`G/g/c/b`=主衣帽，`T/t/r/x`=金边徽章，`S/M/D/O`=金属/白布，`A/a/v/z`=强调特效，`K`=深墨/靴。',
-          '【请睁眼核查 4 个高频硬伤】',
-          '1) 歪帽/偏轴：对照 [层位透视摘要] 中的相对脸中轴 dx，检查 headwear 是否歪斜甩出脑门或悬空未压住额头；',
-          '2) 空脸/少面具：若角色是露脸人设，检查 F/f 脸颊左右两侧是否有 h/d 鬓角与刘海包裹（绝不能光秃像鸡蛋）；若需求含骑士全盔/蒸汽面具/防毒面罩，检查是否真正用 headwear(anchor:"head_full", coverFace:true) 或 face_mask 槽画出了面甲/面罩！',
-          '3) 造型张力与负空间：检查大剑/武器/背饰是否清晰连贯、有没有退化成呆板方块；',
-          '4) 精准外科修补：若总评 >= 88 且无明显硬伤，返回 "needFix": false 且 customParts 为 {}；否则**仅重写存在问题的 1~2 个槽位**（可用 Mini-SVG primitives: poly/rotEllipse/curve/line/rect/cut 或 subShapes 或 yRows），绝不破坏已画好的优秀槽位！',
-          '严格只输出唯一一个合法 JSON 对象，禁止 Markdown 围栏或多余解释：',
-          '{ "score": 0..100, "critique": "20字内视觉总评", "needFix": true|false, "colors": {可选}, "customParts": { 仅填需替换的槽位 } }'
-        ].join('\n')
-      },
-      {
-        role: 'user',
-        content: [
-          '【原始创作需求】\n' + (String(userPrompt || '').trim() || 'CQ 风格二头身像素角色'),
-          '【当前总装 2D 字符透视图（实拍成品网格）】\n' + String(asciiViewportText || '').slice(0, 3200) + lintHint,
-          '【上一版 JSON（用于参考已有槽位与配色）】\n' + String(prevJsonText || '').slice(0, 2600),
-          '请输出主美终审打分与外科补丁 JSON。'
-        ].join('\n\n')
-      }
-    ];
-  }
-
-  /**
    * 离线演练用全槽自绘样本生成器（零内置套装依赖，直接演示全 5 槽隔离反编译）
    */
   function buildMockHybridResponse(userPrompt, isolatedRefText = '') {
@@ -6060,7 +5469,6 @@
     parseLlmJsonSafe,
     humanizeLintIssue,
     DEFAULT_RULE_PROFILE,
-    DEFAULT_MANNEQUIN_REF_TEXT,
     createRuleProfile,
     exportVisibleRulesText,
     compressRowRle,
@@ -6081,7 +5489,6 @@
     lintCqRig,
     buildHybridDecompilePrompt,
     renderRigToAsciiViewport,
-    buildAsciiCritiquePrompt,
     buildSlotRepairPrompt,
     mergeSlotRepair,
     buildMockHybridResponse
@@ -7305,16 +6712,6 @@ if (typeof globalThis !== 'undefined') { globalThis.MVU_PART_LIB = MVU_PART_LIB;
     };
   }
 
-  function parseBlueprintResponse(rawText) {
-    if (typeof globalThis !== 'undefined' && globalThis.MVU_SEMANTIC_CODEC?.parseLlmJsonSafe) {
-      return normalizeBlueprint(globalThis.MVU_SEMANTIC_CODEC.parseLlmJsonSafe(rawText));
-    }
-    let txt = String(rawText || '').replace(RE_THINK, '').trim().replace(/^```(?:json|javascript|js)?\s*/i, '').replace(/\s*```$/i, '').trim();
-    const a = txt.indexOf('{'), b = txt.lastIndexOf('}');
-    if (a < 0 || b <= a) throw new Error('蓝图返回中未检测到 JSON 对象');
-    return normalizeBlueprint(JSON.parse(txt.slice(a, b + 1).replace(/,\s*([}\]])/g, '$1')));
-  }
-
   function computeBlueprintSignature(bp) {
     const n = normalizeBlueprint(bp);
     return 'bp_' + fnv1a([n.slots.headBase, n.slots.face, n.slots.body, n.slots.headwear, n.slots.back, n.colors.hair || '', n.colors.garbMain || ''].join('|'));
@@ -7339,21 +6736,10 @@ if (typeof globalThis !== 'undefined') { globalThis.MVU_PART_LIB = MVU_PART_LIB;
     return { rig, blueprint: bp, signature: computeBlueprintSignature(bp), recolorStats: { procedural: Object.values(bp.colors).filter(Boolean).length } };
   }
 
-  function buildMockBlueprint(promptText) {
-    const raw = String(promptText || '').trim();
-    const isMale = /男|少年|大叔|硬汉/.test(raw);
-    const name = raw.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, '').slice(0, 6) || '中性素体';
-    return JSON.stringify({
-      name,
-      slots: { headBase: isMale ? 'male' : 'female', face: isMale ? 'determined' : 'smile', pose: 'stand' },
-      colors: { hair: '#94a3b8', eye: '#5c7cfa', skin: '#f8d8ba', blush: isMale ? 'none' : 'auto', garbMain: '#6c757d', garbTrim: '#cbd5e1', accent: '#4dabf7', metal: '#adb5bd' }
-    });
-  }
-
   return {
     COMPILER_VER, VALID_HEAD_BASES, VALID_FACES, VALID_GARBS, VALID_HAIRS, VALID_HEADWEARS, VALID_HEADS, VALID_BACKS, VALID_HANDS,
     extractStoryAppearance, validateBlueprintSemantics, getDefaultSubSystemPrompt, buildSubApiBlueprintPrompt,
-    normalizeBlueprint, parseBlueprintResponse, computeBlueprintSignature, compileBlueprint, buildMockBlueprint
+    normalizeBlueprint, computeBlueprintSignature, compileBlueprint
   };
 }));
 
@@ -8616,17 +8002,6 @@ const MVU_IMAGE_TO_RIG = ((Engine) => {
     });
   }
 
-  // v2.4.0 文本转译接口（Zero DOM，支持传入不同图片与自定义 ruleProfile 自动转译为语义隔离参考文本）
-  function translateRgbaToText(rgba, srcW, srcH, opts = {}) {
-    const res = quantizeAndSplitRgba(rgba, srcW, srcH, opts);
-    const codec = opts.codec || (typeof globalThis !== 'undefined' ? globalThis.MVU_SEMANTIC_CODEC : null);
-    if (!codec || typeof codec.translateRigToIsolatedText !== 'function') {
-      return { ...res, semanticBundle: null, isolatedText: '' };
-    }
-    const tr = codec.translateRigToIsolatedText(res.rig, opts.ruleProfile || null, opts);
-    return { ...res, semanticBundle: tr.bundle, isolatedText: tr.isolatedText };
-  }
-
   async function translateImageFileToText(file, opts = {}) {
     const res = await convertImageFile(file, opts);
     const codec = opts.codec || (typeof globalThis !== 'undefined' ? globalThis.MVU_SEMANTIC_CODEC : null);
@@ -8642,7 +8017,6 @@ const MVU_IMAGE_TO_RIG = ((Engine) => {
     detectPixelGridScale,
     quantizeAndSplitRgba,
     convertImageFile,
-    translateRgbaToText,
     translateImageFileToText
   };
 })(CQPixelEngine);
@@ -9098,15 +8472,11 @@ const MVU_SUBAPI_PAINTER = ((Engine) => {
     if (patch.decompileHook !== undefined) _reservedSlots.decompileHook = typeof patch.decompileHook === 'function' ? patch.decompileHook : null;
     return getReservedSlots();
   }
-  function clearReservedSlots() {
-    _reservedSlots.syntaxRuleSlot = ''; _reservedSlots.aestheticRuleSlot = ''; _reservedSlots.isolatedRefSlot = ''; _reservedSlots.decompileHook = null;
-    return getReservedSlots();
-  }
 
   return {
     PAINTER_VER, DEFAULT_CHAR_CHARTER, DEFAULT_PART_CHARTER, DEFAULT_WORLDPACK_CHARTER,
     setHostAdapter, loadPainterConfig, savePainterConfig, readSharedSubApiConfig,
-    getReservedSlots, setReservedSlots, clearReservedSlots,
+    getReservedSlots, setReservedSlots,
     buildPaintMessages, extractJsonFromLlmText, parseAndRepairLlmOutput,
     callSubApiTransport, buildMockLlmResponse
   };

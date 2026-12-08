@@ -2674,7 +2674,6 @@ const MVU_COMBAT_PARSER = ((K, A, WA) => {
     const roleMap = K.isObj(stat['角色']) ? stat['角色'] : {}, skillMap = K.isObj(stat['技能']) ? stat['技能'] : {};
     const prevRoleMap = K.isObj(input.prevStat?.['角色']) ? input.prevStat['角色'] : {};
 
-    const activeAdapter = WA.getActive();
     const rawActions = Array.isArray(rawParsed.actions) ? rawParsed.actions : [];
     const rawSceneBeats = Array.isArray(scene.beats) ? scene.beats : [];
     const domainProbe = [
