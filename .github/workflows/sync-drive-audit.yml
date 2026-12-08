@@ -3,8 +3,7 @@ name: Sync Audit Snapshot to Drive
 on:
   workflow_dispatch:
   push:
-    branches-ignore:
-      - main
+    branches: ['**']
 
 jobs:
   sync:
