@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Pack whitelist and diff to Drive
+      - name: Run CI Gate and pack audit snapshot
         env:
           WEBHOOK_URL: ${{ secrets.GDRIVE_WEBHOOK_URL }}
           SYNC_SECRET: ${{ secrets.GDRIVE_SYNC_SECRET }}
@@ -24,36 +24,202 @@ jobs:
         run: |
           node <<'EOF'
           const fs = require("fs");
-          const { execFileSync } = require("child_process");
+          const path = require("path");
+          const { execFileSync, spawnSync } = require("child_process");
+
           const E = process.env;
           const git = (a, o) => execFileSync("git", a, { encoding: "utf8", ...o });
           const esc = s => String(s || "(none)").replace(/(^|\n)(~{5,})/g, "$1\\$2");
           const blk = (t, b, l = "text") => `## ${t}\n~~~~~${l}\n${esc(b)}\n~~~~~\n\n`;
-          const cap = s => s.length > 307200 ? s.slice(0, 307200) + "\n[TRUNCATED]" : s;
+          const cap = (s, n = 307200) => s.length > n ? s.slice(0, n) + "\n[TRUNCATED]" : s;
+
           const WHITELIST = ["GEMINI.md", "CONTRACTS.md", "ART_DIRECTION.md"];
+          const GEN_BUNDLES = new Set([
+            "theater-workshop/01-combat-bundle.js",
+            "theater-workshop/02-paint-engine-bundle.js",
+            "theater-workshop/03-noncombat-theater-bundle.js",
+            "theater-workshop/04-paint-frontend-bundle.js"
+          ]);
           const EXCL = [
             ".", ":!dist/", ":!*/dist/", ":!scratch/", ":!*/scratch/",
-            ":!theater-workshop/01-combat-bundle.js",
-            ":!theater-workshop/02-paint-engine-bundle.js",
-            ":!theater-workshop/03-noncombat-theater-bundle.js",
-            ":!theater-workshop/04-paint-frontend-bundle.js",
+            ...[...GEN_BUNDLES].map(p => `:!${p}`),
             ":!*package-lock.json", ":!*yarn.lock", ":!*pnpm-lock.yaml", ":!*.lock", ":!*.min.*", ":!*.map"
           ];
+
+          const checks = [];
+          const runCmd = (name, cmd, args) => {
+            const t0 = Date.now();
+            const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+            const ms = Date.now() - t0;
+            const ok = !r.error && r.status === 0;
+            const out = [r.error ? String(r.error) : "", r.stdout || "", r.stderr || ""].filter(Boolean).join("\n").trim();
+            checks.push({ name, ok, status: r.status, ms, out });
+          };
+
+          const listFiles = (dir, exts) => {
+            if (!fs.existsSync(dir)) return [];
+            const res = [];
+            const walk = cur => {
+              for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+                if (ent.name === ".git" || ent.name === "node_modules" || ent.name === "dist" || ent.name === "scratch") continue;
+                const full = path.join(cur, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (exts.some(ext => ent.name.endsWith(ext))) res.push(full.split(path.sep).join("/"));
+              }
+            };
+            walk(dir);
+            return res.sort();
+          };
+
+          // 1. Official pack/verify checks (GEMINI.md §6)
+          if (fs.existsSync("tools/sync-scripts.mjs")) {
+            runCmd("sync-scripts verify", process.execPath, ["tools/sync-scripts.mjs", "verify"]);
+          }
+          if (fs.existsSync("tools/sync-theater.mjs")) {
+            runCmd("sync-theater verify", process.execPath, ["tools/sync-theater.mjs", "verify"]);
+          }
+
+          // 2. Syntax checks on unpacked theater JS and tools
+          const syntaxTargets = [...new Set([
+            ...["theater-workshop/00-shared-atomic-kernel.js", "theater-workshop/05-assembly-wire.js"].filter(p => fs.existsSync(p)),
+            ...listFiles("tools", [".mjs", ".js"])
+          ])];
+          for (const f of syntaxTargets) {
+            runCmd(`node --check ${f}`, process.execPath, ["--check", f]);
+          }
+
+          // 3. Large JSON parse and entry-count checks (GEMINI.md §5)
+          const jsonSummary = [];
+          const jsonFiles = [
+            ...listFiles("tavern-suite/worldbook", [".json"]),
+            ...listFiles("tavern-suite/regex", [".json"]),
+            ...listFiles("tavern-suite/preset", [".json"])
+          ];
+          for (const jf of jsonFiles) {
+            const t0 = Date.now();
+            try {
+              const raw = fs.readFileSync(jf, "utf8");
+              const data = JSON.parse(raw);
+              let meta = "object";
+              if (Array.isArray(data)) meta = `array(${data.length})`;
+              else if (data && typeof data === "object") {
+                if (Array.isArray(data.entries)) meta = `entries(${data.entries.length})`;
+                else if (data.entries && typeof data.entries === "object") meta = `entries(${Object.keys(data.entries).length})`;
+                else if (Array.isArray(data.prompts)) meta = `prompts(${data.prompts.length})`;
+                else meta = `keys(${Object.keys(data).length})`;
+              }
+              const kb = (Buffer.byteLength(raw, "utf8") / 1024).toFixed(1);
+              jsonSummary.push(`${jf} | ${kb}KB | ${meta}`);
+              checks.push({ name: `json ${jf}`, ok: true, status: 0, ms: Date.now() - t0, out: meta });
+            } catch (err) {
+              checks.push({ name: `json ${jf}`, ok: false, status: 1, ms: Date.now() - t0, out: String(err) });
+            }
+          }
+
+          // 4. Optional zero-dependency runtime tests (node --test)
+          const testFiles = listFiles("tests", [".test.mjs", ".test.js"]);
+          if (testFiles.length > 0) {
+            runCmd(`node --test (${testFiles.length})`, process.execPath, ["--test", ...testFiles]);
+          }
+
+          const failedChecks = checks.filter(c => !c.ok);
+          const ciBadge = failedChecks.length === 0
+            ? `PASS (${checks.length}/${checks.length})`
+            : `FAIL (${failedChecks.length}/${checks.length} failed)`;
+
+          const ciLines = checks.map(c => {
+            const head = `[${c.ok ? "PASS" : "FAIL"}] ${c.name} (${c.ms}ms)`;
+            if (c.ok) return c.out ? `${head} -> ${c.out.replace(/\s+/g, " ").slice(0, 140)}` : head;
+            return `${head}\n${cap(c.out || "(no output)", 4000)}`;
+          });
+          if (testFiles.length === 0) {
+            ciLines.push("[INFO] tests/*.test.{js,mjs} not found (no runtime unit tests yet)");
+          }
+          const ciReport = ciLines.join("\n");
+
+          // 5. Auto REPO_MAP (full codebase skeleton for __DOCS.md)
+          const scanCode = filePath => {
+            const text = fs.readFileSync(filePath, "utf8");
+            const lines = text.split(/\r?\n/).length;
+            const warn = lines > 1500 ? " [!>1500]" : "";
+            if (GEN_BUNDLES.has(filePath)) return `- ${filePath} (${lines}L)${warn} [GENERATED]`;
+
+            const uniq = arr => [...new Set(arr)];
+            const mods = uniq([...text.matchAll(/\/\*\s*={3,}\s*MODULE:\s*([^\s*]+)/g)].map(m => m[1]));
+            const syms = uniq([
+              ...[...text.matchAll(/^(?:export\s+)?(?:const|let|var|class|function)\s+([A-Z][A-Z0-9_]{2,}|CQ[A-Za-z0-9_]+)/gm)].map(m => m[1]),
+              ...[...text.matchAll(/(?:globalThis|hostWin|window|root)\.(__(?:MVU|SIMPLE_MVU)[A-Z0-9_]*__|[A-Z][A-Z0-9_]{3,}|CQ[A-Za-z0-9_]+)\s*=/g)].map(m => m[1])
+            ]).slice(0, 12);
+            const evts = uniq([...text.matchAll(/['"`](mvu:[a-z0-9-]+)['"`]/g)].map(m => m[1])).slice(0, 8);
+            const keys = uniq([...text.matchAll(/['"`]((?:SIMPLE_)?MVU_[A-Z0-9_]+)['"`]/g)].map(m => m[1])).slice(0, 8);
+
+            const tags = [];
+            if (mods.length) tags.push(`mod:[${mods.join(",")}]`);
+            if (syms.length) tags.push(`sym:[${syms.join(",")}]`);
+            if (evts.length) tags.push(`evt:[${evts.join(",")}]`);
+            if (keys.length) tags.push(`key:[${keys.join(",")}]`);
+            return `- ${filePath} (${lines}L)${warn}${tags.length ? " | " + tags.join(" | ") : ""}`;
+          };
+
+          const codeFiles = [...new Set([
+            ...listFiles("theater-workshop", [".js", ".mjs"]),
+            ...listFiles("tavern-suite/scripts/src", [".js", ".mjs"]),
+            ...listFiles("tools", [".js", ".mjs"]),
+            ...testFiles
+          ])];
+          const totalSrcLines = codeFiles
+            .filter(f => !GEN_BUNDLES.has(f))
+            .reduce((acc, f) => acc + fs.readFileSync(f, "utf8").split(/\r?\n/).length, 0);
+
+          const repoMap = [
+            `Source files: ${codeFiles.filter(f => !GEN_BUNDLES.has(f)).length} | Total non-generated JS lines: ${totalSrcLines}`,
+            "",
+            "### JS/MJS Skeleton",
+            ...codeFiles.map(scanCode),
+            "",
+            "### Large JSON Assets",
+            ...(jsonSummary.length ? jsonSummary.map(s => `- ${s}`) : ["- (none)"])
+          ].join("\n");
+
+          // 6. Pack snapshots and upload to Drive BEFORE failing CI
           const big = { maxBuffer: 20 * 1024 * 1024 };
           const h = ["show", "-m", "--first-parent"];
           const base = `origin/${E.BASE_BRANCH}`;
           let baseSha = "(unknown)";
           try { baseSha = git(["merge-base", base, "HEAD"]).trim().slice(0, 7); } catch {}
-          const hdr = `# Audit Snapshot\n- Repo: ${E.REPO_NAME}\n- Branch: ${E.BRANCH_NAME}\n- Base:${baseSha}\n- Commit: ${E.COMMIT_SHA.slice(0, 7)}\n- Synced:${new Date().toISOString()}\n\n`;
-          const docs = WHITELIST.map(p => blk(`FILE: ${p}`, cap(fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "[MISSING]"), "markdown")).join(""); const files = [{ name: `${E.REPO_NAME}__DOCS.md`, content: hdr + (docs || "(Empty whitelist)") }];
+          const hdr = [
+            "# Audit Snapshot",
+            `- Repo: ${E.REPO_NAME}`,
+            `- Branch: ${E.BRANCH_NAME}`,
+            `- Base: ${baseSha}`,
+            `- Commit: ${E.COMMIT_SHA.slice(0, 7)}`,
+            `- CI: ${ciBadge}`,
+            `- Synced: ${new Date().toISOString()}`,
+            ""
+          ].join("\n") + "\n";
+
+          const docs = WHITELIST
+            .map(p => blk(`FILE: ${p}`, cap(fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "[MISSING]"), "markdown"))
+            .join("");
+
+          const files = [{
+            name: `${E.REPO_NAME}__DOCS.md`,
+            content: hdr + blk("CI Gate", ciReport) + blk("AUTO REPO_MAP", cap(repoMap, 80000)) + (docs || "(Empty whitelist)")
+          }];
+
           if (E.BRANCH_NAME !== E.BASE_BRANCH) {
             files.unshift({
-              name: `${E.REPO_NAME}__DIFF.md`, content: hdr + blk("Commits", git(["log", "--format=%h %p %s", `${base}..HEAD`]))
+              name: `${E.REPO_NAME}__DIFF.md`,
+              content: hdr
+                + blk("CI Gate", ciReport)
+                + blk("Commits", git(["log", "--format=%h %p %s", `${base}..HEAD`]))
                 + blk("Head Stat", git([...h, "--format=%h %p %s", "--stat", "HEAD"]))
                 + blk("Head Diff", cap(git([...h, "--format=", "HEAD", "--", ...EXCL], big)), "diff")
-                + blk("Diff Stat", git(["diff", "--stat", `${base}...HEAD`])) + blk("Full Diff", cap(git(["diff", `${base}...HEAD`, "--", ...EXCL], big)), "diff")
+                + blk("Diff Stat", git(["diff", "--stat", `${base}...HEAD`]))
+                + blk("Full Diff", cap(git(["diff", `${base}...HEAD`, "--", ...EXCL], big)), "diff")
             });
           }
+
           fetch(E.WEBHOOK_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -63,9 +229,14 @@ jobs:
             .then(async r => {
               const t = await r.text();
               let d;
-              try { d = JSON.parse(t); } catch { throw new Error(`HTTP ${r.status}:${t.slice(0, 200)}`); }
+              try { d = JSON.parse(t); } catch { throw new Error(`HTTP ${r.status}: ${t.slice(0, 200)}`); }
               if (!d.ok) throw new Error("GAS: " + d.error);
-              console.log(`Synced files: ${d.count} | Branch: ${E.BRANCH_NAME} | Commit:${E.COMMIT_SHA.slice(0, 7)}`);
+              console.log(`Synced files: ${d.count} | Branch: ${E.BRANCH_NAME} | Commit: ${E.COMMIT_SHA.slice(0, 7)} | CI: ${ciBadge}`);
+              if (failedChecks.length > 0) {
+                console.error("CI Gate failed (snapshot uploaded to Drive for mobile audit):");
+                console.error(ciReport);
+                process.exit(1);
+              }
             })
             .catch(e => { console.error(e); process.exit(1); });
           EOF
