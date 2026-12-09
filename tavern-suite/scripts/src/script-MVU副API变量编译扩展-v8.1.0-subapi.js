@@ -238,8 +238,15 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
     try { hostWin.localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
   }
 
+  const VALID_API_SOURCES = new Set(['openai', 'claude', 'makersuite', 'custom']);
+  function normalizeApiSource(raw) {
+    const v = String(raw || '').trim();
+    return VALID_API_SOURCES.has(v) ? v : 'openai';
+  }
+
   const savedCfg = loadJsonStorage(CONFIG_KEY, {});
   const CFG = { ...DEFAULT_CONFIG, ...savedCfg };
+  CFG.apiSource = normalizeApiSource(CFG.apiSource);
   if (!Array.isArray(CFG.customPrompts)) CFG.customPrompts = [];
   // 平滑升级 v8.0.0~v8.0.9 未自定义的内置宪章、补丁与尾锚（绝不覆盖用户手动修改过的提示词）
   function migrateBuiltinPromptsIfUntouched(targetCfg) {
@@ -290,6 +297,7 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
     saveConfigTimer = null;
     const fresh = loadJsonStorage(CONFIG_KEY, {});
     const merged = { ...DEFAULT_CONFIG, ...(isPlainObj(fresh) ? fresh : {}) };
+    merged.apiSource = normalizeApiSource(merged.apiSource);
     if (!Array.isArray(merged.customPrompts)) merged.customPrompts = [];
     if (migrateBuiltinPromptsIfUntouched(merged)) saveJsonStorage(CONFIG_KEY, merged);
     for (const k of Object.keys(CFG)) delete CFG[k];
@@ -1019,7 +1027,7 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
         apiurl: cleanBase,
         key: String(CFG.apiKey || '').trim(),
         model: String(CFG.model).trim(),
-        source: String(CFG.apiSource || 'openai').trim() || 'openai',
+        source: normalizeApiSource(CFG.apiSource),
         max_tokens: maxTok,
         temperature: temp
       };
@@ -1868,7 +1876,7 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
   }
 
   async function stripBodyTagsAll(fromFloor = 0, opts = {}) {
-    if (typeof setChatMessages !== 'function') return notify('error', '缺少 setChatMessages 接口');
+    if (typeof setChatMessages !== 'function') { notify('error', '缺少 setChatMessages 接口'); return 0; }
     const silentPill = Boolean(opts?.silentPill);
     const latest = await getLatestFloorId();
     const updates = [];
@@ -1887,7 +1895,7 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
         }
         // 优先内存预筛跳过无 <UpdateVariable 标签的楼层，加速百层长局清理
         const syncMes = ctx?.chat?.[i]?.mes;
-        if (typeof syncMes === 'string' && !/<UpdateVariable/i.test(syncMes)) continue;
+        if (typeof syncMes === 'string' && syncMes.length > 0 && !/<UpdateVariable/i.test(syncMes)) continue;
         try {
           const m = await getChatMessages(i);
           const obj = m?.[0];
@@ -3453,12 +3461,22 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
     stripBodyTagsAll,
     purgeChatMvuState,
     validateScript: (rawText) => sanitizeAndValidateOutput(rawText, false),
-    getConfig: () => ({ ...CFG, apiKey: CFG.apiKey ? '***' : '' })
+    getConfig: () => ({
+      ...CFG,
+      apiSource: normalizeApiSource(CFG.apiSource),
+      apiKey: CFG.apiKey ? '***' : '',
+      customPrompts: Array.isArray(CFG.customPrompts) ? JSON.parse(JSON.stringify(CFG.customPrompts)) : []
+    })
   };
+
+  let bootUiTimer = null;
 
   hostWin.__MVU_SUBAPI_CLEANUP__ = () => {
     saveConfig(true);
+    if (hostWin.__MVU_SUBAPI_OWNER__ === EXT_ID) hostWin.__MVU_SUBAPI_OWNER__ = null;
     abortInFlight('cleanup');
+    clearTimeout(bootUiTimer);
+    bootUiTimer = null;
     clearTimeout(coreProbeTimer);
     coreProbeTimer = null;
     if (activeDragCleanup) activeDragCleanup();
@@ -3480,6 +3498,7 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
 
   tryHookCore();
   const bootUI = () => {
+    bootUiTimer = null;
     if (!isOwner()) return;
     ensureMounted();
     scanWorldbooksReadOnly().catch(() => {});
@@ -3494,5 +3513,5 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
     }
   };
   if (hostDoc.readyState === 'loading') hostDoc.addEventListener('DOMContentLoaded', bootUI, { once: true });
-  else setTimeout(bootUI, 350);
+  else bootUiTimer = setTimeout(bootUI, 350);
 })();
