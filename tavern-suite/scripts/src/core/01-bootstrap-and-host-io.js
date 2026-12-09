@@ -97,7 +97,7 @@
     'defaultRoleTitle', 'autoSyncPB', 'autoDefaultEquipFill', 'autoEnemyZeroPrune',
     'autoProtagonistZeroDown', 'autoBaselineCollapse', 'autoRestFormula'
   ]);
-  const loadedPrefsRaw = loadPrefs();
+  let loadedPrefsRaw = loadPrefs();
   const userGlobalPrefs = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
   const CONFIG = { ...DEFAULT_CONFIG, ...userGlobalPrefs };
   const activeChatOverrideKeys = new Set();
@@ -367,9 +367,30 @@
 
   const DEFAULT_RULE_PACK_ID = 'd20_fantasy';
   const RE_RULE_PACK_ID = /^[a-zA-Z0-9_-]{1,64}$/;
+  const RULE_PACK_HOOK_NAMES = new Set([
+    'computeAC', 'computeDC', 'onLevelUp', 'applyRest', 'onBaselineCollapse', 'onSanitize'
+  ]);
   const rulePacks = new Map();
   let activeRulePackId = DEFAULT_RULE_PACK_ID;
   let customExpCurveOverride = null;
+
+  function normalizeRulePackHooks(rawHooks) {
+    const out = {};
+    if (!isPlainObj(rawHooks)) return out;
+    for (const [k, fn] of Object.entries(rawHooks)) {
+      if (RULE_PACK_HOOK_NAMES.has(k) && typeof fn === 'function') {
+        out[k] = fn;
+      }
+    }
+    return out;
+  }
+
+  function getActiveRulePackHook(hookName) {
+    if (!RULE_PACK_HOOK_NAMES.has(hookName)) return null;
+    const pack = rulePacks.get(activeRulePackId) || rulePacks.get(DEFAULT_RULE_PACK_ID);
+    const fn = pack?.hooks?.[hookName];
+    return typeof fn === 'function' ? fn : null;
+  }
 
   function normalizeExpCurve(curveArray) {
     if (!Array.isArray(curveArray) || curveArray.length === 0) return null;
@@ -414,7 +435,10 @@
       expCurve: Array.isArray(pack.expCurve) ? pack.expCurve.map(r => ({ ...r })) : null,
       initTemplate: isPlainObj(pack.initTemplate) ? deepClone(pack.initTemplate) : null,
       strings: deepClone(pack.strings || {}),
-      hooks: isPlainObj(pack.hooks) ? { ...pack.hooks } : {}
+      hooks: {
+        ...(isPlainObj(pack._reservedHooks) ? pack._reservedHooks : {}),
+        ...(isPlainObj(pack.hooks) ? pack.hooks : {})
+      }
     };
   }
 
@@ -519,6 +543,14 @@
       return false;
     }
     const rawStrings = isPlainObj(packDef.strings) ? deepClone(packDef.strings) : {};
+    const reservedHooks = {};
+    if (isPlainObj(packDef.hooks)) {
+      for (const [hk, hfn] of Object.entries(packDef.hooks)) {
+        if (!RULE_PACK_HOOK_NAMES.has(hk) && typeof hfn === 'function') {
+          reservedHooks[hk] = hfn;
+        }
+      }
+    }
     const entry = {
       id,
       builtin: false,
@@ -529,7 +561,8 @@
       expCurve: normalizeExpCurve(packDef.expCurve),
       initTemplate: isPlainObj(packDef.initTemplate) ? deepClone(packDef.initTemplate) : null,
       strings: rawStrings,
-      hooks: isPlainObj(packDef.hooks) ? { ...packDef.hooks } : {}
+      hooks: normalizeRulePackHooks(packDef.hooks),
+      _reservedHooks: reservedHooks
     };
     rulePacks.set(id, entry);
     if (activeRulePackId === id) {
@@ -588,6 +621,37 @@
 
   function listRulePacks() {
     return [...rulePacks.values()].map(cloneRulePackSnapshot);
+  }
+
+  function reloadPrefsAndRulePackFromStorage({ emitOnChange = true } = {}) {
+    loadedPrefsRaw = loadPrefs();
+    const reloaded = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
+    for (const k of Object.keys(DEFAULT_CONFIG)) {
+      userGlobalPrefs[k] = reloaded[k];
+    }
+    explicitUserRuleOverrides.clear();
+    if (loadedPrefsRaw && typeof loadedPrefsRaw.userRuleOverrides === 'object' && loadedPrefsRaw.userRuleOverrides !== null && !Array.isArray(loadedPrefsRaw.userRuleOverrides)) {
+      for (const [k, v] of Object.entries(loadedPrefsRaw.userRuleOverrides)) {
+        if (!CHAT_CONFIG_KEYS.has(k)) continue;
+        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
+          explicitUserRuleOverrides.set(k, v);
+        }
+      }
+    }
+    const prevId = activeRulePackId;
+    const nextSavedId = typeof loadedPrefsRaw?.activeRulePackId === 'string' ? loadedPrefsRaw.activeRulePackId.trim() : '';
+    activeRulePackId = (nextSavedId && rulePacks.has(nextSavedId)) ? nextSavedId : DEFAULT_RULE_PACK_ID;
+    userGlobalPrefs.activeRulePackId = activeRulePackId;
+    recomputeEffectiveConfig();
+    recomputeEffectiveExpCurve();
+    if (emitOnChange && activeRulePackId !== prevId && typeof emitCoreEvent === 'function') {
+      emitCoreEvent('rule_pack_changed', {
+        prevId,
+        packId: activeRulePackId,
+        pack: cloneRulePackSnapshot(rulePacks.get(activeRulePackId))
+      });
+    }
+    return activeRulePackId;
   }
 
   // 启动恢复已保存的 activeRulePackId；若缺失或指向未注册 ID 则静默回退 d20_fantasy

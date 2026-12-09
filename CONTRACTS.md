@@ -46,7 +46,7 @@
   - 角色志代理：`getRosterNames()`、`saveChar(rawText, options?)`、`registerRosterProvider(provider)`
   - 套件配置与备份：`exportSuiteConfig(opts?)`、`importSuiteConfig(rawJsonText)`、`registerBackupKey(storageKey, spec?)`
   - 终端与扩展注册：`openTerminal(mode?)`、`registerTerminalAction(id, cfgOrLabel, fn?, opts?)`、`registerCommand(name, fn)`、`registerSanitizer(id, fn)`、`registerExpCurve(curveArray)`、`registerInitTemplate(id, label, templateObj)`、`registerLevelUpHandler(fn)`
-  - 题材规则包注册中心：`registerRulePack(packDef)`、`unregisterRulePack(packId)`、`setActiveRulePack(packId, opts?)`、`getActiveRulePack()`、`listRulePacks()`（内置只读默认包 `d20_fantasy`，支持配置项含 `autoSyncPB` / `autoDefaultEquipFill` / `autoEnemyZeroPrune` / `autoProtagonistZeroDown` / `autoBaselineCollapse` / `autoRestFormula` / `defaultRoleTitle`）
+  - 题材规则包注册中心：`registerRulePack(packDef)`、`unregisterRulePack(packId)`、`setActiveRulePack(packId, opts?)`、`getActiveRulePack()`、`listRulePacks()`（内置只读默认包 `d20_fantasy`，支持配置项含 `autoSyncPB` / `autoDefaultEquipFill` / `autoEnemyZeroPrune` / `autoProtagonistZeroDown` / `autoBaselineCollapse` / `autoRestFormula` / `defaultRoleTitle`；白名单 `hooks` 支持 `computeAC` / `computeDC` / `onLevelUp` / `applyRest` / `onBaselineCollapse` / `onSanitize` 6 个托管算子，所有钩子异常均 `try/catch` 告警并回退内置 D20 逻辑；优先级：`registerLevelUpHandler` > `pack.hooks.onLevelUp` > 内置升级，`registerExpCurve` > `pack.expCurve` > 默认曲线，`pack.hooks.onSanitize` 早于 `registerSanitizer` 执行）
   - 内部事件总线：`on(evt, fn)`、`emit(evt, payload)`
 
 ### 1.2 `__MVU_RENDER__`（独立像素渲染引擎）
@@ -205,7 +205,7 @@
 
 | 存储键 | 归属模块 | 说明 |
 | --- | --- | --- |
-| `SIMPLE_MVU_V5_PREFS` / `SIMPLE_MVU_V5_FAB_POS` | `core` | 核心状态引擎偏好与浮球位置；复用本键持久化 `activeRulePackId`（缺失或指向未注册 ID 时静默回退 `d20_fantasy`）及显式规则覆写 `userRuleOverrides`（生效优先级：`DEFAULT_CONFIG < activeRulePack.config < 单聊/显式覆盖`） |
+| `SIMPLE_MVU_V5_PREFS` / `SIMPLE_MVU_V5_FAB_POS` | `core` | 核心状态引擎偏好与浮球位置；复用本键持久化 `activeRulePackId`（缺失或指向未注册 ID 时静默回退 `d20_fantasy`）及显式规则覆写 `userRuleOverrides`（生效优先级：`DEFAULT_CONFIG < activeRulePack.config < 单聊/显式覆盖`）；经 `importSuiteConfig` 恢复本键时会自动重载 `userRuleOverrides`、解析/回退激活规则包、重算生效配置与经验曲线（完整保留单聊 `[InitVar]` 锁定），并在激活包 ID 变更时派发 `rule_pack_changed` |
 | `MVU_RENDER_V1_PREFS` / `MVU_RENDER_V1_CUSTOM_RULES` / `MVU_RENDER_V1_FAB_POS` | `render`（`core` 套件备份读取） | 渲染开关/深度/主题偏好、自定义正则规则、控制台浮球位置 |
 | `MVU_ATLAS_V1_UI_PREFS` / `MVU_ATLAS_V1_FAB_POS` | `atlas`（`core` 套件备份读取） | 地图与角色志 UI 偏好与浮球位置 |
 | `MVU_SUBAPI_V1_FAB_POS` | `subapi` | 副 API 浮球位置 |
