@@ -10,7 +10,8 @@
 | 隔离域 | 路径 | 职责说明 |
 | --- | --- | --- |
 | 酒馆助手脚本（成品） | `tavern-suite/scripts/dist/script-*.json` | 导入 SillyTavern 的转义 JSON 成品（禁止直接手改） |
-| 酒馆助手脚本（源码） | `tavern-suite/scripts/src/script-*.js` | 拆包后的可读 JS 源码（唯一合法修改入口） |
+| 酒馆助手脚本（源码） | `tavern-suite/scripts/src/script-*.js` | 拆包后的可读 JS 源码（未拆分子模块脚本的唯一合法修改入口；其中 `script-MVU核心状态引擎-v7.8.44-core.js` 为 `src/core/` 回包生成的受管拼接产物，禁止直接手改） |
+| 核心引擎拆包源码 | `tavern-suite/scripts/src/core/` | `core` 核心状态引擎按 8 段 `MODULE` 拆包的可读源码（`01`~`08`）与 `_manifest.json`（`core` 唯一合法编辑入口） |
 | 酒馆助手脚本（元数据） | `tavern-suite/scripts/meta/script-*.meta.json` | 拆包保留的脚本元数据与原 `id` 锁 |
 | 世界书规则集 | `tavern-suite/worldbook/mvu-ruleset-v8.1.0-worldbook.json` | MVU v8.1.0 双模规则集（10 条目，UID 0~9） |
 | 正则合集 | `tavern-suite/regex/mvu-dramatron-regex-v8.0.3-allinone-13.json` | Dramatron v6.6.3 + MVU v8.0.1/v8.0.3 共 13 条正则 |
@@ -37,7 +38,7 @@
 ## 1. 酒馆全局挂载对象（`hostWin` / `window` / `globalThis`）
 
 ### 1.1 `__MVU_CORE__`（核心状态引擎）
-- **提供方**：`tavern-suite/scripts/src/script-MVU核心状态引擎-v7.8.44-core.js`（`version: '7.8.44-core'`）
+- **提供方**：`tavern-suite/scripts/src/core/`（8 片受管拆包源码 + `_manifest.json`，唯一合法编辑入口；受管拼接产物为 `tavern-suite/scripts/src/script-MVU核心状态引擎-v7.8.44-core.js`，`version: '7.8.44-core'`）
 - **消费方**：`render`、`atlas`、`subapi` 及外部剧场插件
 - **导出成员**：
   - 状态与视图查询：`getStat(floorId?)`、`getTurnDelta(floorId)`、`getViewModel(floorId?)`、`getRulesetStatus(forceRefresh?)`、`getDiagnosticReport()`、`getAllowedMethods()`、`validateUpdateScript(scriptText)`

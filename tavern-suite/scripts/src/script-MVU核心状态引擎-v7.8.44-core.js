@@ -1,3 +1,4 @@
+/* ===== MODULE: 01-bootstrap-and-host-io.js ===== */
 (function () {
   'use strict';
   const ENGINE_VER = '7.8.44-core';
@@ -727,6 +728,7 @@
     } catch (_) { return false; }
   }
 
+/* ===== MODULE: 02-dsl-parser.js ===== */
   /* ==================== 1. 零 eval 安全递归下降指令解析器 ==================== */
 
   function parseUpdateCalls(scriptText, opts = null) {
@@ -1003,6 +1005,7 @@
     return { calls, skippedCount, error: null };
   }
 
+/* ===== MODULE: 03-worldbook-and-diagnostics.js ===== */
   /* ==================== 2. [InitVar] 读取与一键写入 ==================== */
 
   async function loadInitVar(forceCheck = false, silent = false) {
@@ -1509,6 +1512,7 @@
     }
   }
 
+/* ===== MODULE: 04-rules-and-execution.js ===== */
   /* ==================== 3. 路径解析、衍生公式与状态清洗 ==================== */
 
   function parsePath(path) {
@@ -2696,6 +2700,7 @@
     return sanitizeData(clone, touchedPaths, baseData, positiveItemCores, preClearAllies, outMeta, restoredAllies);
   }
 
+/* ===== MODULE: 05-floor-pipeline.js ===== */
   /* ==================== 4. 楼层串行处理、级联重算与旧层清理 ==================== */
 
   async function ensureInitData(forceReset = false, expectedToken = chatSessionToken, explicitInitData = null, explicitSourceName = '', batchMode = false) {
@@ -3063,6 +3068,7 @@
     return enqueueEngineTask(() => processMessageCore(msgId, allowPrune, pruneSameFloor, false, myToken));
   }
 
+/* ===== MODULE: 06-ui-styles-and-editor.js ===== */
   /* ==================== 5. 核心终端 UI & 可拖拽悬浮球 ==================== */
 
   const uiState = {
@@ -3763,6 +3769,7 @@
     return (mode === 'console' || mode === 'ops' || mode === 'guide') ? 'console' : 'editor';
   }
 
+/* ===== MODULE: 07-ui-console-and-modal.js ===== */
   function renderUniversalConsole(body, helpers = {}) {
     const { runModeInstall, closeCoreModal, invokeTerminalAction } = helpers;
     const hasActiveState = Boolean(isPlainObj(uiState.originalData) || lastInitVarSource);
@@ -5046,6 +5053,7 @@
   }
   hostWin.__SIMPLE_MVU_V5_CLEANUP__ = cleanupUI;
 
+/* ===== MODULE: 08-tavern-events-and-api.js ===== */
   function bindTavernEvent(evName, handler) {
     if (!evName || typeof eventOn !== 'function') return;
     const maybeUnsub = eventOn(evName, handler);

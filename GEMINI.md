@@ -29,13 +29,14 @@
 ## 3. 【脚本修改红线】
 - **严禁直接手改** `tavern-suite/scripts/dist/script-*.json` 里的转义 JSON 字符串。
 - 所有酒馆助手脚本改动必须遵守标准工作流：
-  1. 编辑可读源码 `tavern-suite/scripts/src/script-*.js`（如需调整名称/说明等非 `id` 元数据，编辑对应 `tavern-suite/scripts/meta/script-*.meta.json`）。
-  2. 执行回包与语法校验：
+  1. 编辑可读源码：未拆分子模块的脚本编辑 `tavern-suite/scripts/src/script-*.js`；已拆包受管的 `core` 脚本必须编辑 `tavern-suite/scripts/src/core/*.js` 与 `tavern-suite/scripts/src/core/_manifest.json`（如需调整名称/说明等非 `id` 元数据，编辑对应 `tavern-suite/scripts/meta/script-*.meta.json`）。
+  2. **已拆包受管脚本红线**：`tavern-suite/scripts/src/core/*.js` + `_manifest.json` 为 `core` 唯一合法修改入口；**严禁直接手改**其受管拼接产物 `tavern-suite/scripts/src/script-MVU核心状态引擎-v7.8.44-core.js` 与 `tavern-suite/scripts/dist/script-MVU核心状态引擎-v7.8.44-core.json`，**严禁**删改其中的 `/* ===== MODULE: ... ===== */` 标记。
+  3. 执行回包与语法校验：
      ```bash
      node tools/sync-scripts.mjs pack
      node tools/sync-scripts.mjs verify
      ```
-  3. **严禁篡改**任何脚本的原始 `id`（`pack` 工具会强制拦截 `id` 变更）。
+  4. **严禁篡改**任何脚本的原始 `id`（`pack` 工具会强制拦截 `id` 变更）。
 - **受管剧场包修改红线**：**严禁直接手改**已拆包受管的 `theater-workshop/01-combat-bundle.js`、`02-paint-engine-bundle.js`、`03-noncombat-theater-bundle.js`、`04-paint-frontend-bundle.js` 成品；必须编辑对应可读子模块 `theater-workshop/src/<01-combat|02-paint-engine|03-noncombat-theater|04-paint-frontend>/*.js` 后执行回包与校验：
   ```bash
   node tools/sync-theater.mjs pack
