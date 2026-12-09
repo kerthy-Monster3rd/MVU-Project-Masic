@@ -211,6 +211,7 @@
         atlas: hostWin.__MVU_MAP_ATLAS__?.version || null,
         subapi: hostWin.__MVU_SUBAPI__?.version || null
       },
+      rulePack: getRulePackDiagnostics(),
       ruleset: rs ? {
         mode: rs.mode,
         inGlobalBook: Boolean(rs.inGlobalBook),

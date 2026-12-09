@@ -102,6 +102,7 @@
   const CONFIG = { ...DEFAULT_CONFIG, ...userGlobalPrefs };
   const activeChatOverrideKeys = new Set();
   const activeChatOverrides = new Map();
+  let activeChatRulePackRequestedId = null;
   const explicitUserRuleOverrides = new Map();
   if (loadedPrefsRaw && typeof loadedPrefsRaw.userRuleOverrides === 'object' && loadedPrefsRaw.userRuleOverrides !== null && !Array.isArray(loadedPrefsRaw.userRuleOverrides)) {
     for (const [k, v] of Object.entries(loadedPrefsRaw.userRuleOverrides)) {
@@ -160,9 +161,14 @@
   }
 
   function applyChatConfigOverrides(overridesObj = null) {
+    const prevEffId = typeof resolveEffectiveRulePackId === 'function' ? resolveEffectiveRulePackId() : null;
     activeChatOverrideKeys.clear();
     activeChatOverrides.clear();
+    activeChatRulePackRequestedId = null;
     if (isPlainObj(overridesObj)) {
+      if (typeof overridesObj.rulePackId === 'string' && overridesObj.rulePackId.trim()) {
+        activeChatRulePackRequestedId = overridesObj.rulePackId.trim();
+      }
       for (const [k, v] of Object.entries(overridesObj)) {
         if (!CHAT_CONFIG_KEYS.has(k)) continue;
         if (typeof v === typeof DEFAULT_CONFIG[k]) {
@@ -176,6 +182,17 @@
       recomputeEffectiveConfig();
     } else {
       for (const k of CHAT_CONFIG_KEYS) CONFIG[k] = activeChatOverrides.has(k) ? activeChatOverrides.get(k) : userGlobalPrefs[k];
+    }
+    if (typeof recomputeEffectiveExpCurve === 'function') {
+      recomputeEffectiveExpCurve();
+    }
+    const nextEffId = typeof resolveEffectiveRulePackId === 'function' ? resolveEffectiveRulePackId() : null;
+    if (prevEffId && nextEffId && nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
+      emitCoreEvent('rule_pack_changed', {
+        prevId: prevEffId,
+        packId: nextEffId,
+        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
+      });
     }
   }
   const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -385,9 +402,27 @@
     return out;
   }
 
+  function isChatRulePackLocked() {
+    return Boolean(activeChatRulePackRequestedId && rulePacks.has(activeChatRulePackRequestedId));
+  }
+
+  function resolveEffectiveRulePackId() {
+    if (activeChatRulePackRequestedId && rulePacks.has(activeChatRulePackRequestedId)) {
+      return activeChatRulePackRequestedId;
+    }
+    if (activeRulePackId && rulePacks.has(activeRulePackId)) {
+      return activeRulePackId;
+    }
+    return DEFAULT_RULE_PACK_ID;
+  }
+
+  function getEffectiveRulePack() {
+    return rulePacks.get(resolveEffectiveRulePackId()) || rulePacks.get(DEFAULT_RULE_PACK_ID);
+  }
+
   function getActiveRulePackHook(hookName) {
     if (!RULE_PACK_HOOK_NAMES.has(hookName)) return null;
-    const pack = rulePacks.get(activeRulePackId) || rulePacks.get(DEFAULT_RULE_PACK_ID);
+    const pack = getEffectiveRulePack();
     const fn = pack?.hooks?.[hookName];
     return typeof fn === 'function' ? fn : null;
   }
@@ -468,7 +503,7 @@
   rulePacks.set(DEFAULT_RULE_PACK_ID, buildBuiltinD20FantasyPack());
 
   function recomputeEffectiveConfig() {
-    const pack = rulePacks.get(activeRulePackId) || rulePacks.get(DEFAULT_RULE_PACK_ID);
+    const pack = getEffectiveRulePack();
     for (const k of Object.keys(DEFAULT_CONFIG)) {
       CONFIG[k] = DEFAULT_CONFIG[k];
     }
@@ -514,7 +549,7 @@
       EXP_THRESHOLDS = customExpCurveOverride.map(r => ({ ...r }));
       return;
     }
-    const pack = rulePacks.get(activeRulePackId) || rulePacks.get(DEFAULT_RULE_PACK_ID);
+    const pack = getEffectiveRulePack();
     if (pack && Array.isArray(pack.expCurve) && pack.expCurve.length > 0) {
       EXP_THRESHOLDS = pack.expCurve.map(r => ({ ...r }));
       return;
@@ -542,6 +577,7 @@
       console.warn('[SimpleMVU7.8.44-Core] registerRulePack 拒绝非法或内置保留包 ID:', packDef.id);
       return false;
     }
+    const prevEffId = resolveEffectiveRulePackId();
     const rawStrings = isPlainObj(packDef.strings) ? deepClone(packDef.strings) : {};
     const reservedHooks = {};
     if (isPlainObj(packDef.hooks)) {
@@ -565,17 +601,29 @@
       _reservedHooks: reservedHooks
     };
     rulePacks.set(id, entry);
-    if (activeRulePackId === id) {
+    const nextEffId = resolveEffectiveRulePackId();
+    if (nextEffId === id || nextEffId !== prevEffId) {
       recomputeEffectiveConfig();
       recomputeEffectiveExpCurve();
+    }
+    if (nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
+      emitCoreEvent('rule_pack_changed', {
+        prevId: prevEffId,
+        packId: nextEffId,
+        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
+      });
     }
     return true;
   }
 
   function setActiveRulePack(packId, opts = {}) {
+    if (isChatRulePackLocked()) {
+      notify('warn', '当前角色卡已通过 [InitVar] 锁定规则包，无法在此切换');
+      return false;
+    }
     const id = String(packId || '').trim();
     if (!id || !rulePacks.has(id)) return false;
-    const prevId = activeRulePackId;
+    const prevId = resolveEffectiveRulePackId();
     activeRulePackId = id;
     recomputeEffectiveConfig();
     recomputeEffectiveExpCurve();
@@ -583,11 +631,12 @@
       userGlobalPrefs.activeRulePackId = id;
       savePrefs();
     }
+    const nextId = resolveEffectiveRulePackId();
     if (typeof emitCoreEvent === 'function') {
       emitCoreEvent('rule_pack_changed', {
         prevId,
-        packId: id,
-        pack: cloneRulePackSnapshot(rulePacks.get(id))
+        packId: nextId,
+        pack: cloneRulePackSnapshot(rulePacks.get(nextId))
       });
     }
     return true;
@@ -596,34 +645,57 @@
   function unregisterRulePack(packId) {
     const id = String(packId || '').trim();
     if (!id || id === DEFAULT_RULE_PACK_ID || !rulePacks.has(id)) return false;
-    const wasActive = activeRulePackId === id;
+    const prevEffId = resolveEffectiveRulePackId();
+    const wasGlobalActive = activeRulePackId === id;
     rulePacks.delete(id);
-    if (wasActive) {
+    if (wasGlobalActive) {
       activeRulePackId = DEFAULT_RULE_PACK_ID;
-      recomputeEffectiveConfig();
-      recomputeEffectiveExpCurve();
       userGlobalPrefs.activeRulePackId = DEFAULT_RULE_PACK_ID;
       savePrefs();
-      if (typeof emitCoreEvent === 'function') {
-        emitCoreEvent('rule_pack_changed', {
-          prevId: id,
-          packId: DEFAULT_RULE_PACK_ID,
-          pack: cloneRulePackSnapshot(rulePacks.get(DEFAULT_RULE_PACK_ID))
-        });
-      }
+    }
+    const nextEffId = resolveEffectiveRulePackId();
+    if (wasGlobalActive || nextEffId !== prevEffId) {
+      recomputeEffectiveConfig();
+      recomputeEffectiveExpCurve();
+    }
+    if (nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
+      emitCoreEvent('rule_pack_changed', {
+        prevId: prevEffId,
+        packId: nextEffId,
+        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
+      });
     }
     return true;
   }
 
   function getActiveRulePack() {
-    return cloneRulePackSnapshot(rulePacks.get(activeRulePackId) || rulePacks.get(DEFAULT_RULE_PACK_ID));
+    return cloneRulePackSnapshot(getEffectiveRulePack());
   }
 
   function listRulePacks() {
     return [...rulePacks.values()].map(cloneRulePackSnapshot);
   }
 
+  function getRulePackDiagnostics() {
+    const pack = getEffectiveRulePack();
+    const hooksObj = isPlainObj(pack?.hooks) ? pack.hooks : {};
+    return {
+      activeId: pack?.id || DEFAULT_RULE_PACK_ID,
+      activeLabel: pack?.label || '',
+      activeVersion: pack?.version || '',
+      builtin: Boolean(pack?.builtin),
+      globalId: (activeRulePackId && rulePacks.has(activeRulePackId)) ? activeRulePackId : DEFAULT_RULE_PACK_ID,
+      chatLocked: isChatRulePackLocked(),
+      chatRequestedId: activeChatRulePackRequestedId || null,
+      registeredIds: [...rulePacks.keys()],
+      activeHooks: Object.keys(hooksObj).filter(k => RULE_PACK_HOOK_NAMES.has(k) && typeof hooksObj[k] === 'function'),
+      userOverrideKeys: [...explicitUserRuleOverrides.keys()],
+      chatOverrideKeys: [...activeChatOverrideKeys]
+    };
+  }
+
   function reloadPrefsAndRulePackFromStorage({ emitOnChange = true } = {}) {
+    const prevEffId = resolveEffectiveRulePackId();
     loadedPrefsRaw = loadPrefs();
     const reloaded = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
     for (const k of Object.keys(DEFAULT_CONFIG)) {
@@ -638,20 +710,20 @@
         }
       }
     }
-    const prevId = activeRulePackId;
     const nextSavedId = typeof loadedPrefsRaw?.activeRulePackId === 'string' ? loadedPrefsRaw.activeRulePackId.trim() : '';
     activeRulePackId = (nextSavedId && rulePacks.has(nextSavedId)) ? nextSavedId : DEFAULT_RULE_PACK_ID;
     userGlobalPrefs.activeRulePackId = activeRulePackId;
     recomputeEffectiveConfig();
     recomputeEffectiveExpCurve();
-    if (emitOnChange && activeRulePackId !== prevId && typeof emitCoreEvent === 'function') {
+    const nextEffId = resolveEffectiveRulePackId();
+    if (emitOnChange && nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
       emitCoreEvent('rule_pack_changed', {
-        prevId,
-        packId: activeRulePackId,
-        pack: cloneRulePackSnapshot(rulePacks.get(activeRulePackId))
+        prevId: prevEffId,
+        packId: nextEffId,
+        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
       });
     }
-    return activeRulePackId;
+    return nextEffId;
   }
 
   // 启动恢复已保存的 activeRulePackId；若缺失或指向未注册 ID 则静默回退 d20_fantasy
