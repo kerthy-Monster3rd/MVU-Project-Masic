@@ -256,3 +256,59 @@ test('6. missing submodule, orphan .js file, fake marker, and duplicate scriptBa
     assert.throws(() => cmdPack({ scriptsRoot: root }), /Duplicate scriptBase "script-demo-core"/);
   }
 });
+
+test('7. unpack logs actual dist path for custom --root instead of hardcoded default', (t) => {
+  const root = createTempScriptsRoot(t);
+  const distDir = path.join(root, 'dist');
+  const distPath = path.join(distDir, 'script-custom-root.json');
+
+  writeJson(distPath, {
+    id: 'id-custom-root-001',
+    name: 'Custom Root Script',
+    content: '(function () {\n  return 1;\n})();',
+    enabled: true,
+  });
+
+  const cliOut = execFileSync(process.execPath, [SYNC_SCRIPT_CLI, 'unpack', '--root', root], {
+    encoding: 'utf8',
+  });
+
+  assert.ok(
+    cliOut.includes(`[unpack] Found 1 script(s) in ${distDir}`),
+    `Expected stdout to include actual distDir "${distDir}", got:\n${cliOut}`
+  );
+  assert.equal(cliOut.includes('tavern-suite/scripts/dist/'), false);
+});
+
+test('8. failed pack due to script id mutation does not overwrite existing generated src/<base>.js', (t) => {
+  const root = createTempScriptsRoot(t);
+  const { baseName, subDir } = setupSubmoduleFixture(root, { id: 'id-atomic-001' });
+  const srcPath = path.join(root, 'src', `${baseName}.js`);
+  const metaPath = path.join(root, 'meta', `${baseName}.meta.json`);
+
+  cmdPack({ scriptsRoot: root });
+  const originalSrc = fs.readFileSync(srcPath, 'utf8');
+
+  // Modify a submodule file so re-assembly produces different content
+  fs.writeFileSync(
+    path.join(subDir, '02-body.js'),
+    '  function add(x) {\n    return BASE + x + 100;\n  }\n',
+    'utf8'
+  );
+
+  // Case A: meta.id differs from _syncMeta.originalId
+  const metaObj = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  metaObj.id = 'id-tampered-atomic-999';
+  writeJson(metaPath, metaObj);
+
+  assert.throws(() => cmdPack({ scriptsRoot: root }), /Script ID mutation blocked/);
+  assert.equal(fs.readFileSync(srcPath, 'utf8'), originalSrc);
+
+  // Case B: both meta.id and originalId mutated, caught by existing dist.id
+  metaObj._syncMeta.originalId = 'id-tampered-atomic-999';
+  writeJson(metaPath, metaObj);
+
+  assert.throws(() => cmdPack({ scriptsRoot: root }), /Script ID mismatch against existing dist file/);
+  assert.equal(fs.readFileSync(srcPath, 'utf8'), originalSrc);
+});
+
