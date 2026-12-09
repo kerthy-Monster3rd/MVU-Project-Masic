@@ -3740,6 +3740,7 @@
   }
 
   function boot() {
+    if (!isOwner()) return;
     injectGlobalHideCSS();
     mountConsole();
     tryHookCore();
@@ -3960,6 +3961,7 @@
     CARD_SKIN_REGISTRY.clear();
     SHADOW_MOUNT_LISTENERS.clear();
     skinSheetCache.clear();
+    try { hostDoc.removeEventListener('DOMContentLoaded', boot); } catch (_) {}
     hostWin.removeEventListener('mvu:core-ready', onCoreReady);
     hostWin.removeEventListener('mvu:suite-config-imported', onSuiteConfigImported);
     hostWin.removeEventListener('resize', onViewportResize);
@@ -3991,6 +3993,6 @@
     consoleHost = null; consoleShadow = null; consoleFab = null; consoleMask = null; advFoldOpen = false;
   };
 
-  if (hostDoc.readyState === 'loading') hostDoc.addEventListener('DOMContentLoaded', boot);
+  if (hostDoc.readyState === 'loading') hostDoc.addEventListener('DOMContentLoaded', boot, { once: true });
   else boot();
 })();
