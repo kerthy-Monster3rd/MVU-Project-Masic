@@ -352,6 +352,14 @@ function buildDistPayload(metaObj, code, metaPath, distPath) {
   return serialized;
 }
 
+function formatDisplayDir(dirPath) {
+  const rel = path.relative(REPO_ROOT, dirPath);
+  if (rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) {
+    return `${rel.split(path.sep).join('/')}/`;
+  }
+  return dirPath;
+}
+
 export function cmdUnpack(options = {}) {
   const { distDir, srcDir, metaDir } = resolveDirs(options.scriptsRoot);
   fs.mkdirSync(srcDir, { recursive: true });
@@ -368,7 +376,7 @@ export function cmdUnpack(options = {}) {
     throw new Error(`No script-*.json files found in ${distDir}`);
   }
 
-  console.log(`[unpack] Found ${distFiles.length} script(s) in tavern-suite/scripts/dist/`);
+  console.log(`[unpack] Found ${distFiles.length} script(s) in ${formatDisplayDir(distDir)}`);
 
   for (const distFile of distFiles) {
     const distPath = path.join(distDir, distFile);
@@ -462,7 +470,6 @@ export function cmdPack(options = {}) {
     if (manifestEntry) {
       code = loadAndAssembleSubmodules(manifestEntry);
       validateJsSyntax(code, srcFile);
-      fs.writeFileSync(srcPath, code, 'utf8');
     } else {
       if (!fs.existsSync(srcPath)) {
         throw new Error(`Missing source file ${srcPath} for metadata ${metaFile}`);
@@ -475,6 +482,9 @@ export function cmdPack(options = {}) {
     const distPath = path.join(distDir, distFile);
 
     const serialized = buildDistPayload(metaObj, code, metaPath, distPath);
+    if (manifestEntry) {
+      fs.writeFileSync(srcPath, code, 'utf8');
+    }
     fs.writeFileSync(distPath, serialized, 'utf8');
 
     const modInfo = manifestEntry ? `, ${manifestEntry.modules.length} modules` : '';
