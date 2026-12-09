@@ -1191,3 +1191,276 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
   });
 });
 
+describe('core.js RulePack registry & 6 rule toggles (M6-1)', () => {
+  it('exposes read-only built-in d20_fantasy pack, rejects invalid/reserved ids, and returns isolated snapshots', () => {
+    const env = createCoreSandbox();
+    try {
+      const active = env.core.getActiveRulePack();
+      assert.equal(active.id, 'd20_fantasy');
+      assert.equal(active.builtin, true);
+      assert.equal(active.config.autoCalcAC, true);
+      assert.equal(active.config.autoSyncPB, true);
+      assert.equal(active.config.autoDefaultEquipFill, true);
+      assert.equal(active.config.autoEnemyZeroPrune, true);
+      assert.equal(active.config.autoProtagonistZeroDown, true);
+      assert.equal(active.config.autoBaselineCollapse, true);
+      assert.equal(active.config.autoRestFormula, true);
+      assert.equal(active.config.defaultRoleTitle, '冒险者');
+      assert.equal(active.strings.defaultRoleTitle, '冒险者');
+      assert.equal(active.expCurve.length, 20);
+      assert.equal(active.initTemplate['主角']['职业与等级'], '1级 冒险者(PB+2)');
+
+      // Snapshot mutation must not corrupt internal registry
+      active.config.autoLevelUp = false;
+      active.expCurve.push({ lvl: 99, exp: 999999, pb: 9 });
+      const fresh = env.core.getActiveRulePack();
+      assert.equal(fresh.config.autoLevelUp, true);
+      assert.equal(fresh.expCurve.length, 20);
+
+      // Reject invalid IDs and built-in overwrite/unregister
+      assert.equal(env.core.registerRulePack(null), false);
+      assert.equal(env.core.registerRulePack({ id: '' }), false);
+      assert.equal(env.core.registerRulePack({ id: 'bad id with spaces' }), false);
+      assert.equal(env.core.registerRulePack({ id: '中文包' }), false);
+      assert.equal(env.core.registerRulePack({ id: 'a'.repeat(65) }), false);
+      assert.equal(env.core.registerRulePack({ id: 'd20_fantasy', label: 'hacked' }), false);
+      assert.equal(env.core.unregisterRulePack('d20_fantasy'), false);
+      assert.equal(env.core.unregisterRulePack('nonexistent'), false);
+      assert.equal(env.core.setActiveRulePack('unknown_pack'), false);
+      assert.equal(env.core.getActiveRulePack().id, 'd20_fantasy');
+
+      // Register valid custom pack with hooks stored (reserved for next milestone)
+      const dummyHook = () => {};
+      assert.equal(
+        env.core.registerRulePack({
+          id: 'coc_1920',
+          label: 'CoC 7e',
+          version: '1.2.0',
+          description: '克苏鲁呼唤规则包',
+          config: { autoLevelUp: false, defaultRoleTitle: '调查员' },
+          hooks: { onTurnEnd: dummyHook }
+        }),
+        true
+      );
+      const list = env.core.listRulePacks();
+      assert.equal(list.length, 2);
+      const coc = list.find((p) => p.id === 'coc_1920');
+      assert.ok(coc);
+      assert.equal(coc.builtin, false);
+      assert.equal(coc.label, 'CoC 7e');
+      assert.equal(coc.version, '1.2.0');
+      assert.equal(coc.hooks.onTurnEnd, dummyHook);
+    } finally {
+      env.dispose();
+    }
+  });
+
+  it('applies active rule pack config/expCurve/defaultRoleTitle without legacy prefs shadowing, honors registerExpCurve precedence, and falls back on unregister', async () => {
+    // Legacy full-dump SIMPLE_MVU_V5_PREFS must NOT shadow custom rule pack config
+    const legacyPrefs = {
+      prefsVer: 80,
+      autoCalcAC: true,
+      autoLevelUp: true,
+      autoDefaultEquipFill: true,
+      defaultRoleTitle: '冒险者'
+    };
+    const initStat = createStandardInitialStat();
+    initStat['主角']['职业与等级'] = '';
+    const chat = [
+      { is_user: false, message: '开场', swipe_id: 0, variables: [{ stat_data: initStat }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.经验值', 120); _.set('主角.当前武器', '无');</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const env = createCoreSandbox({
+      initialStorage: { SIMPLE_MVU_V5_PREFS: legacyPrefs },
+      chat
+    });
+    const events = [];
+    try {
+      const unsub = env.core.on('rule_pack_changed', (p) => events.push(toPlain(p)));
+
+      assert.equal(
+        env.core.registerRulePack({
+          id: 'cyber_punk',
+          label: '赛博朋克',
+          config: {
+            autoLevelUp: true,
+            autoDefaultEquipFill: true,
+            defaultWeapon: '义体空手',
+            defaultRoleTitle: '佣兵'
+          },
+          expCurve: [
+            { lvl: 1, exp: 0, pb: 1 },
+            { lvl: 2, exp: 100, pb: 2 }
+          ]
+        }),
+        true
+      );
+
+      // Switch with persist: false must not overwrite stored activeRulePackId
+      assert.equal(env.core.setActiveRulePack('cyber_punk', { persist: false }), true);
+      const storedAfterNoPersist = JSON.parse(env.localStorage.getItem('SIMPLE_MVU_V5_PREFS'));
+      assert.equal(storedAfterNoPersist.activeRulePackId, undefined);
+      assert.equal(events.length, 1);
+      assert.equal(events[0].prevId, 'd20_fantasy');
+      assert.equal(events[0].packId, 'cyber_punk');
+      assert.equal(events[0].pack.id, 'cyber_punk');
+
+      // Process floor 1: exp 120 >= 100 triggers cyber_punk lvl 2, defaultRoleTitle='佣兵', defaultWeapon='义体空手'
+      await env.core.processBatchFloor(1);
+      await env.core.finalizeBatchSync();
+      const s1 = toPlain(await env.core.getStat(1));
+      assert.equal(s1['主角']['职业与等级'], '2级 佣兵(PB+2)');
+      assert.equal(s1['主角']['当前武器'], '义体空手');
+
+      // Explicit registerExpCurve takes precedence over rule pack expCurve
+      assert.equal(
+        env.core.registerExpCurve([
+          { lvl: 1, exp: 0, pb: 2 },
+          { lvl: 2, exp: 500, pb: 3 }
+        ]),
+        true
+      );
+      const vmOverride = toPlain(await env.core.getViewModel(0));
+      assert.equal(vmOverride.nextExp, 500);
+      // Clearing explicit curve restores active rule pack expCurve (100)
+      assert.equal(env.core.registerExpCurve([]), true);
+      const vmPackCurve = toPlain(await env.core.getViewModel(0));
+      assert.equal(vmPackCurve.nextExp, 100);
+
+      // Persist switch and verify unregistering active pack falls back to d20_fantasy + emits event
+      assert.equal(env.core.setActiveRulePack('cyber_punk'), true);
+      assert.equal(JSON.parse(env.localStorage.getItem('SIMPLE_MVU_V5_PREFS')).activeRulePackId, 'cyber_punk');
+
+      assert.equal(env.core.unregisterRulePack('cyber_punk'), true);
+      assert.equal(env.core.getActiveRulePack().id, 'd20_fantasy');
+      assert.equal(JSON.parse(env.localStorage.getItem('SIMPLE_MVU_V5_PREFS')).activeRulePackId, 'd20_fantasy');
+      const lastEv = events[events.length - 1];
+      assert.equal(lastEv.prevId, 'cyber_punk');
+      assert.equal(lastEv.packId, 'd20_fantasy');
+      assert.equal(lastEv.pack.id, 'd20_fantasy');
+      const vmFallback = toPlain(await env.core.getViewModel(0));
+      assert.equal(vmFallback.nextExp, 300);
+
+      unsub();
+    } finally {
+      env.dispose();
+    }
+  });
+
+  it('silently falls back to d20_fantasy when persisted activeRulePackId is missing or unregistered', () => {
+    const env = createCoreSandbox({
+      initialStorage: {
+        SIMPLE_MVU_V5_PREFS: { prefsVer: 80, activeRulePackId: 'missing_deleted_pack' }
+      }
+    });
+    try {
+      assert.equal(env.core.getActiveRulePack().id, 'd20_fantasy');
+    } finally {
+      env.dispose();
+    }
+  });
+
+  it('precisely disables each of the 6 new managed rules when toggled to false via active rule pack', async () => {
+    const baseStat = createStandardInitialStat();
+    baseStat['主角']['理智值(底线)'] = 10;
+    baseStat['主角']['最大理智值'] = 10;
+    baseStat['主角']['生命值'] = 10;
+    baseStat['主角']['精力或法力'] = 2;
+    baseStat['主角']['当前武器'] = '短剑';
+    baseStat['道具'] = { '短剑': 1 };
+    baseStat['角色'] = { '艾琳娜': '友方 | HP:10/10 | 状态:正常' };
+    baseStat['战斗'] = {
+      '回合': 1,
+      '敌方': { '哥布林': 'HP:10/10 | AC:12 | 状态:正常' },
+      '友方': {
+        '艾琳娜': 'HP:10/10 | AC:13 | 状态:正常',
+        '魔偶': 'HP:8/8 | AC:11 | 状态:造物'
+      }
+    };
+    baseStat['状态Buff'] = { '中毒': '每回合掉血(负面)' };
+
+    const chat = [
+      { is_user: false, message: '开场', swipe_id: 0, variables: [{ stat_data: baseStat }] },
+      {
+        is_user: false,
+        message: `<UpdateVariable>
+          _.set('主角.熟练加值', 5);
+          _.sub('道具.短剑', 1);
+          _.set('战斗.敌方.哥布林', 'HP:0/10 | AC:12 | 状态:重创');
+          _.set('战斗.友方.艾琳娜', 'HP:0/10 | AC:13 | 状态:重创');
+          _.set('战斗.友方.魔偶', 'HP:0/8 | AC:11 | 状态:造物');
+          _.set('主角.生命值', 0);
+          _.set('主角.理智值(底线)', 0);
+          _.rest('long');
+        </UpdateVariable>`,
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+
+    const env = createCoreSandbox({ chat });
+    try {
+      assert.equal(
+        env.core.registerRulePack({
+          id: 'manual_sandbox',
+          config: {
+            autoSyncPB: false,
+            autoDefaultEquipFill: false,
+            autoEnemyZeroPrune: false,
+            autoProtagonistZeroDown: false,
+            autoBaselineCollapse: false,
+            autoRestFormula: false
+          }
+        }),
+        true
+      );
+      assert.equal(env.core.setActiveRulePack('manual_sandbox', { persist: false }), true);
+
+      await env.core.processBatchFloor(1);
+      await env.core.finalizeBatchSync();
+      const s1 = toPlain(await env.core.getStat(1));
+
+      // 1) autoSyncPB: false -> role string PB+2 NOT rewritten to PB+5
+      assert.equal(s1['主角']['熟练加值'], 5);
+      assert.equal(s1['主角']['职业与等级'], '1级 冒险者(PB+2)');
+
+      // 2) autoDefaultEquipFill: false -> depleted weapon NOT backfilled to defaultWeapon
+      assert.equal(s1['主角']['当前武器'], '短剑');
+
+      // 3) autoEnemyZeroPrune: false -> 0HP enemy & construct retained, roster ally NOT stamped 倒地濒死
+      assert.equal(s1['战斗']['敌方']['哥布林'], 'HP:0/10 | AC:12 | 状态:重创');
+      assert.equal(s1['战斗']['友方']['魔偶'], 'HP:0/8 | AC:11 | 状态:造物');
+      assert.equal(s1['战斗']['友方']['艾琳娜'], 'HP:0/10 | AC:13 | 状态:重创');
+
+      // 4) autoProtagonistZeroDown: false -> no 重伤虚弱, combat stays open
+      assert.equal(s1['主角']['生命值'], 0);
+      assert.equal('重伤虚弱' in s1['状态Buff'], false);
+      assert.ok(Object.keys(s1['战斗']).length > 0);
+
+      // 5) autoBaselineCollapse: false -> no 理智值归零 Buff
+      assert.equal(s1['主角']['理智值(底线)'], 0);
+      assert.equal('理智值归零' in s1['状态Buff'], false);
+
+      // 6) autoRestFormula: false -> _.rest('long') skipped safely (HP/MP not restored, debuff not cleared)
+      assert.equal(s1['主角']['精力或法力'], 2);
+      assert.equal(s1['状态Buff']['中毒'], '每回合掉血(负面)');
+
+      // ViewModel with autoSyncPB=false: does not parse PB+N from role string when 熟练加值 absent
+      const noPbStat = createStandardInitialStat();
+      delete noPbStat['主角']['熟练加值'];
+      noPbStat['主角']['职业与等级'] = '3级 调查员(PB+4)';
+      chat[0].variables[0].stat_data = noPbStat;
+      const vmNoPb = toPlain(await env.core.getViewModel(0));
+      assert.equal(vmNoPb.pb, 0);
+    } finally {
+      env.dispose();
+    }
+  });
+});
+
+

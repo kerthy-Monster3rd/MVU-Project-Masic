@@ -36,6 +36,7 @@
     nonNegativeKeys: ['金钱', '经验值', '护甲等级AC', '异常DC', '熟练加值'],
     defaultWeapon: '无(徒手1d4钝击|力或敏)',
     defaultArmor: '无(基础AC10+敏调)',
+    defaultRoleTitle: '冒险者',
     levelUpSkillItem: '【精良】技能领悟卷轴(领悟或强化1技能)',
     levelUpStatItem: '【稀有】属性潜能结晶(任意属性+1)',
     autoCalcAC: true,
@@ -45,6 +46,12 @@
     autoCombatClose: true,
     autoSwarmState: true,
     autoWorldbookSync: true,
+    autoSyncPB: true,
+    autoDefaultEquipFill: true,
+    autoEnemyZeroPrune: true,
+    autoProtagonistZeroDown: true,
+    autoBaselineCollapse: true,
+    autoRestFormula: true,
     protagonistMinHP: 0,
     keepRecentFloors: 0,
     debugToast: false,
@@ -87,15 +94,31 @@
   const CHAT_CONFIG_KEYS = new Set([
     'autoCalcAC', 'autoCalcDC', 'autoCalcConHp', 'autoLevelUp', 'autoCombatClose',
     'autoSwarmState', 'autoWorldbookSync', 'protagonistMinHP',
-    'levelUpSkillItem', 'levelUpStatItem', 'defaultWeapon', 'defaultArmor'
+    'levelUpSkillItem', 'levelUpStatItem', 'defaultWeapon', 'defaultArmor',
+    'defaultRoleTitle', 'autoSyncPB', 'autoDefaultEquipFill', 'autoEnemyZeroPrune',
+    'autoProtagonistZeroDown', 'autoBaselineCollapse', 'autoRestFormula'
   ]);
-  const userGlobalPrefs = { ...DEFAULT_CONFIG, ...loadPrefs() };
-  const CONFIG = { ...userGlobalPrefs };
+  const loadedPrefsRaw = loadPrefs();
+  const userGlobalPrefs = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
+  const CONFIG = { ...DEFAULT_CONFIG, ...userGlobalPrefs };
   const activeChatOverrideKeys = new Set();
+  const activeChatOverrides = new Map();
+  const explicitUserRuleOverrides = new Map();
+  if (loadedPrefsRaw && typeof loadedPrefsRaw.userRuleOverrides === 'object' && loadedPrefsRaw.userRuleOverrides !== null && !Array.isArray(loadedPrefsRaw.userRuleOverrides)) {
+    for (const [k, v] of Object.entries(loadedPrefsRaw.userRuleOverrides)) {
+      if (!CHAT_CONFIG_KEYS.has(k)) continue;
+      if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
+        explicitUserRuleOverrides.set(k, v);
+      }
+    }
+  }
 
   function savePrefs() {
-    saveJsonStorage(PREFS_KEY, {
+    const ruleOverridesObj = {};
+    for (const [k, v] of explicitUserRuleOverrides.entries()) ruleOverridesObj[k] = v;
+    const payload = {
       prefsVer: 80,
+      activeRulePackId: typeof activeRulePackId === 'string' ? activeRulePackId : 'd20_fantasy',
       autoCalcAC: userGlobalPrefs.autoCalcAC,
       autoCalcDC: userGlobalPrefs.autoCalcDC,
       autoCalcConHp: userGlobalPrefs.autoCalcConHp,
@@ -103,14 +126,23 @@
       autoCombatClose: userGlobalPrefs.autoCombatClose,
       autoSwarmState: userGlobalPrefs.autoSwarmState,
       autoWorldbookSync: userGlobalPrefs.autoWorldbookSync,
+      autoSyncPB: userGlobalPrefs.autoSyncPB,
+      autoDefaultEquipFill: userGlobalPrefs.autoDefaultEquipFill,
+      autoEnemyZeroPrune: userGlobalPrefs.autoEnemyZeroPrune,
+      autoProtagonistZeroDown: userGlobalPrefs.autoProtagonistZeroDown,
+      autoBaselineCollapse: userGlobalPrefs.autoBaselineCollapse,
+      autoRestFormula: userGlobalPrefs.autoRestFormula,
       protagonistMinHP: userGlobalPrefs.protagonistMinHP,
       keepRecentFloors: userGlobalPrefs.keepRecentFloors,
       debugToast: userGlobalPrefs.debugToast,
       showFloatingBall: userGlobalPrefs.showFloatingBall,
       silentOnNonMvu: userGlobalPrefs.silentOnNonMvu,
       levelUpSkillItem: userGlobalPrefs.levelUpSkillItem,
-      levelUpStatItem: userGlobalPrefs.levelUpStatItem
-    });
+      levelUpStatItem: userGlobalPrefs.levelUpStatItem,
+      defaultRoleTitle: userGlobalPrefs.defaultRoleTitle
+    };
+    if (Object.keys(ruleOverridesObj).length > 0) payload.userRuleOverrides = ruleOverridesObj;
+    saveJsonStorage(PREFS_KEY, payload);
   }
 
   function setUserPref(key, val) {
@@ -119,22 +151,32 @@
       return false;
     }
     userGlobalPrefs[key] = val;
-    CONFIG[key] = val;
+    if (CHAT_CONFIG_KEYS.has(key)) {
+      explicitUserRuleOverrides.set(key, val);
+    }
+    if (typeof recomputeEffectiveConfig === 'function') recomputeEffectiveConfig();
+    else CONFIG[key] = val;
     savePrefs();
     return true;
   }
 
   function applyChatConfigOverrides(overridesObj = null) {
     activeChatOverrideKeys.clear();
-    for (const k of CHAT_CONFIG_KEYS) CONFIG[k] = userGlobalPrefs[k];
-    if (!isPlainObj(overridesObj)) return;
-    for (const [k, v] of Object.entries(overridesObj)) {
-      if (!CHAT_CONFIG_KEYS.has(k)) continue;
-      if (typeof v === typeof DEFAULT_CONFIG[k]) {
-        if (typeof v === 'number' && !Number.isFinite(v)) continue;
-        CONFIG[k] = v;
-        activeChatOverrideKeys.add(k);
+    activeChatOverrides.clear();
+    if (isPlainObj(overridesObj)) {
+      for (const [k, v] of Object.entries(overridesObj)) {
+        if (!CHAT_CONFIG_KEYS.has(k)) continue;
+        if (typeof v === typeof DEFAULT_CONFIG[k]) {
+          if (typeof v === 'number' && !Number.isFinite(v)) continue;
+          activeChatOverrides.set(k, v);
+          activeChatOverrideKeys.add(k);
+        }
       }
+    }
+    if (typeof recomputeEffectiveConfig === 'function') {
+      recomputeEffectiveConfig();
+    } else {
+      for (const k of CHAT_CONFIG_KEYS) CONFIG[k] = activeChatOverrides.has(k) ? activeChatOverrides.get(k) : userGlobalPrefs[k];
     }
   }
   const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -321,6 +363,240 @@
     '主角': { '姓名': '主角', '金钱': 100, '理智值(底线)': 10, '最大理智值': 10 },
     '状态Buff': {}, '道具': {}, '任务': {}, '角色': {}
   };
+
+  /* ==================== 0.5 题材规则包注册中心 (RulePack Registry) ==================== */
+
+  const DEFAULT_RULE_PACK_ID = 'd20_fantasy';
+  const RE_RULE_PACK_ID = /^[a-zA-Z0-9_-]{1,64}$/;
+  const rulePacks = new Map();
+  let activeRulePackId = DEFAULT_RULE_PACK_ID;
+  let customExpCurveOverride = null;
+
+  function normalizeExpCurve(curveArray) {
+    if (!Array.isArray(curveArray) || curveArray.length === 0) return null;
+    const cleaned = curveArray
+      .filter(r => r && typeof r === 'object' && Number.isFinite(Number(r.lvl)) && Number.isFinite(Number(r.exp)))
+      .map(r => ({
+        lvl: Math.max(1, Math.floor(Number(r.lvl))),
+        exp: Math.max(0, Number(r.exp)),
+        pb: Math.max(0, Math.floor(Number(r.pb ?? 2)))
+      }))
+      .sort((a, b) => a.lvl - b.lvl);
+    return cleaned.length > 0 ? cleaned : null;
+  }
+
+  function normalizeRulePackConfig(rawCfg, rawStrings = null) {
+    const out = {};
+    if (isPlainObj(rawCfg)) {
+      for (const [k, v] of Object.entries(rawCfg)) {
+        if (!CHAT_CONFIG_KEYS.has(k)) continue;
+        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
+          out[k] = v;
+        }
+      }
+    }
+    if (isPlainObj(rawStrings)) {
+      for (const sk of ['defaultRoleTitle', 'defaultWeapon', 'defaultArmor', 'levelUpSkillItem', 'levelUpStatItem']) {
+        if (!(sk in out) && typeof rawStrings[sk] === 'string') out[sk] = rawStrings[sk];
+      }
+    }
+    return out;
+  }
+
+  function cloneRulePackSnapshot(pack) {
+    if (!pack) return null;
+    return {
+      id: pack.id,
+      builtin: Boolean(pack.builtin),
+      label: pack.label,
+      version: pack.version,
+      description: pack.description,
+      config: deepClone(pack.config || {}),
+      expCurve: Array.isArray(pack.expCurve) ? pack.expCurve.map(r => ({ ...r })) : null,
+      initTemplate: isPlainObj(pack.initTemplate) ? deepClone(pack.initTemplate) : null,
+      strings: deepClone(pack.strings || {}),
+      hooks: isPlainObj(pack.hooks) ? { ...pack.hooks } : {}
+    };
+  }
+
+  function buildBuiltinD20FantasyPack() {
+    const cfg = {};
+    for (const k of CHAT_CONFIG_KEYS) cfg[k] = DEFAULT_CONFIG[k];
+    return {
+      id: DEFAULT_RULE_PACK_ID,
+      builtin: true,
+      label: 'D20 西幻默认规则包',
+      version: ENGINE_VER,
+      description: '默认 D20 奇幻跑团规则包（与引擎内置默认行为 100% 一致）',
+      config: cfg,
+      expCurve: DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r })),
+      initTemplate: deepClone(STANDARD_INIT_TEMPLATE),
+      strings: {
+        defaultRoleTitle: DEFAULT_CONFIG.defaultRoleTitle,
+        defaultWeapon: DEFAULT_CONFIG.defaultWeapon,
+        defaultArmor: DEFAULT_CONFIG.defaultArmor,
+        levelUpSkillItem: DEFAULT_CONFIG.levelUpSkillItem,
+        levelUpStatItem: DEFAULT_CONFIG.levelUpStatItem
+      },
+      hooks: {}
+    };
+  }
+
+  rulePacks.set(DEFAULT_RULE_PACK_ID, buildBuiltinD20FantasyPack());
+
+  function recomputeEffectiveConfig() {
+    const pack = rulePacks.get(activeRulePackId) || rulePacks.get(DEFAULT_RULE_PACK_ID);
+    for (const k of Object.keys(DEFAULT_CONFIG)) {
+      CONFIG[k] = DEFAULT_CONFIG[k];
+    }
+    for (const k of Object.keys(DEFAULT_CONFIG)) {
+      if (CHAT_CONFIG_KEYS.has(k)) continue;
+      if (k in userGlobalPrefs && typeof userGlobalPrefs[k] === typeof DEFAULT_CONFIG[k]) {
+        CONFIG[k] = userGlobalPrefs[k];
+      }
+    }
+    if (pack && isPlainObj(pack.config)) {
+      for (const [k, v] of Object.entries(pack.config)) {
+        if (!CHAT_CONFIG_KEYS.has(k)) continue;
+        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
+          CONFIG[k] = v;
+        }
+      }
+    }
+    if (pack && pack.id === DEFAULT_RULE_PACK_ID && isPlainObj(loadedPrefsRaw)) {
+      for (const k of CHAT_CONFIG_KEYS) {
+        if (!(k in loadedPrefsRaw)) continue;
+        const lv = loadedPrefsRaw[k];
+        if (typeof lv === typeof DEFAULT_CONFIG[k] && (typeof lv !== 'number' || Number.isFinite(lv)) && lv !== DEFAULT_CONFIG[k]) {
+          CONFIG[k] = lv;
+        }
+      }
+    }
+    for (const [k, v] of explicitUserRuleOverrides.entries()) {
+      if (!CHAT_CONFIG_KEYS.has(k)) continue;
+      if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
+        CONFIG[k] = v;
+      }
+    }
+    for (const [k, v] of activeChatOverrides.entries()) {
+      if (!CHAT_CONFIG_KEYS.has(k)) continue;
+      if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
+        CONFIG[k] = v;
+      }
+    }
+  }
+
+  function recomputeEffectiveExpCurve() {
+    if (Array.isArray(customExpCurveOverride) && customExpCurveOverride.length > 0) {
+      EXP_THRESHOLDS = customExpCurveOverride.map(r => ({ ...r }));
+      return;
+    }
+    const pack = rulePacks.get(activeRulePackId) || rulePacks.get(DEFAULT_RULE_PACK_ID);
+    if (pack && Array.isArray(pack.expCurve) && pack.expCurve.length > 0) {
+      EXP_THRESHOLDS = pack.expCurve.map(r => ({ ...r }));
+      return;
+    }
+    EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
+  }
+
+  function setCustomExpCurve(curveArray) {
+    if (!Array.isArray(curveArray) || curveArray.length === 0) {
+      customExpCurveOverride = null;
+      recomputeEffectiveExpCurve();
+      return true;
+    }
+    const cleaned = normalizeExpCurve(curveArray);
+    if (!cleaned) return false;
+    customExpCurveOverride = cleaned;
+    recomputeEffectiveExpCurve();
+    return true;
+  }
+
+  function registerRulePack(packDef) {
+    if (!isPlainObj(packDef)) return false;
+    const id = String(packDef.id || '').trim();
+    if (!RE_RULE_PACK_ID.test(id) || id === DEFAULT_RULE_PACK_ID) {
+      console.warn('[SimpleMVU7.8.44-Core] registerRulePack 拒绝非法或内置保留包 ID:', packDef.id);
+      return false;
+    }
+    const rawStrings = isPlainObj(packDef.strings) ? deepClone(packDef.strings) : {};
+    const entry = {
+      id,
+      builtin: false,
+      label: String(packDef.label || id).trim() || id,
+      version: String(packDef.version || '1.0.0').trim() || '1.0.0',
+      description: String(packDef.description || '').trim(),
+      config: normalizeRulePackConfig(packDef.config, rawStrings),
+      expCurve: normalizeExpCurve(packDef.expCurve),
+      initTemplate: isPlainObj(packDef.initTemplate) ? deepClone(packDef.initTemplate) : null,
+      strings: rawStrings,
+      hooks: isPlainObj(packDef.hooks) ? { ...packDef.hooks } : {}
+    };
+    rulePacks.set(id, entry);
+    if (activeRulePackId === id) {
+      recomputeEffectiveConfig();
+      recomputeEffectiveExpCurve();
+    }
+    return true;
+  }
+
+  function setActiveRulePack(packId, opts = {}) {
+    const id = String(packId || '').trim();
+    if (!id || !rulePacks.has(id)) return false;
+    const prevId = activeRulePackId;
+    activeRulePackId = id;
+    recomputeEffectiveConfig();
+    recomputeEffectiveExpCurve();
+    if (opts?.persist !== false) {
+      userGlobalPrefs.activeRulePackId = id;
+      savePrefs();
+    }
+    if (typeof emitCoreEvent === 'function') {
+      emitCoreEvent('rule_pack_changed', {
+        prevId,
+        packId: id,
+        pack: cloneRulePackSnapshot(rulePacks.get(id))
+      });
+    }
+    return true;
+  }
+
+  function unregisterRulePack(packId) {
+    const id = String(packId || '').trim();
+    if (!id || id === DEFAULT_RULE_PACK_ID || !rulePacks.has(id)) return false;
+    const wasActive = activeRulePackId === id;
+    rulePacks.delete(id);
+    if (wasActive) {
+      activeRulePackId = DEFAULT_RULE_PACK_ID;
+      recomputeEffectiveConfig();
+      recomputeEffectiveExpCurve();
+      userGlobalPrefs.activeRulePackId = DEFAULT_RULE_PACK_ID;
+      savePrefs();
+      if (typeof emitCoreEvent === 'function') {
+        emitCoreEvent('rule_pack_changed', {
+          prevId: id,
+          packId: DEFAULT_RULE_PACK_ID,
+          pack: cloneRulePackSnapshot(rulePacks.get(DEFAULT_RULE_PACK_ID))
+        });
+      }
+    }
+    return true;
+  }
+
+  function getActiveRulePack() {
+    return cloneRulePackSnapshot(rulePacks.get(activeRulePackId) || rulePacks.get(DEFAULT_RULE_PACK_ID));
+  }
+
+  function listRulePacks() {
+    return [...rulePacks.values()].map(cloneRulePackSnapshot);
+  }
+
+  // 启动恢复已保存的 activeRulePackId；若缺失或指向未注册 ID 则静默回退 d20_fantasy
+  const savedPackId = typeof loadedPrefsRaw?.activeRulePackId === 'string' ? loadedPrefsRaw.activeRulePackId.trim() : '';
+  activeRulePackId = (savedPackId && rulePacks.has(savedPackId)) ? savedPackId : DEFAULT_RULE_PACK_ID;
+  userGlobalPrefs.activeRulePackId = activeRulePackId;
+  recomputeEffectiveConfig();
+  recomputeEffectiveExpCurve();
 
   let warnedMissing = false;
   let warnedTagWithoutInit = false;
@@ -1711,7 +1987,8 @@
   }
 
   function formatRoleWithLevel(roleStr, newLvl, newPb, includePb = true) {
-    let s = String(roleStr || (includePb ? `${newLvl}级 冒险者(PB+${newPb})` : `${newLvl}级 冒险者`)).trim();
+    const fallbackTitle = String(CONFIG.defaultRoleTitle || '冒险者').trim() || '冒险者';
+    let s = String(roleStr || (includePb ? `${newLvl}级 ${fallbackTitle}(PB+${newPb})` : `${newLvl}级 ${fallbackTitle}`)).trim();
     if (RE_LEVEL.test(s)) s = s.replace(RE_LEVEL, (_full, n1, unit, prefix) => (n1 ? `${newLvl}${unit}` : `${prefix}${newLvl}`));
     else s = `${newLvl}级 ${s}`;
     if (RE_PB.test(s)) s = s.replace(RE_PB, `PB+${newPb}`);
@@ -1818,7 +2095,10 @@
           const hm = ev.match(RE_HP_PAIR);
           if (!hm) continue;
           const curH = Number(hm[1]), maxH = Number(hm[2]);
-          if (curH <= 0) { delete combat['敌方'][ek]; continue; }
+          if (curH <= 0) {
+            if (CONFIG.autoEnemyZeroPrune) delete combat['敌方'][ek];
+            continue;
+          }
           if (CONFIG.autoSwarmState && maxH > 0) {
             const isCollapsed = curH <= maxH * 0.5;
             if (isCollapsed && /(状态[:：]?[^|｜]*?)围攻/.test(ev)) {
@@ -1844,22 +2124,24 @@
           if (!hm) continue;
           const curH = Number(hm[1]), maxH = Number(hm[2]);
           if (curH <= 0) {
-            const akCore = parseKeyMeta(ak).core;
-            const isProtagUnit = protagNames.has(ak) || (akCore && protagNames.has(akCore));
-            const inRoles = hasRolesRoot && Boolean(
-              resolveFuzzyKey(data['角色'], ak) ||
-              (isPlainObj(prevData?.['角色']) && resolveFuzzyKey(prevData['角色'], ak))
-            );
-            // 判别式：以「角色」档案为唯一人格真源——未入档且非主角、未显式标倒地濒死的 0HP 友方（无智造物/召唤物/集群）自动清退离场
-            if (!isProtagUnit && !inRoles && !/倒地|濒死/.test(av) && (hasRolesRoot || /群|集群|围攻|崩溃/.test(`${ak} ${av}`))) {
-              delete combat['友方'][ak];
-              notify('info', `无智造物/召唤物「${ak}」HP归零，已自动清退离场`);
-              continue;
-            }
-            if (!/倒地|濒死/.test(av)) {
-              combat['友方'][ak] = RE_ROLE_STATUS.test(av)
-                ? av.replace(RE_ROLE_STATUS, '状态:倒地濒死')
-                : `${av} | 状态:倒地濒死`;
+            if (CONFIG.autoEnemyZeroPrune) {
+              const akCore = parseKeyMeta(ak).core;
+              const isProtagUnit = protagNames.has(ak) || (akCore && protagNames.has(akCore));
+              const inRoles = hasRolesRoot && Boolean(
+                resolveFuzzyKey(data['角色'], ak) ||
+                (isPlainObj(prevData?.['角色']) && resolveFuzzyKey(prevData['角色'], ak))
+              );
+              // 判别式：以「角色」档案为唯一人格真源——未入档且非主角、未显式标倒地濒死的 0HP 友方（无智造物/召唤物/集群）自动清退离场
+              if (!isProtagUnit && !inRoles && !/倒地|濒死/.test(av) && (hasRolesRoot || /群|集群|围攻|崩溃/.test(`${ak} ${av}`))) {
+                delete combat['友方'][ak];
+                notify('info', `无智造物/召唤物「${ak}」HP归零，已自动清退离场`);
+                continue;
+              }
+              if (!/倒地|濒死/.test(av)) {
+                combat['友方'][ak] = RE_ROLE_STATUS.test(av)
+                  ? av.replace(RE_ROLE_STATUS, '状态:倒地濒死')
+                  : `${av} | 状态:倒地濒死`;
+              }
             }
             continue;
           }
@@ -1885,8 +2167,10 @@
     // 4. 主角衍生数值（全线严格存在即启用）
     if (isPlainObj(data['主角'])) {
       const p = data['主角'];
-      if ('当前武器' in p && (!p['当前武器'] || String(p['当前武器']).trim() === '无')) p['当前武器'] = CONFIG.defaultWeapon;
-      if ('当前防具' in p && (!p['当前防具'] || String(p['当前防具']).trim() === '无')) p['当前防具'] = CONFIG.defaultArmor;
+      if (CONFIG.autoDefaultEquipFill) {
+        if ('当前武器' in p && (!p['当前武器'] || String(p['当前武器']).trim() === '无')) p['当前武器'] = CONFIG.defaultWeapon;
+        if ('当前防具' in p && (!p['当前防具'] || String(p['当前防具']).trim() === '无')) p['当前防具'] = CONFIG.defaultArmor;
+      }
 
       if (isPlainObj(data['道具'])) {
         const prevBag = isPlainObj(prevData?.['道具']) ? prevData['道具'] : null;
@@ -1897,7 +2181,7 @@
             const fullKey = resolveFuzzyKey(data['道具'], curVal);
             if (fullKey) {
               if (fullKey !== curVal) p[slotKey] = fullKey;
-            } else if (prevBag && !touched.has(`主角.${slotKey}`) && resolveFuzzyKey(prevBag, curVal)) {
+            } else if (CONFIG.autoDefaultEquipFill && prevBag && !touched.has(`主角.${slotKey}`) && resolveFuzzyKey(prevBag, curVal)) {
               p[slotKey] = slotKey === '当前武器' ? CONFIG.defaultWeapon : CONFIG.defaultArmor;
             }
           }
@@ -1920,7 +2204,7 @@
 
       // 4b. 濒死前置判定（挂「重伤虚弱」与自动脱战解耦）
       let isDownedThisTurn = false;
-      if (typeof p['生命值'] === 'number' && !Number.isNaN(p['生命值']) && '最大生命值' in p && p['生命值'] <= 0) {
+      if (CONFIG.autoProtagonistZeroDown && typeof p['生命值'] === 'number' && !Number.isNaN(p['生命值']) && '最大生命值' in p && p['生命值'] <= 0) {
         isDownedThisTurn = true;
         const wasAboveZero = isPlainObj(prevData?.['主角']) && typeof prevData['主角']['生命值'] === 'number' && prevData['主角']['生命值'] > 0;
         const inCombatNow = isPlainObj(data['战斗']) && Object.keys(data['战斗']).length > 0;
@@ -1939,7 +2223,7 @@
       }
 
       // 4c. (底线) 尾标脱钩战斗独立生效：归零自动挂持久化崩溃状态，数值回升 > 0 自动解除闭环
-      {
+      if (CONFIG.autoBaselineCollapse) {
         const prevProtag = isPlainObj(prevData?.['主角']) ? prevData['主角'] : null;
         const inCombatNow = isPlainObj(data['战斗']) && Object.keys(data['战斗']).length > 0;
         const baselineMeters = getExtraVitalMeters(p).filter(m => m.isBaseline);
@@ -2047,7 +2331,7 @@
       // 4e. PB / 异常DC 联动校验（严格存在即启用：未启用熟练加值且职业栏无 PB 时不附加 PB，允许 PB=0；手改熟练加值双向同步防回弹）
       const roleStr = String((roleKeyName ? p[roleKeyName] : '') || '');
       const pbMatch = roleStr.match(RE_PB);
-      if ('熟练加值' in p) {
+      if (CONFIG.autoSyncPB && '熟练加值' in p) {
         if (touched.has('主角.熟练加值')) {
           const curPb = Number(p['熟练加值']);
           if (roleKeyName && pbMatch && Number.isFinite(curPb) && curPb >= 0) {
@@ -2333,6 +2617,7 @@
   }
 
   function applyRestToStat(statObj, mode = 'short', explicitRoll = null, seedKey = '', touchedPaths = null, restoredAllies = null) {
+    if (!CONFIG.autoRestFormula) return null;
     if (!isPlainObj(statObj) || !isPlainObj(statObj['主角'])) return null;
     const p = statObj['主角'];
     const a = isPlainObj(statObj['属性']) ? statObj['属性'] : {};
@@ -5639,9 +5924,9 @@
       const n = Number(raw);
       return Number.isFinite(n) ? n : fallback;
     };
-    const vmPbMatch = String((vmRoleKey ? p[vmRoleKey] : '') || '').match(RE_PB);
+    const vmPbMatch = CONFIG.autoSyncPB ? String((vmRoleKey ? p[vmRoleKey] : '') || '').match(RE_PB) : null;
     const pb = '熟练加值' in p
-      ? parseFiniteNum(p['熟练加值'], curRow.pb)
+      ? parseFiniteNum(p['熟练加值'], CONFIG.autoSyncPB ? curRow.pb : 0)
       : (vmPbMatch ? parseFiniteNum(vmPbMatch[1], 0) : 0);
     const calcM = (v) => Math.floor((parseFiniteNum(v, 10) - 10) / 2);
     const mods = {
@@ -5864,17 +6149,22 @@
       return () => customSanitizers.delete(sid);
     },
     registerExpCurve(curveArray) {
-      if (!Array.isArray(curveArray) || curveArray.length === 0) {
-        EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
-        return true;
-      }
-      const cleaned = curveArray
-        .filter(r => r && typeof r === 'object' && Number.isFinite(Number(r.lvl)) && Number.isFinite(Number(r.exp)))
-        .map(r => ({ lvl: Math.max(1, Math.floor(Number(r.lvl))), exp: Math.max(0, Number(r.exp)), pb: Math.max(0, Math.floor(Number(r.pb ?? 2))) }))
-        .sort((a, b) => a.lvl - b.lvl);
-      if (cleaned.length === 0) return false;
-      EXP_THRESHOLDS = cleaned;
-      return true;
+      return setCustomExpCurve(curveArray);
+    },
+    registerRulePack(packDef) {
+      return registerRulePack(packDef);
+    },
+    unregisterRulePack(packId) {
+      return unregisterRulePack(packId);
+    },
+    setActiveRulePack(packId, opts = {}) {
+      return setActiveRulePack(packId, opts);
+    },
+    getActiveRulePack() {
+      return getActiveRulePack();
+    },
+    listRulePacks() {
+      return listRulePacks();
     },
     registerInitTemplate(id, label, templateObj) {
       const tid = String(id || '').trim();

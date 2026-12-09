@@ -196,7 +196,8 @@
   }
 
   function formatRoleWithLevel(roleStr, newLvl, newPb, includePb = true) {
-    let s = String(roleStr || (includePb ? `${newLvl}级 冒险者(PB+${newPb})` : `${newLvl}级 冒险者`)).trim();
+    const fallbackTitle = String(CONFIG.defaultRoleTitle || '冒险者').trim() || '冒险者';
+    let s = String(roleStr || (includePb ? `${newLvl}级 ${fallbackTitle}(PB+${newPb})` : `${newLvl}级 ${fallbackTitle}`)).trim();
     if (RE_LEVEL.test(s)) s = s.replace(RE_LEVEL, (_full, n1, unit, prefix) => (n1 ? `${newLvl}${unit}` : `${prefix}${newLvl}`));
     else s = `${newLvl}级 ${s}`;
     if (RE_PB.test(s)) s = s.replace(RE_PB, `PB+${newPb}`);
@@ -303,7 +304,10 @@
           const hm = ev.match(RE_HP_PAIR);
           if (!hm) continue;
           const curH = Number(hm[1]), maxH = Number(hm[2]);
-          if (curH <= 0) { delete combat['敌方'][ek]; continue; }
+          if (curH <= 0) {
+            if (CONFIG.autoEnemyZeroPrune) delete combat['敌方'][ek];
+            continue;
+          }
           if (CONFIG.autoSwarmState && maxH > 0) {
             const isCollapsed = curH <= maxH * 0.5;
             if (isCollapsed && /(状态[:：]?[^|｜]*?)围攻/.test(ev)) {
@@ -329,22 +333,24 @@
           if (!hm) continue;
           const curH = Number(hm[1]), maxH = Number(hm[2]);
           if (curH <= 0) {
-            const akCore = parseKeyMeta(ak).core;
-            const isProtagUnit = protagNames.has(ak) || (akCore && protagNames.has(akCore));
-            const inRoles = hasRolesRoot && Boolean(
-              resolveFuzzyKey(data['角色'], ak) ||
-              (isPlainObj(prevData?.['角色']) && resolveFuzzyKey(prevData['角色'], ak))
-            );
-            // 判别式：以「角色」档案为唯一人格真源——未入档且非主角、未显式标倒地濒死的 0HP 友方（无智造物/召唤物/集群）自动清退离场
-            if (!isProtagUnit && !inRoles && !/倒地|濒死/.test(av) && (hasRolesRoot || /群|集群|围攻|崩溃/.test(`${ak} ${av}`))) {
-              delete combat['友方'][ak];
-              notify('info', `无智造物/召唤物「${ak}」HP归零，已自动清退离场`);
-              continue;
-            }
-            if (!/倒地|濒死/.test(av)) {
-              combat['友方'][ak] = RE_ROLE_STATUS.test(av)
-                ? av.replace(RE_ROLE_STATUS, '状态:倒地濒死')
-                : `${av} | 状态:倒地濒死`;
+            if (CONFIG.autoEnemyZeroPrune) {
+              const akCore = parseKeyMeta(ak).core;
+              const isProtagUnit = protagNames.has(ak) || (akCore && protagNames.has(akCore));
+              const inRoles = hasRolesRoot && Boolean(
+                resolveFuzzyKey(data['角色'], ak) ||
+                (isPlainObj(prevData?.['角色']) && resolveFuzzyKey(prevData['角色'], ak))
+              );
+              // 判别式：以「角色」档案为唯一人格真源——未入档且非主角、未显式标倒地濒死的 0HP 友方（无智造物/召唤物/集群）自动清退离场
+              if (!isProtagUnit && !inRoles && !/倒地|濒死/.test(av) && (hasRolesRoot || /群|集群|围攻|崩溃/.test(`${ak} ${av}`))) {
+                delete combat['友方'][ak];
+                notify('info', `无智造物/召唤物「${ak}」HP归零，已自动清退离场`);
+                continue;
+              }
+              if (!/倒地|濒死/.test(av)) {
+                combat['友方'][ak] = RE_ROLE_STATUS.test(av)
+                  ? av.replace(RE_ROLE_STATUS, '状态:倒地濒死')
+                  : `${av} | 状态:倒地濒死`;
+              }
             }
             continue;
           }
@@ -370,8 +376,10 @@
     // 4. 主角衍生数值（全线严格存在即启用）
     if (isPlainObj(data['主角'])) {
       const p = data['主角'];
-      if ('当前武器' in p && (!p['当前武器'] || String(p['当前武器']).trim() === '无')) p['当前武器'] = CONFIG.defaultWeapon;
-      if ('当前防具' in p && (!p['当前防具'] || String(p['当前防具']).trim() === '无')) p['当前防具'] = CONFIG.defaultArmor;
+      if (CONFIG.autoDefaultEquipFill) {
+        if ('当前武器' in p && (!p['当前武器'] || String(p['当前武器']).trim() === '无')) p['当前武器'] = CONFIG.defaultWeapon;
+        if ('当前防具' in p && (!p['当前防具'] || String(p['当前防具']).trim() === '无')) p['当前防具'] = CONFIG.defaultArmor;
+      }
 
       if (isPlainObj(data['道具'])) {
         const prevBag = isPlainObj(prevData?.['道具']) ? prevData['道具'] : null;
@@ -382,7 +390,7 @@
             const fullKey = resolveFuzzyKey(data['道具'], curVal);
             if (fullKey) {
               if (fullKey !== curVal) p[slotKey] = fullKey;
-            } else if (prevBag && !touched.has(`主角.${slotKey}`) && resolveFuzzyKey(prevBag, curVal)) {
+            } else if (CONFIG.autoDefaultEquipFill && prevBag && !touched.has(`主角.${slotKey}`) && resolveFuzzyKey(prevBag, curVal)) {
               p[slotKey] = slotKey === '当前武器' ? CONFIG.defaultWeapon : CONFIG.defaultArmor;
             }
           }
@@ -405,7 +413,7 @@
 
       // 4b. 濒死前置判定（挂「重伤虚弱」与自动脱战解耦）
       let isDownedThisTurn = false;
-      if (typeof p['生命值'] === 'number' && !Number.isNaN(p['生命值']) && '最大生命值' in p && p['生命值'] <= 0) {
+      if (CONFIG.autoProtagonistZeroDown && typeof p['生命值'] === 'number' && !Number.isNaN(p['生命值']) && '最大生命值' in p && p['生命值'] <= 0) {
         isDownedThisTurn = true;
         const wasAboveZero = isPlainObj(prevData?.['主角']) && typeof prevData['主角']['生命值'] === 'number' && prevData['主角']['生命值'] > 0;
         const inCombatNow = isPlainObj(data['战斗']) && Object.keys(data['战斗']).length > 0;
@@ -424,7 +432,7 @@
       }
 
       // 4c. (底线) 尾标脱钩战斗独立生效：归零自动挂持久化崩溃状态，数值回升 > 0 自动解除闭环
-      {
+      if (CONFIG.autoBaselineCollapse) {
         const prevProtag = isPlainObj(prevData?.['主角']) ? prevData['主角'] : null;
         const inCombatNow = isPlainObj(data['战斗']) && Object.keys(data['战斗']).length > 0;
         const baselineMeters = getExtraVitalMeters(p).filter(m => m.isBaseline);
@@ -532,7 +540,7 @@
       // 4e. PB / 异常DC 联动校验（严格存在即启用：未启用熟练加值且职业栏无 PB 时不附加 PB，允许 PB=0；手改熟练加值双向同步防回弹）
       const roleStr = String((roleKeyName ? p[roleKeyName] : '') || '');
       const pbMatch = roleStr.match(RE_PB);
-      if ('熟练加值' in p) {
+      if (CONFIG.autoSyncPB && '熟练加值' in p) {
         if (touched.has('主角.熟练加值')) {
           const curPb = Number(p['熟练加值']);
           if (roleKeyName && pbMatch && Number.isFinite(curPb) && curPb >= 0) {
@@ -818,6 +826,7 @@
   }
 
   function applyRestToStat(statObj, mode = 'short', explicitRoll = null, seedKey = '', touchedPaths = null, restoredAllies = null) {
+    if (!CONFIG.autoRestFormula) return null;
     if (!isPlainObj(statObj) || !isPlainObj(statObj['主角'])) return null;
     const p = statObj['主角'];
     const a = isPlainObj(statObj['属性']) ? statObj['属性'] : {};
