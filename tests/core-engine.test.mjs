@@ -84,11 +84,63 @@ function createStandardInitialStat() {
   };
 }
 
-function createCoreSandbox({ initialStorage = {}, chat = [], chatMetadata = null, chatId = 'unit-test-chat' } = {}) {
+const TAVERN_EVENTS = Object.freeze({
+  CHAT_CHANGED: 'chat_id_changed',
+  MESSAGE_SENT: 'message_sent',
+  GENERATION_STARTED: 'generation_started',
+  GENERATION_STOPPED: 'generation_stopped',
+  GENERATION_ENDED: 'generation_ended',
+  MESSAGE_RECEIVED: 'message_received',
+  MESSAGE_EDITED: 'message_edited',
+  MESSAGE_SWIPED: 'message_swiped',
+  MESSAGE_DELETED: 'message_deleted'
+});
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function createCoreSandbox({
+  initialStorage = {},
+  chat = [],
+  chatMetadata = null,
+  chatId = 'unit-test-chat',
+  onGetVariables = null,
+  onGetChatMessages = null
+} = {}) {
   const activeTimers = new Set();
+  const activeTimerMeta = new Map();
   const dispatchedEvents = [];
   const localStorage = createMemoryStorage(initialStorage);
-  const chatMeta = chatMetadata || { variables: {} };
+  const session = {
+    chat,
+    chatMeta: chatMetadata || { variables: {} },
+    chatId
+  };
+
+  const tavernListeners = new Map();
+  const eventOnLog = [];
+  const eventRemoveLog = [];
+
+  const eventOn = (evName, handler) => {
+    if (!tavernListeners.has(evName)) tavernListeners.set(evName, new Set());
+    tavernListeners.get(evName).add(handler);
+    eventOnLog.push({ evName, handler });
+  };
+
+  const eventRemoveListener = (evName, handler) => {
+    const set = tavernListeners.get(evName);
+    if (set) {
+      set.delete(handler);
+      if (set.size === 0) tavernListeners.delete(evName);
+    }
+    eventRemoveLog.push({ evName, handler });
+  };
+
+  const emitTavernEvent = (evName, ...args) => {
+    const handlers = [...(tavernListeners.get(evName) || [])];
+    return handlers.map((fn) => fn(...args));
+  };
 
   class MockCustomEvent {
     constructor(type, init = {}) {
@@ -108,7 +160,7 @@ function createCoreSandbox({ initialStorage = {}, chat = [], chatMetadata = null
     },
     SillyTavern: {
       getContext() {
-        return { chat, chatMetadata: chatMeta, chatId };
+        return { chat: session.chat, chatMetadata: session.chatMeta, chatId: session.chatId };
       }
     }
   };
@@ -119,28 +171,37 @@ function createCoreSandbox({ initialStorage = {}, chat = [], chatMetadata = null
   const trackedSetTimeout = (fn, ms, ...args) => {
     const handle = setTimeout(() => {
       activeTimers.delete(handle);
+      activeTimerMeta.delete(handle);
       fn(...args);
     }, ms);
     if (typeof handle.unref === 'function') handle.unref();
     activeTimers.add(handle);
+    activeTimerMeta.set(handle, { ms: Number(ms) || 0 });
     return handle;
   };
 
   const trackedClearTimeout = (handle) => {
     activeTimers.delete(handle);
+    activeTimerMeta.delete(handle);
     clearTimeout(handle);
   };
 
   const getChatMessages = async (msgId) => {
-    const msg = chat[msgId];
+    if (typeof onGetChatMessages === 'function') {
+      await onGetChatMessages({ msgId, chatId: session.chatId });
+    }
+    const msg = session.chat[msgId];
     if (!msg) return [];
     return [{ role: msg.is_user ? 'user' : 'assistant', message: msg.message || '' }];
   };
 
   const getVariables = async ({ type, message_id } = {}) => {
-    if (type === 'chat') return chatMeta.variables || {};
+    if (typeof onGetVariables === 'function') {
+      await onGetVariables({ type, message_id, chatId: session.chatId });
+    }
+    if (type === 'chat') return session.chatMeta.variables || {};
     if (type === 'message') {
-      const msg = chat[message_id];
+      const msg = session.chat[message_id];
       if (!msg) return {};
       const swipeIdx = typeof msg.swipe_id === 'number' ? msg.swipe_id : 0;
       return (Array.isArray(msg.variables) && msg.variables[swipeIdx]) || {};
@@ -150,11 +211,11 @@ function createCoreSandbox({ initialStorage = {}, chat = [], chatMetadata = null
 
   const replaceVariables = async (nextVars, { type, message_id } = {}) => {
     if (type === 'chat') {
-      chatMeta.variables = nextVars;
+      session.chatMeta.variables = nextVars;
       return;
     }
     if (type === 'message') {
-      const msg = chat[message_id];
+      const msg = session.chat[message_id];
       if (!msg) return;
       const swipeIdx = typeof msg.swipe_id === 'number' ? msg.swipe_id : 0;
       if (!Array.isArray(msg.variables)) msg.variables = [];
@@ -175,6 +236,9 @@ function createCoreSandbox({ initialStorage = {}, chat = [], chatMetadata = null
     localStorage,
     CustomEvent: MockCustomEvent,
     SillyTavern: hostWin.SillyTavern,
+    tavern_events: TAVERN_EVENTS,
+    eventOn,
+    eventRemoveListener,
     getChatMessages,
     getVariables,
     replaceVariables,
@@ -187,6 +251,18 @@ function createCoreSandbox({ initialStorage = {}, chat = [], chatMetadata = null
   const context = vm.createContext(sandbox);
   vm.runInContext(CORE_SCRIPT_SRC, context, { filename: CORE_SCRIPT_PATH });
 
+  const switchChat = ({ chat: nextChat, chatMetadata: nextMeta = null, chatId: nextId }) => {
+    session.chat = nextChat;
+    session.chatMeta = nextMeta || { variables: {} };
+    session.chatId = nextId;
+  };
+
+  const flushQueue = async () => {
+    if (hostWin.__MVU_CORE__ && typeof hostWin.__MVU_CORE__.finalizeBatchSync === 'function') {
+      await hostWin.__MVU_CORE__.finalizeBatchSync();
+    }
+  };
+
   const dispose = () => {
     if (typeof hostWin.__SIMPLE_MVU_V5_CLEANUP__ === 'function') {
       hostWin.__SIMPLE_MVU_V5_CLEANUP__(true);
@@ -195,16 +271,32 @@ function createCoreSandbox({ initialStorage = {}, chat = [], chatMetadata = null
       clearTimeout(handle);
     }
     activeTimers.clear();
+    activeTimerMeta.clear();
   };
 
   return {
     core: hostWin.__MVU_CORE__,
     hostWin,
     localStorage,
-    chat,
-    chatMeta,
+    get chat() {
+      return session.chat;
+    },
+    get chatMeta() {
+      return session.chatMeta;
+    },
+    get chatId() {
+      return session.chatId;
+    },
+    tavernEvents: TAVERN_EVENTS,
+    tavernListeners,
+    eventOnLog,
+    eventRemoveLog,
+    emitTavernEvent,
+    switchChat,
+    flushQueue,
     dispatchedEvents,
     activeTimers,
+    activeTimerMeta,
     dispose
   };
 }
@@ -575,3 +667,527 @@ describe('core.js suite config export/import & apiKey protection', () => {
     }
   });
 });
+
+describe('core.js SillyTavern timeline events & concurrency', () => {
+  it('activates all 9 tavern_events bindings and isolates state across CHAT_CHANGED and resetChatSession', async () => {
+    const statA = createStandardInitialStat();
+    statA['环境']['地点'] = '翡翠林地';
+    const chatA = [
+      { is_user: false, message: '会话A开场', swipe_id: 0, variables: [{ stat_data: statA }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 70);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const metaA = { variables: {} };
+
+    const env = createCoreSandbox({ chat: chatA, chatMetadata: metaA, chatId: 'chat-a' });
+    try {
+      assert.equal(env.eventOnLog.length, 9);
+      for (const evName of Object.values(env.tavernEvents)) {
+        assert.equal(env.tavernListeners.get(evName)?.size, 1, `expected listener for ${evName}`);
+      }
+
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
+      await env.flushQueue();
+      assert.equal(toPlain(await env.core.getStat())['主角']['金钱'], 120);
+      assert.equal(metaA.variables.stat_data['主角']['金钱'], 120);
+
+      // Switch to Chat B and emit CHAT_CHANGED
+      const statB = createStandardInitialStat();
+      statB['环境']['地点'] = '王都广场';
+      statB['主角']['金钱'] = 15;
+      const chatB = [
+        { is_user: false, message: '会话B开场', swipe_id: 0, variables: [{ stat_data: statB }] }
+      ];
+      const metaB = { variables: {} };
+      env.switchChat({ chat: chatB, chatMetadata: metaB, chatId: 'chat-b' });
+      env.emitTavernEvent(env.tavernEvents.CHAT_CHANGED);
+      await env.flushQueue();
+
+      const curB = toPlain(await env.core.getStat());
+      assert.equal(curB['环境']['地点'], '王都广场');
+      assert.equal(curB['主角']['金钱'], 15);
+      assert.equal(metaB.variables.stat_data['环境']['地点'], '王都广场');
+      assert.equal(metaB.variables.stat_data['主角']['金钱'], 15);
+      // Chat A metadata was not overwritten by Chat B
+      assert.equal(metaA.variables.stat_data['主角']['金钱'], 120);
+
+      // resetChatSession clears session state cleanly without throwing or leaking Chat A
+      await env.core.resetChatSession();
+      await env.flushQueue();
+      assert.equal(metaB.variables.stat_data?.['环境']?.['地点'] !== '翡翠林地', true);
+    } finally {
+      env.dispose();
+    }
+  });
+
+  it('handles MESSAGE_SWIPED rollback, floor_pruned emission, and cached swipe restoration', async () => {
+    const chat = [
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const env = createCoreSandbox({ chat });
+    const prunedPayloads = [];
+    try {
+      const unsub = env.core.on('floor_pruned', (payload) => prunedPayloads.push(toPlain(payload)));
+
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
+      await env.flushQueue();
+      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 80);
+
+      // Swipe floor 1 to new uncached branch (swipe_id = 1)
+      chat[1].swipe_id = 1;
+      chat[1].message = "<UpdateVariable>_.add('主角.金钱', 10);</UpdateVariable>";
+      chat[1].variables[1] = {};
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_SWIPED, 1);
+      await env.flushQueue();
+
+      assert.ok(prunedPayloads.length >= 1, 'expected floor_pruned on uncached swipe');
+      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 60);
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 60);
+
+      // Swipe back to cached branch (swipe_id = 0)
+      const beforeCount = prunedPayloads.length;
+      chat[1].swipe_id = 0;
+      chat[1].message = "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>";
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_SWIPED, 1);
+      await env.flushQueue();
+
+      assert.ok(prunedPayloads.length > beforeCount, 'expected floor_pruned on cached swipe');
+      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 80);
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+      unsub();
+    } finally {
+      env.dispose();
+    }
+  });
+
+  it('handles MESSAGE_DELETED for tail delete, middle delete recalculation, and pruned-zone floor_shifted alignment', async () => {
+    // 1) Tail delete & middle delete
+    const chat = [
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 20);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const env = createCoreSandbox({ chat });
+    const pruned = [];
+    try {
+      const unsubPruned = env.core.on('floor_pruned', (p) => pruned.push(toPlain(p)));
+
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
+      await env.flushQueue();
+      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 100);
+
+      // Tail delete: remove floor 2
+      chat.pop();
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_DELETED);
+      await env.flushQueue();
+      assert.ok(pruned.length >= 1, 'expected floor_pruned on tail delete');
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+
+      // Re-add floor 2 and process, then middle-delete floor 1
+      chat.push({
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 25);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      });
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
+      await env.flushQueue();
+      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 105);
+
+      const prunedBeforeMid = pruned.length;
+      chat.splice(1, 1);
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_DELETED);
+      await env.flushQueue();
+
+      assert.ok(pruned.length > prunedBeforeMid, 'expected floor_pruned on middle delete');
+      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 75);
+      assert.equal(chat[1].variables[0].__mvu_floor_id, 1);
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 75);
+      unsubPruned();
+    } finally {
+      env.dispose();
+    }
+
+    // 2) Middle delete inside __mvu_pruned history emits floor_shifted and realigns __mvu_floor_id
+    const activeStat = createStandardInitialStat();
+    activeStat['主角']['金钱'] = 200;
+    const prunedChat = [
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '早期已清理楼', swipe_id: 0, variables: [{ __mvu_pruned: true, __mvu_floor_id: 2 }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 10);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{ stat_data: activeStat, __mvu_floor_id: 3 }]
+      }
+    ];
+    const envPruned = createCoreSandbox({ chat: prunedChat });
+    const shifted = [];
+    try {
+      const unsubShift = envPruned.core.on('floor_shifted', (p) => shifted.push(toPlain(p)));
+      await envPruned.flushQueue();
+
+      envPruned.emitTavernEvent(envPruned.tavernEvents.MESSAGE_DELETED);
+      await envPruned.flushQueue();
+
+      assert.equal(shifted.length, 1, 'expected floor_shifted when deleting inside pruned zone');
+      assert.equal(prunedChat[1].variables[0].__mvu_pruned, true);
+      assert.equal(prunedChat[1].variables[0].__mvu_floor_id, 1);
+      assert.equal(prunedChat[2].variables[0].__mvu_floor_id, 2);
+      unsubShift();
+    } finally {
+      envPruned.dispose();
+    }
+  });
+
+  it('recalculates edited history floor and cascades subsequent floors with floor_pruned on MESSAGE_EDITED', async () => {
+    const chat = [
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 20);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const env = createCoreSandbox({ chat });
+    const pruned = [];
+    try {
+      const unsub = env.core.on('floor_pruned', (p) => pruned.push(toPlain(p)));
+
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
+      await env.flushQueue();
+      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 100);
+
+      // Edit floor 1 and emit MESSAGE_EDITED
+      chat[1].message = "<UpdateVariable>_.add('主角.金钱', 100);</UpdateVariable>";
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_EDITED, 1);
+      await env.flushQueue();
+
+      assert.ok(pruned.length >= 1, 'expected floor_pruned on MESSAGE_EDITED');
+      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 150);
+      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 170);
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 170);
+      unsub();
+    } finally {
+      env.dispose();
+    }
+  });
+
+  it('serializes GENERATION_STARTED/STOPPED/ENDED + MESSAGE_RECEIVED and recovers cancelled tail rollback', async () => {
+    let delayOnce = true;
+    const chat = [
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 20);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const env = createCoreSandbox({
+      chat,
+      onGetChatMessages: async ({ msgId }) => {
+        if (delayOnce && msgId === 1) {
+          delayOnce = false;
+          await sleep(30);
+        }
+      }
+    });
+    try {
+      // Back-to-back MESSAGE_RECEIVED must run serially via enqueueEngineTask so floor 2 sees floor 1
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
+      await env.flushQueue();
+      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 80);
+      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 100);
+
+      // Swipe generation rolls back chat var to floor 1 (80), then STOPPED triggers 450ms recovery back to floor 2 (100)
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
+      await env.flushQueue();
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STOPPED);
+      await sleep(520);
+      await env.flushQueue();
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 100);
+
+      // Swipe generation + ENDED followed promptly by MESSAGE_RECEIVED cancels stale recovery timer
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
+      await env.flushQueue();
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+      env.emitTavernEvent(env.tavernEvents.GENERATION_ENDED);
+
+      chat[2].swipe_id = 1;
+      chat[2].message = "<UpdateVariable>_.add('主角.金钱', 45);</UpdateVariable>";
+      chat[2].variables[1] = {};
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
+      await env.flushQueue();
+      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 125);
+
+      await sleep(500);
+      await env.flushQueue();
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 125);
+    } finally {
+      env.dispose();
+    }
+  });
+});
+
+describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRun/delete window', () => {
+  it('removes all tavern_events via eventRemoveListener, clears recovery timers, and invalidates isOwner on cleanup', async () => {
+    const chat = [
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const env = createCoreSandbox({ chat });
+    try {
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
+      await env.flushQueue();
+
+      // Capture handler references before cleanup to verify isOwner() guard on stale callbacks
+      const capturedDeletedHandlers = [...(env.tavernListeners.get(env.tavernEvents.MESSAGE_DELETED) || [])];
+      assert.equal(capturedDeletedHandlers.length, 1);
+
+      // Arm tailRecoverTimer (450ms) and continueRecoverTimer (450ms)
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STOPPED);
+      const recoveryTimersBefore = [...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length;
+      assert.ok(recoveryTimersBefore >= 1, 'expected armed 450ms tailRecoverTimer before cleanup');
+
+      // Invoke core cleanup directly (before sandbox fallback timer sweep)
+      env.hostWin.__SIMPLE_MVU_V5_CLEANUP__(true);
+
+      // 1) All 9 tavern_events listeners unregistered via eventRemoveListener
+      assert.equal(env.eventRemoveLog.length, 9);
+      assert.equal(env.tavernListeners.size, 0);
+
+      // 2) tailRecoverTimer / continueRecoverTimer cleared by cleanup itself
+      const recoveryTimersAfter = [...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length;
+      assert.equal(recoveryTimersAfter, 0, 'expected cleanup to clear tailRecoverTimer/continueRecoverTimer');
+
+      // 3) Old instance isOwner() is now false: invoking stale handler directly does not mutate state
+      const statBefore = toPlain(env.chatMeta.variables.stat_data);
+      chat.pop();
+      capturedDeletedHandlers[0]();
+      await sleep(30);
+      assert.deepEqual(toPlain(env.chatMeta.variables.stat_data), statBefore);
+    } finally {
+      env.dispose();
+    }
+
+    // 4) Also verify continueRecoverTimer (450ms) is cleared by __SIMPLE_MVU_V5_CLEANUP__(true)
+    const contChat = [
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 15);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const envCont = createCoreSandbox({ chat: contChat });
+    try {
+      envCont.emitTavernEvent(envCont.tavernEvents.MESSAGE_RECEIVED, 1);
+      await envCont.flushQueue();
+      envCont.emitTavernEvent(envCont.tavernEvents.GENERATION_STARTED, 'continue', {}, false);
+      envCont.emitTavernEvent(envCont.tavernEvents.GENERATION_STOPPED);
+      assert.equal([...envCont.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 1);
+
+      envCont.hostWin.__SIMPLE_MVU_V5_CLEANUP__(true);
+      assert.equal(envCont.eventRemoveLog.length, 9);
+      assert.equal(envCont.tavernListeners.size, 0);
+      assert.equal(
+        [...envCont.activeTimerMeta.values()].filter((m) => m.ms === 450).length,
+        0,
+        'expected cleanup to clear continueRecoverTimer'
+      );
+    } finally {
+      envCont.dispose();
+    }
+  });
+
+  it('discards stale async tasks and pending 450ms recovery timers when CHAT_CHANGED fires mid-flight', async () => {
+    let releaseStaleRead = null;
+    let armGate = false;
+    const chatA = [
+      { is_user: false, message: '会话A开场', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 90);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const metaA = { variables: {} };
+
+    const env = createCoreSandbox({
+      chat: chatA,
+      chatMetadata: metaA,
+      chatId: 'race-chat-a',
+      onGetChatMessages: async ({ msgId }) => {
+        if (armGate && msgId === 1) {
+          armGate = false;
+          await new Promise((resolve) => {
+            releaseStaleRead = resolve;
+          });
+        }
+      }
+    });
+
+    const settledPayloads = [];
+    try {
+      const unsubSettled = env.core.on('floor_settled', (p) => settledPayloads.push(toPlain(p)));
+
+      // Process floor 1 in Chat A first
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
+      await env.flushQueue();
+      assert.equal(metaA.variables.stat_data['主角']['金钱'], 140);
+
+      // Arm 450ms tailRecoverTimer in Chat A AND start an in-flight MESSAGE_EDITED paused at getChatMessages
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STOPPED);
+      assert.ok([...env.activeTimerMeta.values()].some((m) => m.ms === 450));
+
+      chatA[1].message = "<UpdateVariable>_.add('主角.金钱', 500);</UpdateVariable>";
+      armGate = true;
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_EDITED, 1);
+      // Wait briefly until onGetChatMessages pauses inside Chat A's queued task
+      for (let i = 0; i < 20 && !releaseStaleRead; i++) await sleep(5);
+      assert.equal(typeof releaseStaleRead, 'function', 'expected in-flight task to pause on gate');
+
+      // Switch to Chat B while both timer and async task are pending
+      const statB = createStandardInitialStat();
+      statB['环境']['地点'] = '北境要塞';
+      statB['主角']['金钱'] = 10;
+      const chatB = [
+        { is_user: false, message: '会话B开场', swipe_id: 0, variables: [{ stat_data: statB }] }
+      ];
+      const metaB = { variables: {} };
+      const settledCountBeforeSwitch = settledPayloads.length;
+
+      env.switchChat({ chat: chatB, chatMetadata: metaB, chatId: 'race-chat-b' });
+      env.emitTavernEvent(env.tavernEvents.CHAT_CHANGED);
+
+      // 450ms recovery timer must be cleared immediately on CHAT_CHANGED
+      assert.equal([...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 0);
+
+      // Release Chat A's stalled async read and wait past 450ms
+      releaseStaleRead();
+      await env.flushQueue();
+      await sleep(500);
+      await env.flushQueue();
+
+      assert.equal(metaB.variables.stat_data['环境']['地点'], '北境要塞');
+      assert.equal(metaB.variables.stat_data['主角']['金钱'], 10);
+      assert.equal(settledPayloads.length, settledCountBeforeSwitch, 'stale Chat A must not emit floor_settled into Chat B');
+      unsubSettled();
+    } finally {
+      if (releaseStaleRead) releaseStaleRead();
+      env.dispose();
+    }
+  });
+
+  it('skips dryRun, deduplicates repeated recovery timers, and honors the 150ms lastDeletedTs regenerate window', async () => {
+    const chat = [
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      },
+      {
+        is_user: false,
+        message: "<UpdateVariable>_.add('主角.金钱', 20);</UpdateVariable>",
+        swipe_id: 0,
+        variables: [{}]
+      }
+    ];
+    const env = createCoreSandbox({ chat });
+    const pruned = [];
+    try {
+      const unsub = env.core.on('floor_pruned', (p) => pruned.push(toPlain(p)));
+
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
+      await env.flushQueue();
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 100);
+
+      // 1) dryRun=true must be skipped completely
+      const prunedBeforeDry = pruned.length;
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, true);
+      await env.flushQueue();
+      assert.equal(pruned.length, prunedBeforeDry);
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 100);
+      assert.equal([...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 0);
+
+      // 2) Repeated GENERATION_STARTED + GENERATION_STOPPED must not stack multiple 450ms timers
+      for (let i = 0; i < 3; i++) {
+        env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
+        env.emitTavernEvent(env.tavernEvents.GENERATION_STOPPED);
+      }
+      assert.equal([...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 1);
+      // Wait for recovery to settle back to floor 2 (100)
+      await sleep(520);
+      await env.flushQueue();
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 100);
+
+      // 3) 150ms lastDeletedTs window: delete floor 2 then immediately fire regenerate -> keep_latest (floor 1 = 80, no double rollback)
+      chat.pop();
+      env.emitTavernEvent(env.tavernEvents.MESSAGE_DELETED);
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'regenerate', {}, false);
+      await env.flushQueue();
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+
+      // Outside 150ms window: fire regenerate again with floor 1 still present -> rollback to floor 0 (50)
+      await sleep(180);
+      env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'regenerate', {}, false);
+      await env.flushQueue();
+      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 50);
+      unsub();
+    } finally {
+      env.dispose();
+    }
+  });
+});
+
