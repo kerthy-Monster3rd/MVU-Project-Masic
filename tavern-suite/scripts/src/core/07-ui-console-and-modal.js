@@ -237,10 +237,19 @@
     modeZone.append(modeLbl, actNote, modeRow);
     statusCard.appendChild(modeZone);
 
-    if (activeChatOverrideKeys.size > 0) {
+    const chatPackLocked = isChatRulePackLocked();
+    if (activeChatOverrideKeys.size > 0 || chatPackLocked) {
       const ovNote = hostDoc.createElement('div');
       ovNote.style.cssText = 'font-size:11px;color:var(--cyan);';
-      ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定 ${activeChatOverrideKeys.size} 项专属规则（仅本对话生效）`;
+      if (chatPackLocked && activeChatOverrideKeys.size > 0) {
+        const rpDiagTop = getRulePackDiagnostics();
+        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定规则包「${rpDiagTop.activeLabel || rpDiagTop.activeId}」及 ${activeChatOverrideKeys.size} 项专属规则（仅本对话生效）`;
+      } else if (chatPackLocked) {
+        const rpDiagTop = getRulePackDiagnostics();
+        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定规则包「${rpDiagTop.activeLabel || rpDiagTop.activeId}」（仅本对话生效）`;
+      } else {
+        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定 ${activeChatOverrideKeys.size} 项专属规则（仅本对话生效）`;
+      }
       statusCard.appendChild(ovNote);
     }
     const ctxLenCheck = getSTContext();
@@ -511,8 +520,50 @@
           <span class="guide-k">六类尾标</span><span class="guide-v"><b>(护盾)</b> 外层吸伤 · <b>(载具)</b> 外甲耐久 · <b>(战时)</b> 脱战即清 · <b>(负面)</b> 长休可清 · <b>(永久)</b> 常驻不消 · <b>(底线)</b> 归零强制失控退场。</span>
         </div>
       `,
-      ctrlSummary: '🎛️ 快捷调节 · 6 项自动结算开关、锁血保底与升级奖励',
+      ctrlSummary: '🎛️ 快捷调节 · 题材规则包、6 项自动结算开关、锁血保底与升级奖励',
       buildCtrl(box, refreshPills) {
+        const rpDiag = getRulePackDiagnostics();
+        const rpRow = hostDoc.createElement('div'); rpRow.className = 'opt-row';
+        const rpInfo = hostDoc.createElement('div'); rpInfo.className = 'opt-info';
+        const rpLbl = hostDoc.createElement('span'); rpLbl.className = 'opt-lbl';
+        rpLbl.textContent = rpDiag.chatLocked ? '题材规则包 🔒本卡锁定' : '题材规则包';
+        const rpSub = hostDoc.createElement('span'); rpSub.className = 'opt-sub';
+        let rpSubText = `当前：${rpDiag.activeLabel || rpDiag.activeId} (${rpDiag.activeId}${rpDiag.activeVersion ? ' · v' + rpDiag.activeVersion : ''})`;
+        if (rpDiag.chatRequestedId && !rpDiag.chatLocked) {
+          rpSubText += ` · 本卡请求「${rpDiag.chatRequestedId}」未注册，已回退`;
+        }
+        rpSub.textContent = rpSubText;
+        rpInfo.append(rpLbl, rpSub);
+        const rpSel = hostDoc.createElement('select');
+        rpSel.className = 'inp';
+        rpSel.setAttribute('data-mvu-role', 'rulepack-select');
+        rpSel.style.cssText = 'width:auto;max-width:190px;flex-shrink:0;';
+        for (const p of listRulePacks()) {
+          const opt = hostDoc.createElement('option');
+          opt.value = p.id;
+          opt.textContent = `${p.label || p.id} (${p.id})`;
+          if (p.id === rpDiag.activeId) opt.selected = true;
+          rpSel.appendChild(opt);
+        }
+        rpSel.value = rpDiag.activeId;
+        if (rpDiag.chatLocked) {
+          rpSel.disabled = true;
+          rpSel.title = '由当前角色卡专属设定锁定';
+        } else {
+          rpSel.addEventListener('change', () => {
+            const nextId = rpSel.value;
+            if (setActiveRulePack(nextId)) {
+              const cur = getActiveRulePack();
+              notify('success', `已切换题材规则包：${cur?.label || nextId}`);
+              updateFabBadge();
+              renderModal();
+            } else {
+              rpSel.value = getRulePackDiagnostics().activeId;
+            }
+          });
+        }
+        rpRow.append(rpInfo, rpSel);
+        box.appendChild(rpRow);
         appendCoreToggle(box, 'autoLevelUp', '经验达标自动升级', '经验满自动升级、增长血蓝上限并按下方配置发放成长道具', refreshPills);
         appendCoreToggle(box, 'autoCombatClose', '敌方清零自动结束战斗', '所有敌方 HP 归零后自动清空战场、清除战时 Buff 并回写友方血量', refreshPills);
         appendCoreToggle(box, 'autoSwarmState', '敌群半血自动切换「崩溃」', '集群敌人生命值降至 50% 及以下时自动解除围攻加成', refreshPills);
