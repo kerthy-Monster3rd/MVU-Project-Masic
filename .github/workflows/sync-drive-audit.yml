@@ -7,45 +7,20 @@ concurrency:
   group: sync-audit
   cancel-in-progress: true
 jobs:
-  sync:
+  ci:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Run CI Gate and pack audit snapshot
+      - name: Run CI Gate
         env:
-          WEBHOOK_URL: ${{ secrets.GDRIVE_WEBHOOK_URL }}
-          SYNC_SECRET: ${{ secrets.GDRIVE_SYNC_SECRET }}
-          REPO_NAME: ${{ github.event.repository.name }}
-          BASE_BRANCH: ${{ github.event.repository.default_branch }}
-          BRANCH_NAME: ${{ github.ref_name }}
-          COMMIT_SHA: ${{ github.sha }}
+          CI_META_PATH: ${{ runner.temp }}/ci_meta.json
         run: |
           node <<'EOF'
           const fs = require("fs");
           const path = require("path");
-          const { execFileSync, spawnSync } = require("child_process");
+          const { spawnSync } = require("child_process");
 
-          const E = process.env;
-          const git = (a, o) => execFileSync("git", a, { encoding: "utf8", ...o });
-          const esc = s => String(s || "(none)").replace(/(^|\n)(~{5,})/g, "$1\\$2");
-          const blk = (t, b, l = "text") => `## ${t}\n~~~~~${l}\n${esc(b)}\n~~~~~\n\n`;
-          const cap = (s, n = 307200) => s.length > n ? s.slice(0, n) + "\n[TRUNCATED]" : s;
-
-          const WHITELIST = ["GEMINI.md", "CONTRACTS.md", "ART_DIRECTION.md"];
-          const GEN_BUNDLES = new Set([
-            "theater-workshop/01-combat-bundle.js",
-            "theater-workshop/02-paint-engine-bundle.js",
-            "theater-workshop/03-noncombat-theater-bundle.js",
-            "theater-workshop/04-paint-frontend-bundle.js"
-          ]);
-          const EXCL = [
-            ".", ":!dist/", ":!*/dist/", ":!scratch/", ":!*/scratch/",
-            ...[...GEN_BUNDLES].map(p => `:!${p}`),
-            ":!*package-lock.json", ":!*yarn.lock", ":!*pnpm-lock.yaml", ":!*.lock", ":!*.min.*", ":!*.map"
-          ];
-
+          const cap = (s, n = 4000) => s.length > n ? s.slice(0, n) + "\n[TRUNCATED]" : s;
           const checks = [];
           const runCmd = (name, cmd, args) => {
             const t0 = Date.now();
@@ -89,7 +64,6 @@ jobs:
           }
 
           // 3. Large JSON parse and entry-count checks (GEMINI.md §5)
-          const jsonSummary = [];
           const jsonFiles = [
             ...listFiles("tavern-suite/worldbook", [".json"]),
             ...listFiles("tavern-suite/regex", [".json"]),
@@ -108,8 +82,6 @@ jobs:
                 else if (Array.isArray(data.prompts)) meta = `prompts(${data.prompts.length})`;
                 else meta = `keys(${Object.keys(data).length})`;
               }
-              const kb = (Buffer.byteLength(raw, "utf8") / 1024).toFixed(1);
-              jsonSummary.push(`${jf} | ${kb}KB | ${meta}`);
               checks.push({ name: `json ${jf}`, ok: true, status: 0, ms: Date.now() - t0, out: meta });
             } catch (err) {
               checks.push({ name: `json ${jf}`, ok: false, status: 1, ms: Date.now() - t0, out: String(err) });
@@ -123,9 +95,10 @@ jobs:
           }
 
           const failedChecks = checks.filter(c => !c.ok);
-          const ciBadge = failedChecks.length === 0
-            ? `PASS (${checks.length}/${checks.length})`
-            : `FAIL (${failedChecks.length}/${checks.length} failed)`;
+          const ciFail = failedChecks.length > 0;
+          const ciStatus = ciFail
+            ? `FAIL (${failedChecks.length}/${checks.length} failed)`
+            : `PASS (${checks.length}/${checks.length})`;
 
           const ciLines = checks.map(c => {
             const head = `[${c.ok ? "PASS" : "FAIL"}] ${c.name} (${c.ms}ms)`;
@@ -135,9 +108,167 @@ jobs:
           if (testFiles.length === 0) {
             ciLines.push("[INFO] tests/*.test.{js,mjs} not found (no runtime unit tests yet)");
           }
-          const ciReport = ciLines.join("\n");
+          const ciOut = ciLines.join("\n");
+          const ciSummary = ciStatus;
 
-          // 5. Auto REPO_MAP (full codebase skeleton for __DOCS.md)
+          const metaPath = process.env.CI_META_PATH;
+          fs.mkdirSync(path.dirname(metaPath), { recursive: true });
+          fs.writeFileSync(metaPath, JSON.stringify({ ciFail, ciStatus, ciSummary, ciOut }, null, 2), "utf8");
+
+          console.log(`CI Gate: ${ciStatus}`);
+          console.log(ciOut);
+          if (ciFail) {
+            process.exit(1);
+          }
+          EOF
+      - name: Upload CI metadata artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-meta
+          path: ${{ runner.temp }}/ci_meta.json
+          if-no-files-found: ignore
+          retention-days: 1
+
+  sync:
+    needs: ci
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download CI metadata artifact
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: ci-meta
+          path: ${{ runner.temp }}/ci-meta
+      - name: Pack read-only audit snapshot and upload to Drive
+        env:
+          WEBHOOK_URL: ${{ secrets.GDRIVE_WEBHOOK_URL }}
+          SYNC_SECRET: ${{ secrets.GDRIVE_SYNC_SECRET }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          CI_RESULT: ${{ needs.ci.result }}
+          CI_META_PATH: ${{ runner.temp }}/ci-meta/ci_meta.json
+        run: |
+          node <<'EOF'
+          const fs = require("fs");
+          const path = require("path");
+          const { execFileSync } = require("child_process");
+
+          const E = process.env;
+          const git = (a, o) => execFileSync("git", a, { encoding: "utf8", ...o });
+          const esc = s => String(s || "(none)").replace(/(^|\n)(~{5,})/g, "$1\\$2");
+          const blk = (t, b, l = "text") => `## ${t}\n~~~~~${l}\n${esc(b)}\n~~~~~\n\n`;
+          const cap = (s, n = 307200) => s.length > n ? s.slice(0, n) + "\n[TRUNCATED]" : s;
+
+          // 1. Load CI metadata artifact (pure read-only)
+          let ciFail = E.CI_RESULT !== "success";
+          let ciStatus = ciFail ? `FAIL (ci job: ${E.CI_RESULT || "unknown"})` : "PASS";
+          let ciOut = "";
+          if (E.CI_META_PATH && fs.existsSync(E.CI_META_PATH)) {
+            try {
+              const meta = JSON.parse(fs.readFileSync(E.CI_META_PATH, "utf8"));
+              if (meta && typeof meta === "object" && typeof meta.ciFail === "boolean" && typeof meta.ciStatus === "string") {
+                ciFail = meta.ciFail || E.CI_RESULT !== "success";
+                ciStatus = ciFail && !/^FAIL\b/.test(meta.ciStatus)
+                  ? `FAIL (${meta.ciStatus}; job=${E.CI_RESULT || "unknown"})`
+                  : meta.ciStatus;
+                ciOut = typeof meta.ciOut === "string" && meta.ciOut.trim()
+                  ? meta.ciOut
+                  : (typeof meta.ciSummary === "string" ? meta.ciSummary : ciStatus);
+              } else {
+                ciFail = true;
+                ciStatus = "FAIL (ci_meta.json invalid)";
+                ciOut = "[FAIL] ci_meta.json missing required fields (ciFail/ciStatus)";
+              }
+            } catch (err) {
+              ciFail = true;
+              ciStatus = "FAIL (ci_meta.json parse error)";
+              ciOut = `[FAIL] Failed to parse ci_meta.json: ${String(err)}`;
+            }
+          } else {
+            ciFail = true;
+            ciStatus = `FAIL (ci_meta.json missing; job=${E.CI_RESULT || "unknown"})`;
+            ciOut = "[FAIL] ci_meta.json artifact missing from ci job";
+          }
+
+          // 2. Whitelist & dynamic generated-bundle exclusion (read-only manifest parse)
+          const WHITELIST = ["GEMINI.md", "CONTRACTS.md", "ART_DIRECTION.md"];
+          const GEN_BUNDLES = new Set([
+            "theater-workshop/01-combat-bundle.js",
+            "theater-workshop/02-paint-engine-bundle.js",
+            "theater-workshop/03-noncombat-theater-bundle.js",
+            "theater-workshop/04-paint-frontend-bundle.js"
+          ]);
+          const scriptsSrcDir = "tavern-suite/scripts/src";
+          if (fs.existsSync(scriptsSrcDir)) {
+            for (const ent of fs.readdirSync(scriptsSrcDir, { withFileTypes: true })) {
+              if (!ent.isDirectory()) continue;
+              const manifestPath = path.join(scriptsSrcDir, ent.name, "_manifest.json");
+              if (!fs.existsSync(manifestPath)) continue;
+              try {
+                const mf = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+                if (mf && typeof mf.scriptBase === "string") {
+                  const baseName = mf.scriptBase.trim();
+                  if (baseName && !/[\/\\]|\.\./.test(baseName)) {
+                    GEN_BUNDLES.add(`${scriptsSrcDir}/${baseName}.js`);
+                  }
+                }
+              } catch {}
+            }
+          }
+          const EXCL = [
+            ".", ":!dist/", ":!*/dist/", ":!scratch/", ":!*/scratch/",
+            ...[...GEN_BUNDLES].map(p => `:!${p}`),
+            ":!*package-lock.json", ":!*yarn.lock", ":!*pnpm-lock.yaml", ":!*.lock", ":!*.min.*", ":!*.map"
+          ];
+
+          const listFiles = (dir, exts) => {
+            if (!fs.existsSync(dir)) return [];
+            const res = [];
+            const walk = cur => {
+              for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+                if (ent.name === ".git" || ent.name === "node_modules" || ent.name === "dist" || ent.name === "scratch") continue;
+                const full = path.join(cur, ent.name);
+                if (ent.isDirectory()) walk(full);
+                else if (exts.some(ext => ent.name.endsWith(ext))) res.push(full.split(path.sep).join("/"));
+              }
+            };
+            walk(dir);
+            return res.sort();
+          };
+
+          // 3. Pure read-only Large JSON inventory & AUTO REPO_MAP
+          const jsonSummary = [];
+          const jsonFiles = [
+            ...listFiles("tavern-suite/worldbook", [".json"]),
+            ...listFiles("tavern-suite/regex", [".json"]),
+            ...listFiles("tavern-suite/preset", [".json"])
+          ];
+          for (const jf of jsonFiles) {
+            try {
+              const raw = fs.readFileSync(jf, "utf8");
+              const data = JSON.parse(raw);
+              let meta = "object";
+              if (Array.isArray(data)) meta = `array(${data.length})`;
+              else if (data && typeof data === "object") {
+                if (Array.isArray(data.entries)) meta = `entries(${data.entries.length})`;
+                else if (data.entries && typeof data.entries === "object") meta = `entries(${Object.keys(data.entries).length})`;
+                else if (Array.isArray(data.prompts)) meta = `prompts(${data.prompts.length})`;
+                else meta = `keys(${Object.keys(data).length})`;
+              }
+              const kb = (Buffer.byteLength(raw, "utf8") / 1024).toFixed(1);
+              jsonSummary.push(`${jf} | ${kb}KB | ${meta}`);
+            } catch (err) {
+              jsonSummary.push(`${jf} | [JSON_ERROR] ${String(err)}`);
+            }
+          }
+
           const scanCode = filePath => {
             const text = fs.readFileSync(filePath, "utf8");
             const lines = text.split(/\r?\n/).length;
@@ -165,7 +296,7 @@ jobs:
             ...listFiles("theater-workshop", [".js", ".mjs"]),
             ...listFiles("tavern-suite/scripts/src", [".js", ".mjs"]),
             ...listFiles("tools", [".js", ".mjs"]),
-            ...testFiles
+            ...listFiles("tests", [".mjs", ".js"])
           ])];
           const totalSrcLines = codeFiles
             .filter(f => !GEN_BUNDLES.has(f))
@@ -181,19 +312,28 @@ jobs:
             ...(jsonSummary.length ? jsonSummary.map(s => `- ${s}`) : ["- (none)"])
           ].join("\n");
 
-          // 6. Pack snapshots and upload to Drive BEFORE failing CI
+          // 4. Pack snapshots with stale-base & CI failure markers and upload to Drive
           const big = { maxBuffer: 20 * 1024 * 1024 };
           const h = ["show", "-m", "--first-parent"];
           const base = `origin/${E.BASE_BRANCH}`;
+          const isFeature = E.BRANCH_NAME !== E.BASE_BRANCH;
           let baseSha = "(unknown)";
+          let mainSha = "(unknown)";
           try { baseSha = git(["merge-base", base, "HEAD"]).trim().slice(0, 7); } catch {}
+          try { mainSha = git(["rev-parse", "--short=7", base]).trim(); } catch {}
+          const staleBase = isFeature && (baseSha === "(unknown)" || mainSha === "(unknown)" || baseSha !== mainSha);
+          const baseLine = isFeature
+            ? `- Base: ${baseSha} (Main: ${mainSha})${staleBase ? " [STALE_BASE]" : ""}`
+            : `- Base: ${baseSha}`;
+          const ciLine = `- CI: ${ciStatus}${ciFail ? " [CI_FAILED]" : ""}`;
+
           const hdr = [
             "# Audit Snapshot",
             `- Repo: ${E.REPO_NAME}`,
             `- Branch: ${E.BRANCH_NAME}`,
-            `- Base: ${baseSha}`,
+            baseLine,
             `- Commit: ${E.COMMIT_SHA.slice(0, 7)}`,
-            `- CI: ${ciBadge}`,
+            ciLine,
             `- Synced: ${new Date().toISOString()}`,
             ""
           ].join("\n") + "\n";
@@ -204,15 +344,16 @@ jobs:
 
           const files = [{
             name: `${E.REPO_NAME}__DOCS.md`,
-            content: hdr + blk("CI Gate", ciReport) + blk("AUTO REPO_MAP", cap(repoMap, 80000)) + (docs || "(Empty whitelist)")
+            content: hdr + blk("CI Gate", ciOut) + blk("AUTO REPO_MAP", cap(repoMap, 80000)) + (docs || "(Empty whitelist)")
           }];
 
-          if (E.BRANCH_NAME !== E.BASE_BRANCH) {
+          if (isFeature) {
             files.unshift({
               name: `${E.REPO_NAME}__DIFF.md`,
               content: hdr
-                + blk("CI Gate", ciReport)
+                + blk("CI Gate", ciOut)
                 + blk("Commits", git(["log", "--format=%h %p %s", `${base}..HEAD`]))
+                + blk("Changed Files", git(["diff", "--name-status", `${base}...HEAD`]))
                 + blk("Head Stat", git([...h, "--format=%h %p %s", "--stat", "HEAD"]))
                 + blk("Head Diff", cap(git([...h, "--format=", "HEAD", "--", ...EXCL], big)), "diff")
                 + blk("Diff Stat", git(["diff", "--stat", `${base}...HEAD`]))
@@ -231,10 +372,10 @@ jobs:
               let d;
               try { d = JSON.parse(t); } catch { throw new Error(`HTTP ${r.status}: ${t.slice(0, 200)}`); }
               if (!d.ok) throw new Error("GAS: " + d.error);
-              console.log(`Synced files: ${d.count} | Branch: ${E.BRANCH_NAME} | Commit: ${E.COMMIT_SHA.slice(0, 7)} | CI: ${ciBadge}`);
-              if (failedChecks.length > 0) {
-                console.error("CI Gate failed (snapshot uploaded to Drive for mobile audit):");
-                console.error(ciReport);
+              console.log(`Synced files: ${d.count} | Branch: ${E.BRANCH_NAME} | Commit: ${E.COMMIT_SHA.slice(0, 7)} | CI: ${ciStatus}`);
+              if (ciFail) {
+                console.error("CI Gate failed (snapshot uploaded to Drive with [CI_FAILED] for mobile audit):");
+                console.error(ciOut);
                 process.exit(1);
               }
             })
