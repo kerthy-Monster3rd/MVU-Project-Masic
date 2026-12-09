@@ -46,6 +46,7 @@
   - 角色志代理：`getRosterNames()`、`saveChar(rawText, options?)`、`registerRosterProvider(provider)`
   - 套件配置与备份：`exportSuiteConfig(opts?)`、`importSuiteConfig(rawJsonText)`、`registerBackupKey(storageKey, spec?)`
   - 终端与扩展注册：`openTerminal(mode?)`、`registerTerminalAction(id, cfgOrLabel, fn?, opts?)`、`registerCommand(name, fn)`、`registerSanitizer(id, fn)`、`registerExpCurve(curveArray)`、`registerInitTemplate(id, label, templateObj)`、`registerLevelUpHandler(fn)`
+  - 题材规则包注册中心：`registerRulePack(packDef)`、`unregisterRulePack(packId)`、`setActiveRulePack(packId, opts?)`、`getActiveRulePack()`、`listRulePacks()`（内置只读默认包 `d20_fantasy`，支持配置项含 `autoSyncPB` / `autoDefaultEquipFill` / `autoEnemyZeroPrune` / `autoProtagonistZeroDown` / `autoBaselineCollapse` / `autoRestFormula` / `defaultRoleTitle`）
   - 内部事件总线：`on(evt, fn)`、`emit(evt, payload)`
 
 ### 1.2 `__MVU_RENDER__`（独立像素渲染引擎）
@@ -186,6 +187,7 @@
 | `roster_changed` | 角色志经 `saveChar` 更新后触发 |
 | `char_cards_extracted` | **异步事件**（`emitCoreEventAsync`，监听器按注册顺序依次 `await`，返回值汇总为数组）。`core` 从 `<character>` 标签抽取角色卡后触发，驱动 `atlas` 自动建档/覆写。Payload：`{ cards: string[], floorId, skipWbSync: boolean, ts }`；`atlas` 监听器返回 `{ changed: boolean }`，`core` 以 `r === true` 或 `r.changed` 判定是否有变更。无监听器时 `core` 回退直调 `__MVU_MAP_ATLAS__.saveChar(rawCard, { skipWbSync, floorId })` |
 | `wb_sync_requested` | **异步事件**（`emitCoreEventAsync`）。`core` 请求同步专属世界书（每轮定稿自动同步或终端“立即强制同步世界书”）时触发，驱动 `atlas.syncWorldbook`。Payload：`{ forceAll: boolean, silent: boolean, ts }`；`atlas` 监听器返回同步结果。无监听器时 `core` 回退直调 `__MVU_MAP_ATLAS__.syncWorldbook(forceAll, silent)`；两者皆缺失时终端提示“未启用地图与角色志扩展脚本” |
+| `rule_pack_changed` | 切换激活题材规则包（`setActiveRulePack` 成功）或卸载当前激活规则包自动回退 `d20_fantasy` 时触发。Payload：`{ prevId: string, packId: string, pack: RulePackSnapshot }` |
 
 ---
 
@@ -203,7 +205,7 @@
 
 | 存储键 | 归属模块 | 说明 |
 | --- | --- | --- |
-| `SIMPLE_MVU_V5_PREFS` / `SIMPLE_MVU_V5_FAB_POS` | `core` | 核心状态引擎偏好与浮球位置 |
+| `SIMPLE_MVU_V5_PREFS` / `SIMPLE_MVU_V5_FAB_POS` | `core` | 核心状态引擎偏好与浮球位置；复用本键持久化 `activeRulePackId`（缺失或指向未注册 ID 时静默回退 `d20_fantasy`）及显式规则覆写 `userRuleOverrides`（生效优先级：`DEFAULT_CONFIG < activeRulePack.config < 单聊/显式覆盖`） |
 | `MVU_RENDER_V1_PREFS` / `MVU_RENDER_V1_CUSTOM_RULES` / `MVU_RENDER_V1_FAB_POS` | `render`（`core` 套件备份读取） | 渲染开关/深度/主题偏好、自定义正则规则、控制台浮球位置 |
 | `MVU_ATLAS_V1_UI_PREFS` / `MVU_ATLAS_V1_FAB_POS` | `atlas`（`core` 套件备份读取） | 地图与角色志 UI 偏好与浮球位置 |
 | `MVU_SUBAPI_V1_FAB_POS` | `subapi` | 副 API 浮球位置 |

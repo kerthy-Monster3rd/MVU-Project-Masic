@@ -583,9 +583,9 @@
       const n = Number(raw);
       return Number.isFinite(n) ? n : fallback;
     };
-    const vmPbMatch = String((vmRoleKey ? p[vmRoleKey] : '') || '').match(RE_PB);
+    const vmPbMatch = CONFIG.autoSyncPB ? String((vmRoleKey ? p[vmRoleKey] : '') || '').match(RE_PB) : null;
     const pb = '熟练加值' in p
-      ? parseFiniteNum(p['熟练加值'], curRow.pb)
+      ? parseFiniteNum(p['熟练加值'], CONFIG.autoSyncPB ? curRow.pb : 0)
       : (vmPbMatch ? parseFiniteNum(vmPbMatch[1], 0) : 0);
     const calcM = (v) => Math.floor((parseFiniteNum(v, 10) - 10) / 2);
     const mods = {
@@ -808,17 +808,22 @@
       return () => customSanitizers.delete(sid);
     },
     registerExpCurve(curveArray) {
-      if (!Array.isArray(curveArray) || curveArray.length === 0) {
-        EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
-        return true;
-      }
-      const cleaned = curveArray
-        .filter(r => r && typeof r === 'object' && Number.isFinite(Number(r.lvl)) && Number.isFinite(Number(r.exp)))
-        .map(r => ({ lvl: Math.max(1, Math.floor(Number(r.lvl))), exp: Math.max(0, Number(r.exp)), pb: Math.max(0, Math.floor(Number(r.pb ?? 2))) }))
-        .sort((a, b) => a.lvl - b.lvl);
-      if (cleaned.length === 0) return false;
-      EXP_THRESHOLDS = cleaned;
-      return true;
+      return setCustomExpCurve(curveArray);
+    },
+    registerRulePack(packDef) {
+      return registerRulePack(packDef);
+    },
+    unregisterRulePack(packId) {
+      return unregisterRulePack(packId);
+    },
+    setActiveRulePack(packId, opts = {}) {
+      return setActiveRulePack(packId, opts);
+    },
+    getActiveRulePack() {
+      return getActiveRulePack();
+    },
+    listRulePacks() {
+      return listRulePacks();
     },
     registerInitTemplate(id, label, templateObj) {
       const tid = String(id || '').trim();
