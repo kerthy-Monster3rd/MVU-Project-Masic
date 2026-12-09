@@ -88,7 +88,13 @@ function assertSafeModuleName(name, context) {
   if (typeof name !== 'string' || !name.trim()) {
     throw new Error(`Invalid empty module name in ${context}`);
   }
-  if (name.includes('/') || name.includes('\\') || name.includes('..')) {
+  if (
+    name === '.' ||
+    name.includes('/') ||
+    name.includes('\\') ||
+    name.includes('..') ||
+    path.isAbsolute(name)
+  ) {
     throw new Error(`Unsafe module name "${name}" in ${context}`);
   }
 }
@@ -113,9 +119,9 @@ function detectEol(text) {
   return text.includes('\r\n') ? '\r\n' : '\n';
 }
 
-function unpackBundle(entry) {
-  const bundlePath = path.join(REPO_ROOT, entry.bundleFile);
-  const srcDirPath = path.join(REPO_ROOT, entry.srcDir);
+function unpackBundle(entry, repoRoot = REPO_ROOT) {
+  const bundlePath = path.join(repoRoot, entry.bundleFile);
+  const srcDirPath = path.join(repoRoot, entry.srcDir);
 
   if (!fs.existsSync(bundlePath)) {
     throw new Error(`Bundle file not found: ${entry.bundleFile}`);
@@ -226,8 +232,8 @@ function unpackBundle(entry) {
   }
 }
 
-function readManifest(entry) {
-  const manifestPath = path.join(REPO_ROOT, entry.srcDir, MANIFEST_FILENAME);
+function readManifest(entry, repoRoot = REPO_ROOT) {
+  const manifestPath = path.join(repoRoot, entry.srcDir, MANIFEST_FILENAME);
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`Manifest not found: ${entry.srcDir}/${MANIFEST_FILENAME}. Run "unpack" first.`);
   }
@@ -255,8 +261,8 @@ function readManifest(entry) {
   return manifest;
 }
 
-function loadAndValidateModuleBodies(entry, manifest) {
-  const srcDirPath = path.join(REPO_ROOT, entry.srcDir);
+function loadAndValidateModuleBodies(entry, manifest, repoRoot = REPO_ROOT) {
+  const srcDirPath = path.join(repoRoot, entry.srcDir);
   const eol = manifest.eol;
   const bodies = [];
   const seenNames = new Set();
@@ -309,15 +315,15 @@ function assembleFromParts(manifest, bodies) {
   );
 }
 
-function packBundle(entry) {
-  const manifest = readManifest(entry);
-  const bodies = loadAndValidateModuleBodies(entry, manifest);
+function packBundle(entry, repoRoot = REPO_ROOT) {
+  const manifest = readManifest(entry, repoRoot);
+  const bodies = loadAndValidateModuleBodies(entry, manifest, repoRoot);
   const assembled = assembleFromParts(manifest, bodies);
 
   validateJsSyntax(assembled, entry.bundleFile);
   verifyMarkersIntegrity(assembled, manifest.modules, entry.bundleFile);
 
-  const bundlePath = path.join(REPO_ROOT, entry.bundleFile);
+  const bundlePath = path.join(repoRoot, entry.bundleFile);
   const outBuf = Buffer.from(assembled, 'utf8');
   fs.writeFileSync(bundlePath, outBuf);
 
@@ -326,14 +332,14 @@ function packBundle(entry) {
   );
 }
 
-function verifyBundle(entry) {
-  const bundlePath = path.join(REPO_ROOT, entry.bundleFile);
+function verifyBundle(entry, repoRoot = REPO_ROOT) {
+  const bundlePath = path.join(repoRoot, entry.bundleFile);
   if (!fs.existsSync(bundlePath)) {
     throw new Error(`Bundle file not found: ${entry.bundleFile}`);
   }
 
-  const manifest = readManifest(entry);
-  const bodies = loadAndValidateModuleBodies(entry, manifest);
+  const manifest = readManifest(entry, repoRoot);
+  const bodies = loadAndValidateModuleBodies(entry, manifest, repoRoot);
   const assembled = assembleFromParts(manifest, bodies);
 
   validateJsSyntax(assembled, entry.bundleFile);
@@ -387,40 +393,40 @@ function selectBundles(filters) {
   return selected;
 }
 
-function cmdUnpack(targets) {
+function cmdUnpack(targets, repoRoot = REPO_ROOT) {
   console.log(`[unpack] Unpacking ${targets.length} theater bundle(s)...`);
   for (const entry of targets) {
-    unpackBundle(entry);
+    unpackBundle(entry, repoRoot);
   }
   console.log('[unpack] Done.');
 }
 
-function cmdPack(targets) {
+function cmdPack(targets, repoRoot = REPO_ROOT) {
   console.log(`[pack] Packing ${targets.length} theater bundle(s)...`);
   for (const entry of targets) {
-    packBundle(entry);
+    packBundle(entry, repoRoot);
   }
   console.log('[pack] Done. All module & bundle checks passed.');
 }
 
-function cmdVerify(targets) {
+function cmdVerify(targets, repoRoot = REPO_ROOT) {
   console.log(`[verify] Verifying ${targets.length} theater bundle(s) (read-only)...`);
   for (const entry of targets) {
-    verifyBundle(entry);
+    verifyBundle(entry, repoRoot);
   }
   console.log('[verify] All checks passed: 100% byte-identical lossless round-trip verified.');
 }
 
-function main() {
-  const cmd = process.argv[2];
-  const filters = process.argv.slice(3);
+function main(argv = process.argv.slice(2), repoRoot = REPO_ROOT) {
+  const cmd = argv[0];
+  const filters = argv.slice(1);
   try {
     if (cmd === 'unpack') {
-      cmdUnpack(selectBundles(filters));
+      cmdUnpack(selectBundles(filters), repoRoot);
     } else if (cmd === 'pack') {
-      cmdPack(selectBundles(filters));
+      cmdPack(selectBundles(filters), repoRoot);
     } else if (cmd === 'verify') {
-      cmdVerify(selectBundles(filters));
+      cmdVerify(selectBundles(filters), repoRoot);
     } else {
       console.error('Usage: node tools/sync-theater.mjs <unpack|pack|verify> [bundle...]');
       process.exit(1);
@@ -431,4 +437,35 @@ function main() {
   }
 }
 
-main();
+export {
+  REPO_ROOT,
+  BUNDLES,
+  MANIFEST_FILENAME,
+  MODULE_MARKER_LINE_RE,
+  sha256,
+  formatMarker,
+  validateJsSyntax,
+  parseJsonStrict,
+  findModuleMarkers,
+  assertSafeModuleName,
+  verifyMarkersIntegrity,
+  detectEol,
+  assembleFromParts,
+  readManifest,
+  loadAndValidateModuleBodies,
+  unpackBundle,
+  packBundle,
+  verifyBundle,
+  selectBundles,
+  cmdUnpack,
+  cmdPack,
+  cmdVerify,
+  main,
+};
+
+const isDirectRun =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectRun) {
+  main();
+}
