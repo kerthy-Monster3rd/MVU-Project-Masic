@@ -1,3 +1,4 @@
+/* ===== MODULE: 01-bootstrap-and-storage.js ===== */
 (function () {
   'use strict';
 
@@ -686,6 +687,7 @@
     } catch (_) {}
   }
 
+/* ===== MODULE: 02-atlas-engine-and-worldbook.js ===== */
   function inferBiome(locName) {
     const s = String(locName || '');
     if (/地铁|地下|隧道|轨道|下水道|矿洞|地牢|密道|地窟/.test(s)) return 'metro';
@@ -1557,6 +1559,7 @@
     return true;
   }
 
+/* ===== MODULE: 03-map-ui-and-events.js ===== */
   function pickFallbackCurrentLoc() {
     const remNodes = Object.values(atlasState.nodes);
     if (remNodes.length === 0) return '';

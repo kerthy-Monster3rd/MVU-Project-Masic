@@ -1,0 +1,9 @@
+{
+  "scriptBase": "script-MVU-HD2D地图与面板扩展-v7.8.36-atlas",
+  "trailingNewline": false,
+  "modules": [
+    "01-bootstrap-and-storage.js",
+    "02-atlas-engine-and-worldbook.js",
+    "03-map-ui-and-events.js"
+  ]
+}
