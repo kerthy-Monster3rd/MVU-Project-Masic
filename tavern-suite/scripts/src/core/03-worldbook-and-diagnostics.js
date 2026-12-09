@@ -336,11 +336,7 @@
     }
     const importTs = Date.now();
     if (restored.includes(PREFS_KEY)) {
-      const reloaded = { ...DEFAULT_CONFIG, ...loadPrefs() };
-      for (const k of Object.keys(DEFAULT_CONFIG)) {
-        userGlobalPrefs[k] = reloaded[k];
-        if (!activeChatOverrideKeys.has(k)) CONFIG[k] = reloaded[k];
-      }
+      reloadPrefsAndRulePackFromStorage({ emitOnChange: true });
       updateFabBadge();
     }
     for (const k of restored) {

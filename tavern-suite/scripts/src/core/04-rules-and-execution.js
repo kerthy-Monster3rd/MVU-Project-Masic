@@ -436,10 +436,31 @@
         const prevProtag = isPlainObj(prevData?.['主角']) ? prevData['主角'] : null;
         const inCombatNow = isPlainObj(data['战斗']) && Object.keys(data['战斗']).length > 0;
         const baselineMeters = getExtraVitalMeters(p).filter(m => m.isBaseline);
+        const baselineHook = getActiveRulePackHook('onBaselineCollapse');
         for (const bm of baselineMeters) {
+          const isCrashed = bm.cur <= 0;
+          if (isCrashed) isDownedThisTurn = true;
+          let handledByBaselineHook = false;
+          if (typeof baselineHook === 'function') {
+            try {
+              handledByBaselineHook = Boolean(baselineHook({
+                stat: data,
+                protagonist: p,
+                meter: { ...bm },
+                isCrashed,
+                prevData,
+                inCombatNow,
+                touchedPaths: touched,
+                config: { ...CONFIG },
+                notify
+              }));
+            } catch (err) {
+              console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.onBaselineCollapse 异常，回退内置逻辑:', err);
+            }
+          }
+          if (handledByBaselineHook) continue;
           const crashKey = `${bm.displayName}归零`;
-          if (bm.cur <= 0) {
-            isDownedThisTurn = true;
+          if (isCrashed) {
             const prevVal = prevProtag && typeof prevProtag[bm.name] === 'number' ? prevProtag[bm.name] : null;
             const justCrashed = (prevVal !== null && prevVal > 0) || inCombatNow;
             if (justCrashed || (isPlainObj(data['状态Buff']) && !(crashKey in data['状态Buff']))) {
@@ -482,6 +503,20 @@
               }));
             } catch (err) {
               console.warn('[SimpleMVU7.8.44-Core] 自定义升级处理器异常:', err);
+            }
+          }
+          if (!handledByCustom) {
+            const levelUpHook = getActiveRulePackHook('onLevelUp');
+            if (typeof levelUpHook === 'function') {
+              try {
+                handledByCustom = Boolean(levelUpHook({
+                  stat: data, protagonist: p, fromLvl: curLvl, toLvl: targetRow.lvl,
+                  gained, targetRow, isDownedThisTurn, touchedPaths: touched, outMeta,
+                  config: { ...CONFIG }, notify
+                }));
+              } catch (err) {
+                console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.onLevelUp 异常，回退内置逻辑:', err);
+              }
             }
           }
           if (!handledByCustom) {
@@ -551,36 +586,60 @@
           if (!Number.isNaN(parsedPb) && parsedPb >= 0) p['熟练加值'] = parsedPb;
         }
       }
-      if (CONFIG.autoCalcDC && isPlainObj(data['属性']) && '异常DC' in p && !(isManualSave && touched.has('主角.异常DC'))) {
-        const a = data['属性'];
-        const resolvePb = (protagObj, matchObj) => {
-          if ('熟练加值' in protagObj) {
-            const rawPb = Number(protagObj['熟练加值']);
-            if (Number.isFinite(rawPb)) return Math.max(0, rawPb);
+      const dcHook = getActiveRulePackHook('computeDC');
+      if (CONFIG.autoCalcDC && '异常DC' in p && !(isManualSave && touched.has('主角.异常DC')) && (isPlainObj(data['属性']) || typeof dcHook === 'function')) {
+        let handledByDcHook = false;
+        if (typeof dcHook === 'function') {
+          try {
+            const res = dcHook({
+              stat: data,
+              protagonist: p,
+              attrs: isPlainObj(data['属性']) ? data['属性'] : {},
+              buffs: isPlainObj(data['状态Buff']) ? data['状态Buff'] : {},
+              prevData,
+              touchedPaths: touched,
+              config: { ...CONFIG },
+              isManualSave
+            });
+            if (typeof res === 'number' && Number.isFinite(res)) {
+              p['异常DC'] = Math.max(0, res);
+              handledByDcHook = true;
+            }
+          } catch (err) {
+            console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.computeDC 异常，回退内置逻辑:', err);
           }
-          if (matchObj) {
-            const mPb = Number(matchObj[1]);
-            if (Number.isFinite(mPb)) return Math.max(0, mPb);
-          }
-          return 0;
-        };
-        const pb = resolvePb(p, pbMatch);
-        const wis = readAttrNum(a, '感知WIS', '感知', 10);
-        const con = readAttrNum(a, '体质CON', '体质', 10);
-        const newDC = 8 + pb + Math.max(Math.floor((wis - 10) / 2), Math.floor((con - 10) / 2));
-        let shouldRecalcDC = !prevData || touched.has('主角.异常DC') || typeof p['异常DC'] !== 'number' || Number.isNaN(p['异常DC']);
-        if (!shouldRecalcDC) {
-          const prevP = isPlainObj(prevData['主角']) ? prevData['主角'] : {};
-          const prevA = isPlainObj(prevData['属性']) ? prevData['属性'] : {};
-          const prevRoleKey = findRoleLevelKey(prevP);
-          const prevPbM = String((prevRoleKey ? prevP[prevRoleKey] : '') || '').match(RE_PB);
-          const prevPb = resolvePb(prevP, prevPbM);
-          const prevWis = readAttrNum(prevA, '感知WIS', '感知', 10);
-          const prevCon = readAttrNum(prevA, '体质CON', '体质', 10);
-          const prevDC = 8 + prevPb + Math.max(Math.floor((prevWis - 10) / 2), Math.floor((prevCon - 10) / 2));
-          if (newDC !== prevDC) shouldRecalcDC = true;
         }
-        if (shouldRecalcDC) p['异常DC'] = newDC;
+        if (!handledByDcHook && isPlainObj(data['属性'])) {
+          const a = data['属性'];
+          const resolvePb = (protagObj, matchObj) => {
+            if ('熟练加值' in protagObj) {
+              const rawPb = Number(protagObj['熟练加值']);
+              if (Number.isFinite(rawPb)) return Math.max(0, rawPb);
+            }
+            if (matchObj) {
+              const mPb = Number(matchObj[1]);
+              if (Number.isFinite(mPb)) return Math.max(0, mPb);
+            }
+            return 0;
+          };
+          const pb = resolvePb(p, pbMatch);
+          const wis = readAttrNum(a, '感知WIS', '感知', 10);
+          const con = readAttrNum(a, '体质CON', '体质', 10);
+          const newDC = 8 + pb + Math.max(Math.floor((wis - 10) / 2), Math.floor((con - 10) / 2));
+          let shouldRecalcDC = !prevData || touched.has('主角.异常DC') || typeof p['异常DC'] !== 'number' || Number.isNaN(p['异常DC']);
+          if (!shouldRecalcDC) {
+            const prevP = isPlainObj(prevData['主角']) ? prevData['主角'] : {};
+            const prevA = isPlainObj(prevData['属性']) ? prevData['属性'] : {};
+            const prevRoleKey = findRoleLevelKey(prevP);
+            const prevPbM = String((prevRoleKey ? prevP[prevRoleKey] : '') || '').match(RE_PB);
+            const prevPb = resolvePb(prevP, prevPbM);
+            const prevWis = readAttrNum(prevA, '感知WIS', '感知', 10);
+            const prevCon = readAttrNum(prevA, '体质CON', '体质', 10);
+            const prevDC = 8 + prevPb + Math.max(Math.floor((prevWis - 10) / 2), Math.floor((prevCon - 10) / 2));
+            if (newDC !== prevDC) shouldRecalcDC = true;
+          }
+          if (shouldRecalcDC) p['异常DC'] = newDC;
+        }
       }
     }
 
@@ -623,52 +682,87 @@
 
     // 5.5 护甲 AC 联动重算（纯函数前后值比对：换穿无 AC 数值衣物回退无甲基准，同时保留非标初始卡自定 AC 基底）
     const acKey = isPlainObj(data['主角']) ? ('护甲等级AC' in data['主角'] ? '护甲等级AC' : ('AC' in data['主角'] ? 'AC' : null)) : null;
-    if (CONFIG.autoCalcAC && acKey && '当前防具' in data['主角'] && !(isManualSave && touched.has(`主角.${acKey}`))) {
+    const acHook = getActiveRulePackHook('computeAC');
+    if (CONFIG.autoCalcAC && acKey && ('当前防具' in data['主角'] || typeof acHook === 'function') && !(isManualSave && touched.has(`主角.${acKey}`))) {
       const curAttrs = isPlainObj(data['属性']) ? data['属性'] : {};
       const curEnemyCores = extractEnemyCores(data, prevData);
-      const prevEnemyCores = extractEnemyCores(prevData);
-      const explicitAC = computeArmorAC(data['主角']['当前防具'], curAttrs, data['状态Buff'], curEnemyCores);
-      const calcFallbackAC = (attrsObj, buffsObj, eCores) => computeArmorAC(CONFIG.defaultArmor, attrsObj, buffsObj, eCores)
-        ?? computeArmorAC('无(基础AC10+敏调)', attrsObj, buffsObj, eCores);
-      const hasPrevArmor = Boolean(prevData && isPlainObj(prevData['主角']) && '当前防具' in prevData['主角']);
-      const prevAttrs = hasPrevArmor && isPlainObj(prevData['属性']) ? prevData['属性'] : {};
-      const prevExplicitAC = hasPrevArmor
-        ? computeArmorAC(prevData['主角']['当前防具'], prevAttrs, prevData['状态Buff'], prevEnemyCores)
-        : null;
-      if (explicitAC !== null) {
-        const prevComparableAC = prevExplicitAC !== null
-          ? prevExplicitAC
-          : (hasPrevArmor ? calcFallbackAC(prevAttrs, prevData['状态Buff'], prevEnemyCores) : null);
-        const shouldRecalcAC = !prevData
-          || touched.has(`主角.${acKey}`)
-          || typeof data['主角'][acKey] !== 'number'
-          || Number.isNaN(data['主角'][acKey])
-          || prevExplicitAC === null
-          || explicitAC !== prevComparableAC;
-        if (shouldRecalcAC) data['主角'][acKey] = explicitAC;
-      } else {
-        const fallbackAC = calcFallbackAC(curAttrs, data['状态Buff'], curEnemyCores);
-        if (fallbackAC !== null) {
-          if (typeof data['主角'][acKey] !== 'number' || Number.isNaN(data['主角'][acKey])) {
-            data['主角'][acKey] = fallbackAC;
-          } else if (hasPrevArmor && prevExplicitAC !== null) {
-            data['主角'][acKey] = fallbackAC;
-          } else if (hasPrevArmor && prevExplicitAC === null) {
-            const prevFallbackAC = calcFallbackAC(prevAttrs, prevData['状态Buff'], prevEnemyCores);
-            if (prevFallbackAC !== null && fallbackAC !== prevFallbackAC) {
-              const prevBaseAC = typeof prevData['主角'][acKey] === 'number' && !Number.isNaN(prevData['主角'][acKey])
-                ? prevData['主角'][acKey]
-                : data['主角'][acKey];
-              data['主角'][acKey] = Math.max(0, prevBaseAC + (fallbackAC - prevFallbackAC));
+      let handledByAcHook = false;
+      if (typeof acHook === 'function') {
+        try {
+          const res = acHook({
+            stat: data,
+            protagonist: data['主角'],
+            armor: data['主角']['当前防具'],
+            attrs: curAttrs,
+            buffs: isPlainObj(data['状态Buff']) ? data['状态Buff'] : {},
+            enemyCores: curEnemyCores,
+            acKey,
+            prevData,
+            touchedPaths: touched,
+            config: { ...CONFIG },
+            isManualSave
+          });
+          if (typeof res === 'number' && Number.isFinite(res)) {
+            data['主角'][acKey] = Math.max(0, res);
+            handledByAcHook = true;
+          }
+        } catch (err) {
+          console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.computeAC 异常，回退内置逻辑:', err);
+        }
+      }
+      if (!handledByAcHook && '当前防具' in data['主角']) {
+        const prevEnemyCores = extractEnemyCores(prevData);
+        const explicitAC = computeArmorAC(data['主角']['当前防具'], curAttrs, data['状态Buff'], curEnemyCores);
+        const calcFallbackAC = (attrsObj, buffsObj, eCores) => computeArmorAC(CONFIG.defaultArmor, attrsObj, buffsObj, eCores)
+          ?? computeArmorAC('无(基础AC10+敏调)', attrsObj, buffsObj, eCores);
+        const hasPrevArmor = Boolean(prevData && isPlainObj(prevData['主角']) && '当前防具' in prevData['主角']);
+        const prevAttrs = hasPrevArmor && isPlainObj(prevData['属性']) ? prevData['属性'] : {};
+        const prevExplicitAC = hasPrevArmor
+          ? computeArmorAC(prevData['主角']['当前防具'], prevAttrs, prevData['状态Buff'], prevEnemyCores)
+          : null;
+        if (explicitAC !== null) {
+          const prevComparableAC = prevExplicitAC !== null
+            ? prevExplicitAC
+            : (hasPrevArmor ? calcFallbackAC(prevAttrs, prevData['状态Buff'], prevEnemyCores) : null);
+          const shouldRecalcAC = !prevData
+            || touched.has(`主角.${acKey}`)
+            || typeof data['主角'][acKey] !== 'number'
+            || Number.isNaN(data['主角'][acKey])
+            || prevExplicitAC === null
+            || explicitAC !== prevComparableAC;
+          if (shouldRecalcAC) data['主角'][acKey] = explicitAC;
+        } else {
+          const fallbackAC = calcFallbackAC(curAttrs, data['状态Buff'], curEnemyCores);
+          if (fallbackAC !== null) {
+            if (typeof data['主角'][acKey] !== 'number' || Number.isNaN(data['主角'][acKey])) {
+              data['主角'][acKey] = fallbackAC;
+            } else if (hasPrevArmor && prevExplicitAC !== null) {
+              data['主角'][acKey] = fallbackAC;
+            } else if (hasPrevArmor && prevExplicitAC === null) {
+              const prevFallbackAC = calcFallbackAC(prevAttrs, prevData['状态Buff'], prevEnemyCores);
+              if (prevFallbackAC !== null && fallbackAC !== prevFallbackAC) {
+                const prevBaseAC = typeof prevData['主角'][acKey] === 'number' && !Number.isNaN(prevData['主角'][acKey])
+                  ? prevData['主角'][acKey]
+                  : data['主角'][acKey];
+                data['主角'][acKey] = Math.max(0, prevBaseAC + (fallbackAC - prevFallbackAC));
+              }
             }
           }
         }
       }
     }
 
-    // 5.8 自定义清洗钩子
-    if (customSanitizers.size > 0) {
-      const hookCtx = { touchedPaths: touched, prevData, outMeta, notify };
+    // 5.8 规则包与自定义清洗钩子
+    const packSanitizeHook = getActiveRulePackHook('onSanitize');
+    if (typeof packSanitizeHook === 'function' || customSanitizers.size > 0) {
+      const hookCtx = { touchedPaths: touched, prevData, outMeta, config: { ...CONFIG }, notify };
+      if (typeof packSanitizeHook === 'function') {
+        try {
+          packSanitizeHook(data, hookCtx);
+        } catch (err) {
+          console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.onSanitize 异常:', err);
+        }
+      }
       for (const [sid, sfn] of customSanitizers.entries()) {
         try { sfn(data, hookCtx); } catch (err) { console.warn('[SimpleMVU7.8.44-Core] 自定义 Sanitizer 异常:', sid, err); }
       }
@@ -830,6 +924,26 @@
     if (!isPlainObj(statObj) || !isPlainObj(statObj['主角'])) return null;
     const p = statObj['主角'];
     const a = isPlainObj(statObj['属性']) ? statObj['属性'] : {};
+    const restHook = getActiveRulePackHook('applyRest');
+    if (typeof restHook === 'function') {
+      try {
+        const hookRes = restHook({
+          stat: statObj,
+          protagonist: p,
+          attrs: a,
+          mode,
+          explicitRoll,
+          seedKey,
+          touchedPaths,
+          restoredAllies,
+          config: { ...CONFIG },
+          notify
+        });
+        if (hookRes !== undefined) return hookRes;
+      } catch (err) {
+        console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.applyRest 异常，回退内置逻辑:', err);
+      }
+    }
     const useConMod = Boolean(CONFIG.autoCalcConHp) && ('体质CON' in a || '体质' in a);
     const rawCon = a['体质CON'] ?? a['体质'];
     const conNum = (rawCon !== undefined && rawCon !== null && rawCon !== '' && Number.isFinite(Number(rawCon))) ? Number(rawCon) : 10;
