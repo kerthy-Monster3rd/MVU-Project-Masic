@@ -223,7 +223,7 @@ jobs:
             }
           }
           const EXCL = [
-            ".", ":!dist/", ":!*/dist/", ":!scratch/", ":!*/scratch/",
+            ".", ":!dist/", ":!*/dist/", ":!tavern-suite/scripts/dist/", ":!scratch/", ":!*/scratch/",
             ...[...GEN_BUNDLES].map(p => `:!${p}`),
             ":!*package-lock.json", ":!*yarn.lock", ":!*pnpm-lock.yaml", ":!*.lock", ":!*.min.*", ":!*.map"
           ];
