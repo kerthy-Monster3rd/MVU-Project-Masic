@@ -127,6 +127,33 @@ test('buildSandboxHtml covers all REPO_MODULES and all extracted inline scripts 
   }
 });
 
+test('sandbox-shell scenario fixtures conform to CONTRACTS fight, character, and core InitVar formats', () => {
+  const html = buildSandboxHtml({ repoRoot: REPO_ROOT });
+  const shellBody = extractScriptBlocks(html).find((s) => s.role === 'sandbox-shell')?.body || '';
+
+  assert.match(shellBody, /类型:\s*战斗\s*\|\s*回合:\s*R01\s*\|\s*先攻:/, 'fight fixture must include standard header line');
+  assert.match(shellBody, /我方动作:.*\[斩击\]/, 'fight fixture must include valid ortho-tagged 我方动作');
+  assert.match(shellBody, /敌方反击:/, 'fight fixture must include 敌方反击');
+  assert.match(shellBody, /我方状态:/, 'fight fixture must include 我方状态');
+  assert.match(shellBody, /敌方状态:/, 'fight fixture must include 敌方状态');
+  assert.match(shellBody, /基线:/, 'fight fixture must include 基线');
+  assert.match(shellBody, /结算:/, 'fight fixture must include 结算');
+
+  assert.match(shellBody, /目标:\s*艾琳\s*\[友方\]/, 'character fixture must include standard 目标: 姓名 [阵营]');
+  assert.match(shellBody, /职业:/, 'character fixture must include 职业');
+  assert.match(shellBody, /面板:/, 'character fixture must include 面板');
+  assert.match(shellBody, /触发词:/, 'character fixture must include 触发词');
+  assert.match(shellBody, /外观气质:/, 'character fixture must include 外观气质');
+  assert.match(shellBody, /性格底色:/, 'character fixture must include 性格底色');
+  assert.match(shellBody, /语言风格:/, 'character fixture must include 语言风格');
+  assert.match(shellBody, /典型台词:/, 'character fixture must include 典型台词');
+  assert.match(shellBody, /人物背景:/, 'character fixture must include 人物背景');
+  assert.match(shellBody, /专长人脉:/, 'character fixture must include 专长人脉');
+
+  assert.ok(shellBody.includes('"生命值"') && shellBody.includes('"最大生命值"'), 'InitVar must use core HP keys');
+  assert.ok(shellBody.includes("_.add('主角.经验值'"), 'UpdateVariable must target 主角.经验值');
+});
+
 test('writeSandboxFile and CLI --out write standalone sandbox HTML to target path', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mvu-sandbox-test-'));
   try {
