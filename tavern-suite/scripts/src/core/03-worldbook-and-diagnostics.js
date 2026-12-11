@@ -211,7 +211,6 @@
         atlas: hostWin.__MVU_MAP_ATLAS__?.version || null,
         subapi: hostWin.__MVU_SUBAPI__?.version || null
       },
-      rulePack: getRulePackDiagnostics(),
       ruleset: rs ? {
         mode: rs.mode,
         inGlobalBook: Boolean(rs.inGlobalBook),
@@ -337,7 +336,7 @@
     }
     const importTs = Date.now();
     if (restored.includes(PREFS_KEY)) {
-      reloadPrefsAndRulePackFromStorage({ emitOnChange: true });
+      reloadPrefsFromStorage();
       updateFabBadge();
     }
     for (const k of restored) {
@@ -357,7 +356,7 @@
     };
   }
 
-  async function installInitVarToWorldbook(overwrite = true, templateObj = STANDARD_INIT_TEMPLATE) {
+  async function installInitVarToWorldbook(overwrite = true, templateObj = {}) {
     const myToken = chatSessionToken;
     try {
       const scope = getChatScopeKey();
@@ -407,7 +406,8 @@
         return { status: 'error', message: '未找到可写世界书，请确认已安装酒馆助手并打开有效对话' };
       }
 
-      const contentStr = JSON.stringify(templateObj || STANDARD_INIT_TEMPLATE, null, 2);
+      const effectiveTpl = isPlainObj(templateObj) ? templateObj : {};
+      const contentStr = JSON.stringify(effectiveTpl, null, 2);
       let actionStatus = 'created';
       const upsert = (list) => {
         const arr = Array.isArray(list) ? list.slice() : [];
@@ -448,7 +448,6 @@
       let initResetOk = false;
       let finalStat = null;
       let finalFloorId = 0;
-      const effectiveTpl = templateObj || STANDARD_INIT_TEMPLATE;
       await enqueueEngineTask(async () => {
         if (!isSessionAlive(myToken)) return;
         chatPurgedForSession = false;

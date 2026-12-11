@@ -7,8 +7,7 @@
     floorList: [],
     originalData: null,
     draftData: null,
-    activeTab: '主角',
-    autoSanitizeOnSave: true,
+    activeTab: '',
     pendingFloorSwitch: null,
     _lastRenderKey: ''
   };
@@ -313,16 +312,12 @@
     const myToken = chatSessionToken;
     const draftSnap = deepClone(uiState.draftData);
     const origSnap = deepClone(uiState.originalData || {});
-    const autoSan = Boolean(uiState.autoSanitizeOnSave);
 
     return enqueueEngineTask(async () => {
       if (!isSessionAlive(myToken)) return;
       const diffs = computeDiffs(origSnap, draftSnap);
       const touched = new Set(diffs.map(d => d.path.join('.')));
-      const manualMeta = { levelUp: null };
-      const nextStat = autoSan
-        ? sanitizeData(deepClone(draftSnap), touched, origSnap, null, null, manualMeta, null, true)
-        : deepClone(draftSnap);
+      const nextStat = sanitizeData(deepClone(draftSnap), touched, origSnap, null, true);
       const curVars = (await getVariables({ type: 'message', message_id: floorId })) || {};
       if (!isSessionAlive(myToken)) return;
 
@@ -332,21 +327,11 @@
         const prevFast = await findLatestStatFast(floorId - 1);
         if (!isSessionAlive(myToken)) return;
         prevFloorStat = isPlainObj(prevFast?.statData) ? prevFast.statData : null;
-        prevFloorLoc = String(prevFloorStat?.['环境']?.['地点'] || '').trim() || null;
+        prevFloorLoc = String(prevFloorStat?.['环境']?.['地点'] ?? prevFloorStat?.['世界']?.['地点'] ?? '').trim() || null;
       }
 
-      let effectiveLevelUp = manualMeta.levelUp;
-      if (!effectiveLevelUp && prevFloorStat && isPlainObj(curVars.__mvu_turn_delta?.levelUp)) {
-        const prevRoleKey = findRoleLevelKey(prevFloorStat['主角']);
-        const nextRoleKey = findRoleLevelKey(nextStat['主角']);
-        const prevLvl = getLevelFromRole(prevRoleKey ? prevFloorStat['主角'][prevRoleKey] : '');
-        const nextLvl = getLevelFromRole(nextRoleKey ? nextStat['主角'][nextRoleKey] : '');
-        if (nextLvl > prevLvl && curVars.__mvu_turn_delta.levelUp.toLvl === nextLvl) {
-          effectiveLevelUp = curVars.__mvu_turn_delta.levelUp;
-        }
-      }
       const nextTurnDelta = (floorId > 0 && prevFloorStat)
-        ? computeTurnDelta(prevFloorStat, nextStat, effectiveLevelUp)
+        ? computeTurnDelta(prevFloorStat, nextStat)
         : null;
 
       const nextVars = { ...curVars, stat_data: nextStat, __mvu_floor_id: floorId };
@@ -586,49 +571,31 @@
   }
 
   function appendAddFieldCard(container, tabName, sectionObj) {
-    if (!isPlainObj(sectionObj) || FIXED_STRUCT_ROOTS.has(tabName)) return;
+    if (!isPlainObj(sectionObj)) return;
     const box = hostDoc.createElement('div');
     box.className = 'card addbox';
     const title = hostDoc.createElement('b');
     title.style.color = 'var(--gold-hi)';
-    title.textContent = tabName === '战斗' ? '＋ 新增参战单位' : `＋ 新增「${tabName}」条目`;
+    title.textContent = `＋ 新增「${tabName}」条目`;
     box.appendChild(title);
 
     const row1 = hostDoc.createElement('div');
     row1.className = 'row';
 
-    let sideSel = null;
-    if (tabName === '战斗') {
-      sideSel = hostDoc.createElement('select');
-      sideSel.className = 'sel compact';
-      ['敌方', '友方'].forEach(s => {
-        const o = hostDoc.createElement('option');
-        o.value = s; o.textContent = s;
-        sideSel.appendChild(o);
-      });
-      row1.appendChild(sideSel);
-    }
-
     const keyInp = hostDoc.createElement('input');
     keyInp.className = 'inp';
     keyInp.style.flex = '1';
-    keyInp.placeholder = tabName === '道具'
-      ? '道具名(简述≤12字)'
-      : (tabName === '战斗' ? '单位名称' : '条目名称（勿含英文 . [ ] 引号）');
+    keyInp.placeholder = '条目名称（勿含英文 . [ ] 引号）';
     row1.appendChild(keyInp);
 
-    const isInv = CONFIG.inventoryKeys.includes(tabName);
-    let typeSel = null;
-    if (!isInv && tabName !== '战斗') {
-      typeSel = hostDoc.createElement('select');
-      typeSel.className = 'sel compact';
-      [['str', '文本'], ['num', '数字']].forEach(([v, lbl]) => {
-        const o = hostDoc.createElement('option');
-        o.value = v; o.textContent = lbl;
-        typeSel.appendChild(o);
-      });
-      row1.appendChild(typeSel);
-    }
+    const typeSel = hostDoc.createElement('select');
+    typeSel.className = 'sel compact';
+    [['str', '文本'], ['num', '数字']].forEach(([v, lbl]) => {
+      const o = hostDoc.createElement('option');
+      o.value = v; o.textContent = lbl;
+      typeSel.appendChild(o);
+    });
+    row1.appendChild(typeSel);
     box.appendChild(row1);
 
     const row2 = hostDoc.createElement('div');
@@ -636,25 +603,11 @@
     const valInp = hostDoc.createElement('input');
     valInp.className = 'inp';
     valInp.style.flex = '1';
-    if (isInv) {
-      valInp.type = 'number';
-      valInp.value = '1';
-      valInp.placeholder = '数量';
-    } else if (tabName === '战斗') {
-      valInp.placeholder = 'HP:20/20 | AC:12 | 动作:攻击(命中+3|1d6+1|vsAC) | 状态:戒备';
-    } else if (tabName === '角色') {
-      valInp.placeholder = '友方 | 平民 | 好感:0 | 状态:在场';
-    } else if (tabName === '状态Buff') {
-      valInp.placeholder = '效果说明 + 标签，如 (负面)/(永久)/(护盾)';
-    } else {
-      valInp.placeholder = '条目内容';
-    }
-    if (typeSel) {
-      typeSel.addEventListener('change', () => {
-        valInp.type = typeSel.value === 'num' ? 'number' : 'text';
-        if (typeSel.value === 'num' && !valInp.value) valInp.value = '0';
-      });
-    }
+    valInp.placeholder = '条目内容';
+    typeSel.addEventListener('change', () => {
+      valInp.type = typeSel.value === 'num' ? 'number' : 'text';
+      if (typeSel.value === 'num' && !valInp.value) valInp.value = '0';
+    });
 
     const addBtn = hostDoc.createElement('button');
     addBtn.className = 'btn gold';
@@ -666,15 +619,7 @@
         notify('warn', '名称不能为空，且不可包含英文 . [ ] 引号或反斜杠');
         return;
       }
-      if (tabName === '战斗') {
-        const side = sideSel.value;
-        if (!isPlainObj(sectionObj[side])) sectionObj[side] = {};
-        sectionObj[side][k] = valInp.value.trim() || 'HP:10/10 | AC:10 | 状态:戒备';
-      } else if (isInv) {
-        const n = Number(valInp.value);
-        if (Number.isNaN(n) || n <= 0) { notify('warn', '道具数量须为大于 0 的数字'); return; }
-        sectionObj[k] = n;
-      } else if (typeSel && typeSel.value === 'num') {
+      if (typeSel.value === 'num') {
         const n = Number(valInp.value);
         if (Number.isNaN(n)) { notify('warn', '请输入有效数字'); return; }
         sectionObj[k] = n;

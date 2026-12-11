@@ -51,8 +51,8 @@
                   ? 'DSL 已关灯但未启用副API脚本，请启用副API或恢复单模'
                   : '请将 MVU 规则世界书绑定至当前角色卡')))));
       mkStep('①', '绑定规则世界书', wbStepOk, wbDesc);
-      mkStep('②', '启用状态账本', hasActiveState, hasActiveState ? '状态账本运行中' : '在下方点「⚔️ 冒险模式」或「📖 剧情模式」一键开局');
-      mkStep('③', '可选双模/外观', hasRender, hasRender ? (hasSubApi ? '渲染与副API已就绪，按需在「⚡ 副API」切双模' : '像素渲染已就绪，直接发消息即可开玩') : '未装像素渲染脚本（纯算术仍可正常运行）');
+      mkStep('②', '启用状态账本', hasActiveState, hasActiveState ? '状态账本运行中' : '在下方点「📦 初始化空账本」或在世界书配置 [InitVar]');
+      mkStep('③', '可选双模/外观', hasRender, hasRender ? (hasSubApi ? '渲染与副API已就绪，按需在「⚡ 副API」切双模' : '像素渲染已就绪，直接发消息即可使用') : '未装像素渲染脚本（核心状态引擎仍可正常运行）');
       qCard.append(qTitle, qList);
       body.appendChild(qCard);
     }
@@ -74,7 +74,7 @@
       it.innerHTML = `<div class="diag-top"><span>${escapeHtml(name)}</span><span class="${ok ? 'diag-ok' : 'diag-warn'}">${escapeHtml(ok ? okTxt : warnTxt)}</span></div><div class="sub-note">${escapeHtml(subTxt)}</div>`;
       diagGrid.appendChild(it);
     };
-    addDiag('实时状态账本', hasActiveState, '● 运行中', '○ 待启用', hasActiveState ? (lastInitVarSource ? `来源：${lastInitVarSource}` : '已读取当前对话状态') : '选择下方模式模板即可启用');
+    addDiag('实时状态账本', hasActiveState, '● 运行中', '○ 待启用', hasActiveState ? (lastInitVarSource ? `来源：${lastInitVarSource}` : '已读取当前对话状态') : '请绑定 [InitVar] 或点击下方初始化');
     if (!rs) {
       addDiag('规则世界书', false, '● 就绪', '○ 检测中', '正在只读检测当前对话绑定的 MVU 规则世界书…');
     } else if (rs.mode === 'no_api') {
@@ -94,7 +94,7 @@
     } else {
       addDiag('规则世界书', false, '● 就绪', '⚠ 开关不齐', `《${rs.sourceBook}》DSL 与单模尾锚开关不一致，请核对单/双模配置`);
     }
-    addDiag('像素渲染引擎', hasRender, '● 已连接', '○ 未启用', hasRender ? 'HD-2D 皮肤、剧场与状态栏就绪' : '纯视觉层，未启用不影响算术');
+    addDiag('像素渲染引擎', hasRender, '● 已连接', '○ 未启用', hasRender ? 'HD-2D 皮肤、剧场与状态栏就绪' : '纯视觉层，未启用不影响状态引擎');
     addDiag('地图与角色志', hasAtlas, '● 已连接', '○ 未启用', hasAtlas ? '探索地图与世界书归档就绪' : '启用后自动绘地图与归档人物');
     addDiag('酒馆助手接口', hasWbApi, '● 正常', '○ 受限', hasWbApi ? '支持读写对话专属世界书' : '未检测到世界书读写接口');
     statusCard.appendChild(diagGrid);
@@ -125,7 +125,7 @@
             await loadFloorIntoEditor(id, { silentInConsole: true });
             if (isSessionAlive(myToken)) notify('success', `已刷新第 ${id} 楼状态`);
           } else if (initVarMissingForChat && !lastInitVarSource) {
-            notify('warn', '本对话尚未启用状态账本，请先在下方点击「⚔️ 冒险模式」或「📖 剧情模式」启用');
+            notify('warn', '本对话尚未启用状态账本，请先在下方初始化空账本或绑定 [InitVar]');
           }
         } else {
           notify('warn', '当前对话暂无可刷新的楼层');
@@ -204,52 +204,28 @@
     modeZone.className = 'act-zone mode-zone';
     const modeLbl = hostDoc.createElement('div');
     modeLbl.className = 'act-zone-lbl';
-    modeLbl.textContent = hasActiveState ? '📦 开局档案切换（低频 · 覆写需二次确认）' : '📦 选择模式一键初始化状态账本';
+    modeLbl.textContent = hasActiveState ? '📦 初始档案重置（低频 · 覆写需二次确认）' : '📦 初始化空白状态账本';
     const actNote = hostDoc.createElement('div');
     actNote.className = 'sub-note';
     actNote.textContent = hasActiveState
-      ? '切换模式将覆写本对话初始档案并重算后续楼层（需二次确认）。切至剧情模式后，建议同步在世界书关闭战斗三件组（GM/DSL/伤害骰池）；旧楼正文战报卡片属历史记录不会被抹除。'
-      : '本对话尚未启用状态账本，选择「冒险模式」或「剧情模式」即可一键初始化。';
+      ? '写入空白 [InitVar] 将覆写本对话初始档案并重算后续楼层（需二次确认）。'
+      : '本对话尚未启用状态账本，可写入空白 [InitVar] 启用通用状态记录，或由角色卡世界书提供自定义 [InitVar]。';
     const modeRow = hostDoc.createElement('div');
     modeRow.className = 'row';
 
-    const bInitStd = hostDoc.createElement('button');
-    bInitStd.className = 'btn';
-    bInitStd.type = 'button';
-    bInitStd.textContent = '⚔️ 冒险模式';
-    bindTwoStepAction(bInitStd, '⚔️ 冒险模式', '⚠ 确认覆写冒险模式？', () => runModeInstall(bInitStd, STANDARD_INIT_TEMPLATE, '冒险模式'), () => hasActiveState);
-
-    const bInitLight = hostDoc.createElement('button');
-    bInitLight.className = 'btn';
-    bInitLight.type = 'button';
-    bInitLight.textContent = '📖 剧情模式';
-    bindTwoStepAction(bInitLight, '📖 剧情模式', '⚠ 确认覆写剧情模式？', () => runModeInstall(bInitLight, LIGHT_INIT_TEMPLATE, '剧情模式'), () => hasActiveState);
-    modeRow.append(bInitStd, bInitLight);
-
-    for (const [, tpl] of customInitTemplates.entries()) {
-      const bc = hostDoc.createElement('button');
-      bc.className = 'btn';
-      bc.type = 'button';
-      bc.textContent = `📦 ${tpl.label}`;
-      bindTwoStepAction(bc, `📦 ${tpl.label}`, `⚠ 确认覆写「${tpl.label}」？`, () => runModeInstall(bc, tpl.template, tpl.label), () => hasActiveState);
-      modeRow.appendChild(bc);
-    }
+    const bInitEmpty = hostDoc.createElement('button');
+    bInitEmpty.className = 'btn';
+    bInitEmpty.type = 'button';
+    bInitEmpty.textContent = '📦 初始化空账本';
+    bindTwoStepAction(bInitEmpty, '📦 初始化空账本', '⚠ 确认覆写为空账本？', () => runModeInstall(bInitEmpty, {}, '空状态账本'), () => hasActiveState);
+    modeRow.appendChild(bInitEmpty);
     modeZone.append(modeLbl, actNote, modeRow);
     statusCard.appendChild(modeZone);
 
-    const chatPackLocked = isChatRulePackLocked();
-    if (activeChatOverrideKeys.size > 0 || chatPackLocked) {
+    if (activeChatOverrideKeys.size > 0) {
       const ovNote = hostDoc.createElement('div');
       ovNote.style.cssText = 'font-size:11px;color:var(--cyan);';
-      if (chatPackLocked && activeChatOverrideKeys.size > 0) {
-        const rpDiagTop = getRulePackDiagnostics();
-        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定规则包「${rpDiagTop.activeLabel || rpDiagTop.activeId}」及 ${activeChatOverrideKeys.size} 项专属规则（仅本对话生效）`;
-      } else if (chatPackLocked) {
-        const rpDiagTop = getRulePackDiagnostics();
-        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定规则包「${rpDiagTop.activeLabel || rpDiagTop.activeId}」（仅本对话生效）`;
-      } else {
-        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定 ${activeChatOverrideKeys.size} 项专属规则（仅本对话生效）`;
-      }
+      ovNote.textContent = `🔒 当前对话已通过 [InitVar] 锁定 ${activeChatOverrideKeys.size} 项专属配置（仅本对话生效）`;
       statusCard.appendChild(ovNote);
     }
     const ctxLenCheck = getSTContext();
@@ -320,7 +296,7 @@
         onClick: () => { uiState.mainMode = 'editor'; renderModal(); }
       },
       {
-        k: '⚙️ 总控（当前）', v: '部件自检、开局模板、算术托管与机制百科',
+        k: '⚙️ 总控（当前）', v: '部件自检、通用配置与机制百科',
         here: true
       }
     ];
@@ -350,7 +326,7 @@
       tb.textContent = CONFIG[key] ? '● 开启' : '○ 关闭';
       if (locked) {
         tb.disabled = true;
-        tb.title = '由当前角色卡专属设定锁定';
+        tb.title = '由当前对话专属设定锁定';
       } else {
         tb.addEventListener('click', () => {
           const nextVal = !CONFIG[key];
@@ -380,7 +356,7 @@
       if (locked) {
         inp.disabled = true;
         inp.style.opacity = '0.58';
-        inp.title = '由当前角色卡专属设定锁定';
+        inp.title = '由当前对话专属设定锁定';
       } else {
         inp.addEventListener('change', () => {
           let v = Math.max(minVal, Math.min(maxVal, Math.floor(Number(inp.value) || 0)));
@@ -394,26 +370,6 @@
       }
       row.append(info, inp);
       box.appendChild(row);
-    };
-
-    const appendCoreText = (box, key, lbl, placeholder) => {
-      const locked = activeChatOverrideKeys.has(key);
-      const wrap = hostDoc.createElement('div'); wrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:4px 0;';
-      const sp = hostDoc.createElement('span'); sp.className = 'opt-lbl'; sp.style.fontSize = '11px';
-      sp.textContent = locked ? `${lbl} 🔒本卡锁定` : lbl;
-      const inp = hostDoc.createElement('input'); inp.className = 'inp'; inp.placeholder = placeholder;
-      inp.value = String(CONFIG[key] || '');
-      if (locked) {
-        inp.disabled = true;
-        inp.style.opacity = '0.58';
-        inp.title = '由当前角色卡专属设定锁定';
-      } else {
-        inp.addEventListener('change', () => {
-          if (setUserPref(key, inp.value.trim())) notify('success', '已保存升级奖励配置');
-        });
-      }
-      wrap.append(sp, inp);
-      box.appendChild(wrap);
     };
 
     const appendHubModule = ({ title, pillsBuilder, guideSummary, guideHtml, guideOpen = false, ctrlSummary, ctrlOpen = false, buildCtrl }) => {
@@ -467,25 +423,24 @@
       body.appendChild(mod);
     };
 
-    /* ---- 模块 01：剧场底座、缓存机制与真随机骰池 ---- */
+    /* ---- 模块 01：通用状态底座与缓存机制 ---- */
     appendHubModule({
-      title: '01 · 运行架构、缓存提速与真随机骰池',
+      title: '01 · 运行架构与通用账本机制',
       pillsBuilder: () => [
         { text: CONFIG.silentOnNonMvu ? '静默待机:开' : '静默待机:关', cls: CONFIG.silentOnNonMvu ? 'ok' : '' },
         { text: CONFIG.debugToast ? '纠错提示:开' : '纠错提示:静默', cls: CONFIG.debugToast ? 'warn' : '' }
       ],
-      guideSummary: '📖 机制说明 · 记账分离、五组件分工、前缀缓存与「存在即启用」',
+      guideSummary: '📖 机制说明 · 记账分离、组件分工与前缀缓存',
       guideHtml: `
-        <p class="guide-p"><b>① 上下文边界与记账分离</b><br>大模型每次响应仅能读取有限字数的<span class="guide-hl">上下文（Token）</span>。长篇对话后，早期数值与背包易滑出视野。MVU 将叙事与记账彻底解耦：AI 在文末输出极简变量指令，由核心引擎通过真实算术落盘，并在下轮请求前将最新账本直接锚定至模型视野最前沿。</p>
+        <p class="guide-p"><b>① 上下文边界与记账分离</b><br>大模型每次响应仅能读取有限字数的<span class="guide-hl">上下文（Token）</span>。长篇对话后，早期状态易滑出视野。MVU 将叙事与记账解耦：AI 在文末输出极简变量指令，由核心引擎落盘，并在下轮请求前将最新状态 JSON 锚定至模型视野最前沿。</p>
         <div class="guide-kv">
-          <span class="guide-k">预设 Preset</span><span class="guide-v">定义导演视角、分镜语法与叙事审美观（默认配套 Dramatron）。</span>
+          <span class="guide-k">预设 Preset</span><span class="guide-v">定义导演视角、分镜语法与叙事审美观。</span>
           <span class="guide-k">角色卡 Card</span><span class="guide-v">承载舞台背景、核心人设与开场切入点。</span>
           <span class="guide-k">世界书 Lore</span><span class="guide-v">规则法典与按需召回的辞典；静态规则前置，动态档案按词触发。</span>
           <span class="guide-k">正则 Regex</span><span class="guide-v">兼顾前端槽位美化与上下文去噪，屏蔽历史冗余代码。</span>
-          <span class="guide-k">四件脚本</span><span class="guide-v"><b>核心引擎</b>司职算术与存档，<b>像素渲染</b>司职只读视觉，<b>地图角色志</b>司职地标与人物归档，可选 <b>副 API 编译</b> 实现双模后台记账。</span>
+          <span class="guide-k">四件脚本</span><span class="guide-v"><b>核心引擎</b>司职通用状态存档与时间线回溯，<b>像素渲染</b>司职只读视觉，<b>地图角色志</b>司职地标与人物归档，可选 <b>副 API 编译</b> 实现双模后台记账。</span>
         </div>
-        <div class="guide-box"><b>② 两个核心工程设计：</b><br>• <b>提示词缓存（Prompt Cache）</b>：前半段完全不变的静态规则可命中大模型前缀缓存，显著降低费用并缩短首字延迟；每轮必变的实时账本与骰池仅锚定在最末尾（深度 0），避免破坏缓存命中。<br>• <b>前置真随机骰池</b>：大模型天然倾向生成“顺眼数字”。由酒馆在发送请求前预先掷出真随机骰池，AI 严格按序号领用，确保检定客观公正。</div>
-        <div class="guide-box"><b>③ 万用适配原则——「存在即启用」</b><br>无需改动脚本即可适配奇幻、克苏鲁、修仙、末世或都市题材：账本中存在哪些字段，界面与规则即自动启用对应机制。例如在「主角」下成对写入 <b>理智值(底线)</b> 与 <b>最大理智值</b>，归零即自动触发崩溃失控；在状态源码中新增开放顶层分类（如「势力声望」），状态栏将自动生成对应页签。</div>
+        <div class="guide-box"><b>② 提示词缓存与通用账本：</b><br>核心引擎不绑定任何特定题材字段，支持任意 1~2 层键值结构（<code>组.键</code> / <code>组.项.字段</code>）读写与扩展命令注册。</div>
       `,
       ctrlSummary: '🎛️ 快捷调节 · 非状态卡隐身待机与调试提示',
       buildCtrl(box, refreshPills) {
@@ -496,83 +451,6 @@
         bEd.addEventListener('click', () => { uiState.mainMode = 'editor'; renderModal(); });
         row.appendChild(bEd);
         box.appendChild(row);
-      }
-    });
-
-    /* ---- 模块 02：算术夺权、规则托管与成长结算 ---- */
-    const ARITH_KEYS = ['autoLevelUp', 'autoCombatClose', 'autoSwarmState', 'autoCalcAC', 'autoCalcDC', 'autoCalcConHp'];
-    appendHubModule({
-      title: '02 · 数值托管、战斗裁判与升级成长',
-      pillsBuilder: () => {
-        const onCnt = ARITH_KEYS.filter(k => Boolean(CONFIG[k])).length;
-        return [
-          { text: `托管 ${onCnt}/${ARITH_KEYS.length}`, cls: onCnt === ARITH_KEYS.length ? 'ok' : 'warn' },
-          { text: CONFIG.protagonistMinHP > 0 ? `保底HP:${CONFIG.protagonistMinHP}` : '允许重伤归零', cls: CONFIG.protagonistMinHP > 0 ? 'cyan' : '' }
-        ];
-      },
-      guideSummary: '📖 机制说明 · 算术夺权原理、常见缩写 (HP/AC/DC/PB) 与六类尾标',
-      guideHtml: `
-        <p class="guide-p"><b>① 算术夺权原则</b><br>让模型专注剧情演绎与极简意图声明，将全部易出错的衍生计算收归程序托管：受击自动按 <span class="guide-hl">(护盾) → (载具) → 生命值</span> 逐层结算；穿脱防具与护甲 Buff 自动重算 AC；体质与等级变动自动联动生命上限与抵抗 DC；敌方全灭自动清盘并回写友方血量。</p>
-        <div class="guide-kv">
-          <span class="guide-k">HP / MP</span><span class="guide-v">生命值与精力/法力。下方可设保底生命值：<b>0</b> 允许归零重伤脱战，<b>1</b> 即开启锁血保底。</span>
-          <span class="guide-k">AC / DC</span><span class="guide-v"><b>AC</b> 为受击防御阈值；<b>DC</b> 为异常与控制抵抗难度（公式 <code>8 + PB + max(感调, 体调)</code>）。</span>
-          <span class="guide-k">PB / 优劣势</span><span class="guide-v"><b>PB</b> 为随等级成长的熟练加值；<b>优劣势</b>恒定 ±3、同存抵消，自然 20 大成功、自然 1 大失败。</span>
-          <span class="guide-k">六类尾标</span><span class="guide-v"><b>(护盾)</b> 外层吸伤 · <b>(载具)</b> 外甲耐久 · <b>(战时)</b> 脱战即清 · <b>(负面)</b> 长休可清 · <b>(永久)</b> 常驻不消 · <b>(底线)</b> 归零强制失控退场。</span>
-        </div>
-      `,
-      ctrlSummary: '🎛️ 快捷调节 · 题材规则包、6 项自动结算开关、锁血保底与升级奖励',
-      buildCtrl(box, refreshPills) {
-        const rpDiag = getRulePackDiagnostics();
-        const rpRow = hostDoc.createElement('div'); rpRow.className = 'opt-row';
-        const rpInfo = hostDoc.createElement('div'); rpInfo.className = 'opt-info';
-        const rpLbl = hostDoc.createElement('span'); rpLbl.className = 'opt-lbl';
-        rpLbl.textContent = rpDiag.chatLocked ? '题材规则包 🔒本卡锁定' : '题材规则包';
-        const rpSub = hostDoc.createElement('span'); rpSub.className = 'opt-sub';
-        let rpSubText = `当前：${rpDiag.activeLabel || rpDiag.activeId} (${rpDiag.activeId}${rpDiag.activeVersion ? ' · v' + rpDiag.activeVersion : ''})`;
-        if (rpDiag.chatRequestedId && !rpDiag.chatLocked) {
-          rpSubText += ` · 本卡请求「${rpDiag.chatRequestedId}」未注册，已回退`;
-        }
-        rpSub.textContent = rpSubText;
-        rpInfo.append(rpLbl, rpSub);
-        const rpSel = hostDoc.createElement('select');
-        rpSel.className = 'inp';
-        rpSel.setAttribute('data-mvu-role', 'rulepack-select');
-        rpSel.style.cssText = 'width:auto;max-width:190px;flex-shrink:0;';
-        for (const p of listRulePacks()) {
-          const opt = hostDoc.createElement('option');
-          opt.value = p.id;
-          opt.textContent = `${p.label || p.id} (${p.id})`;
-          if (p.id === rpDiag.activeId) opt.selected = true;
-          rpSel.appendChild(opt);
-        }
-        rpSel.value = rpDiag.activeId;
-        if (rpDiag.chatLocked) {
-          rpSel.disabled = true;
-          rpSel.title = '由当前角色卡专属设定锁定';
-        } else {
-          rpSel.addEventListener('change', () => {
-            const nextId = rpSel.value;
-            if (setActiveRulePack(nextId)) {
-              const cur = getActiveRulePack();
-              notify('success', `已切换题材规则包：${cur?.label || nextId}`);
-              updateFabBadge();
-              renderModal();
-            } else {
-              rpSel.value = getRulePackDiagnostics().activeId;
-            }
-          });
-        }
-        rpRow.append(rpInfo, rpSel);
-        box.appendChild(rpRow);
-        appendCoreToggle(box, 'autoLevelUp', '经验达标自动升级', '经验满自动升级、增长血蓝上限并按下方配置发放成长道具', refreshPills);
-        appendCoreToggle(box, 'autoCombatClose', '敌方清零自动结束战斗', '所有敌方 HP 归零后自动清空战场、清除战时 Buff 并回写友方血量', refreshPills);
-        appendCoreToggle(box, 'autoSwarmState', '敌群半血自动切换「崩溃」', '集群敌人生命值降至 50% 及以下时自动解除围攻加成', refreshPills);
-        appendCoreToggle(box, 'autoCalcAC', '装备与 Buff 自动重算护甲 (AC)', '穿脱防具或增减自身 AC 词条时自动接管护甲计算', refreshPills);
-        appendCoreToggle(box, 'autoCalcDC', '属性变动自动重算抵抗 (DC)', '感知、体质或熟练加值变化时自动更新异常抵抗难度', refreshPills);
-        appendCoreToggle(box, 'autoCalcConHp', '体质变动自动联动生命上限', '体质调整值升降时按当前等级自动增减最大生命值', refreshPills);
-        appendCoreNum(box, 'protagonistMinHP', '主角保底生命值（锁血保护）', '默认 0（允许归零触发重伤/退场）；设为 1 则开启不死保底', 0, 999, refreshPills);
-        appendCoreText(box, 'levelUpSkillItem', '每次升级发放道具（留空=不发放）', '例：【精良】技能领悟卷轴(领悟或强化1技能)');
-        appendCoreText(box, 'levelUpStatItem', '每升 2 级发放道具（留空=不发放）', '例：【稀有】属性潜能结晶(任意属性+1)');
       }
     });
 
@@ -803,9 +681,8 @@
         <div class="guide-box warn"><b>② 「清理历史变量」的意义与代价：</b>引擎默认在每一楼保存完整状态快照以支持任意回档。仅当超长剧目（超过 200 楼）导致移动端加载迟滞时，再考虑将保留楼数设为 <b>30～50</b> 释放存档体积。代价是已被清理的早期楼层<b>不可再编辑重算或回档退回</b>（当前最新状态、地图与世界书均不受影响）。日常建议保持 <b>0（全部保留）</b>。</div>
         <p class="guide-p"><b>③ 常见排障速查</b></p>
         <ul class="guide-list">
-          <li><b>新对话未显示状态栏</b>：于顶部即时操作区选择「⚔️ 冒险模式」或「📖 剧情模式」一键初始化。</li>
+          <li><b>新对话未显示状态栏</b>：于顶部即时操作区点击「📦 初始化空账本」或绑定带 <code>[InitVar]</code> 的世界书。</li>
           <li><b>卡片未更新或停留在“更新中”</b>：点击下方「🔄 刷新最新楼层状态」；若仅视觉未刷新，点击「↻ 刷新页面渲染」。</li>
-          <li><b>纯日常 / 恋爱 / 悬疑题材不希望触发战斗</b>：启用「📖 剧情模式」，并在世界书中关闭带 <b>「战斗」</b> 字样的三件组条目（UID 2/5/8，即 GM/DSL/伤害骰池）以节省 Token。</li>
         </ul>
       `,
       ctrlSummary: '🎛️ 快捷调节 · 历史快照保留楼数与状态急救刷新',
@@ -833,7 +710,7 @@
                 await loadFloorIntoEditor(id, { silentInConsole: true });
                 if (isSessionAlive(myToken)) notify('success', `已刷新第 ${id} 楼状态`);
               } else if (initVarMissingForChat && !lastInitVarSource) {
-                notify('warn', '本对话尚未启用状态账本，请先于顶部点击「⚔️ 冒险模式」或「📖 剧情模式」启用');
+                notify('warn', '本对话尚未启用状态账本，请先于顶部初始化空账本或绑定 [InitVar]');
               }
             } else {
               notify('warn', '当前对话暂无可刷新的楼层');
@@ -929,7 +806,7 @@
     const hdr = hostDoc.createElement('div'); hdr.className = 'hdr';
     const hdrLeft = hostDoc.createElement('div'); hdrLeft.className = 'row';
     const titleSpan = hostDoc.createElement('span');
-    titleSpan.textContent = '◈ 冒险中枢';
+    titleSpan.textContent = '◈ 状态中枢';
     hdrLeft.appendChild(titleSpan);
 
     // 楼层切换下拉框（仅状态编辑页展示）
@@ -1042,19 +919,12 @@
     const body = hostDoc.createElement('div'); body.className = 'body';
     const runModeInstall = async (btnEl, tplObj, label) => {
       const prevTxt = btnEl.textContent;
-      const wasInCombat = isPlainObj(uiState.originalData?.['战斗']) && Object.keys(uiState.originalData['战斗']).length > 0;
-      const isNonCombatTpl = isPlainObj(tplObj) && !('战斗' in tplObj);
       btnEl.disabled = true;
       btnEl.textContent = '启用中…';
       try {
         const r = await installInitVarToWorldbook(true, tplObj);
         notify(r.status === 'error' ? 'error' : 'success', r.status === 'error' ? r.message : `已启用「${label}」${r.cascaded > 0 ? `，已同步重算后续 ${r.cascaded} 楼` : '，状态账本已就绪'}`);
         if (r.status !== 'error') {
-          if (isNonCombatTpl) {
-            notify('info', (wasInCombat || r.cascaded > 0)
-              ? '历史楼层已生成的战报卡片会保留；如需彻底停用战斗规则，请同步在世界书关闭战斗三件组（GM/DSL/伤害骰池）'
-              : '纯剧情游玩建议同步在世界书关闭战斗三件组（GM/DSL/伤害骰池），既防误入战斗又省上下文');
-          }
           uiState.mainMode = 'editor';
           const targetFid = (typeof r.finalFloorId === 'number' && r.finalFloorId >= 0)
             ? r.finalFloorId
@@ -1079,21 +949,10 @@
       emTitle.textContent = '◈ 本对话尚未启用实时状态账本';
       const emTxt = hostDoc.createElement('div');
       emTxt.className = 'guide-hero-sub';
-      emTxt.textContent = '启用后，引擎将在每轮自动维护生命、资源、行囊、任务与人物关系，并在上下文前沿锚定实时档案。选择下方模式即可启程：';
+      emTxt.textContent = '启用后，引擎将在每轮自动维护通用键值状态与楼层快照，并在上下文前沿锚定实时 JSON。';
       const emRow = hostDoc.createElement('div'); emRow.className = 'row'; emRow.style.marginTop = '4px';
-      const qStd = hostDoc.createElement('button'); qStd.className = 'btn gold'; qStd.type = 'button'; qStd.textContent = '⚔️ 启用冒险模式（战斗与成长）';
-      qStd.addEventListener('click', () => runModeInstall(qStd, STANDARD_INIT_TEMPLATE, '冒险模式'));
-      const qLight = hostDoc.createElement('button'); qLight.className = 'btn cyan'; qLight.type = 'button'; qLight.textContent = '📖 启用剧情模式（轻量状态）';
-      qLight.addEventListener('click', () => runModeInstall(qLight, LIGHT_INIT_TEMPLATE, '剧情模式'));
-      emRow.append(qStd, qLight);
-      for (const [, tpl] of customInitTemplates.entries()) {
-        const bc = hostDoc.createElement('button');
-        bc.className = 'btn';
-        bc.type = 'button';
-        bc.textContent = `📦 启用「${tpl.label}」`;
-        bc.addEventListener('click', () => runModeInstall(bc, tpl.template, tpl.label));
-        emRow.appendChild(bc);
-      }
+      const qInit = hostDoc.createElement('button'); qInit.className = 'btn gold'; qInit.type = 'button'; qInit.textContent = '📦 初始化空状态账本';
+      qInit.addEventListener('click', () => runModeInstall(qInit, {}, '空状态账本'));
       const qConsole = hostDoc.createElement('button'); qConsole.className = 'btn'; qConsole.type = 'button'; qConsole.textContent = '⚙️ 进入总控与机制说明';
       qConsole.addEventListener('click', () => {
         uiState.mainMode = 'console';
@@ -1106,7 +965,7 @@
           }
         }).catch(() => {});
       });
-      emRow.appendChild(qConsole);
+      emRow.append(qInit, qConsole);
       em.append(emTitle, emTxt, emRow);
       body.appendChild(em);
     } else {
@@ -1181,7 +1040,7 @@
         body.append(ta, ap);
       } else {
         const sec = uiState.draftData[uiState.activeTab];
-        const allowDel = !FIXED_STRUCT_ROOTS.has(uiState.activeTab);
+        const allowDel = true;
         if (isPlainObj(sec)) {
           const keys = Object.keys(sec);
           if (!keys.length) {
@@ -1262,18 +1121,7 @@
         if (rc.isConnected) { rc.disabled = false; rc.textContent = '↻ 刷新此楼状态'; }
       }
     });
-    const sanBtn = hostDoc.createElement('button');
-    sanBtn.className = `btn${uiState.autoSanitizeOnSave ? ' cyan' : ''}`;
-    sanBtn.type = 'button';
-    sanBtn.textContent = uiState.autoSanitizeOnSave ? '⚙ 联动护甲/升级:开' : '⚙ 联动护甲/升级:关';
-    sanBtn.title = '开启时保存会自动联动护甲和升级（保留手动改的数值）；关闭时完全按当前输入保存';
-    sanBtn.addEventListener('click', () => {
-      uiState.autoSanitizeOnSave = !uiState.autoSanitizeOnSave;
-      sanBtn.className = `btn${uiState.autoSanitizeOnSave ? ' cyan' : ''}`;
-      sanBtn.textContent = uiState.autoSanitizeOnSave ? '⚙ 联动护甲/升级:开' : '⚙ 联动护甲/升级:关';
-      notify('info', `保存时联动护甲/升级：已${uiState.autoSanitizeOnSave ? '开启' : '关闭'}`);
-    });
-    foot.append(sv, sanBtn, rc); dlg.appendChild(foot);
+    foot.append(sv, rc); dlg.appendChild(foot);
   }
 
   async function openModal(mode = 'editor') {
@@ -1325,8 +1173,8 @@
     }
     while (cleanupListeners.length) { try { cleanupListeners.pop()(); } catch (_) {} }
     try { rootHostEl?.remove(); } catch (_) {}
-    coreListeners.clear(); customCommands.clear(); customSanitizers.clear(); customInitTemplates.clear(); customTerminalActions.clear(); customBackupKeys.clear();
-    customRosterProvider = null; customLevelUpHandler = null; EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
+    coreListeners.clear(); customCommands.clear(); customSanitizers.clear(); customTerminalActions.clear(); customBackupKeys.clear();
+    customRosterProvider = null;
     lastFabClampW = 0; lastFabClampH = 0;
     rootHostEl = null; shadowRoot = null; fabEl = null; backdropEl = null;
   }

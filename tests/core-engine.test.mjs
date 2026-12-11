@@ -44,43 +44,27 @@ function createMemoryStorage(initial = {}) {
   };
 }
 
-function createStandardInitialStat() {
+function createNeutralInitialStat() {
   return {
-    '环境': {
+    '世界': {
       '时间': '第1天 08:00',
       '地点': '起始营地',
-      '当前目标': '巡逻营地',
+      '当前目标': '巡查前沿',
       '地点简记': '整装待发的营地'
     },
-    '主角': {
-      '姓名': '艾伦',
-      '职业与等级': '1级 冒险者(PB+2)',
-      '熟练加值': 2,
-      '生命值': 20,
-      '最大生命值': 20,
-      '精力或法力': 10,
-      '最大精力或法力': 10,
-      '护甲等级AC': 11,
-      '异常DC': 11,
-      '金钱': 50,
-      '经验值': 0,
-      '当前武器': '无(徒手1d4钝击|力或敏)',
-      '当前防具': '无(基础AC10+敏调)'
+    '账本': {
+      '主控': {
+        '名称': '艾伦',
+        '体力': 20,
+        '信用点': 50
+      },
+      '资源': {
+        '补给包': 1
+      }
     },
-    '属性': {
-      '力量STR': 10,
-      '敏捷DEX': 12,
-      '体质CON': 12,
-      '智力INT': 10,
-      '感知WIS': 10,
-      '魅力CHA': 10
-    },
-    '状态Buff': {},
-    '战斗': {},
-    '技能': {},
-    '道具': {},
-    '任务': {},
-    '角色': {}
+    '档案': {
+      '记录': {}
+    }
   };
 }
 
@@ -302,13 +286,25 @@ function createCoreSandbox({
 }
 
 describe('core.js sandbox boot & cleanup', () => {
-  it('mounts __MVU_CORE__ v7.8.44-core with minimal host stubs and cleans up tracked timers', () => {
+  it('mounts __MVU_CORE__ v7.8.44-core with minimal host stubs, omits legacy RulePack APIs, and cleans up timers', () => {
     const env = createCoreSandbox();
     try {
       assert.ok(env.core);
       assert.equal(env.core.version, '7.8.44-core');
       assert.equal(typeof env.hostWin.__SIMPLE_MVU_V5_CLEANUP__, 'function');
       assert.ok(env.dispatchedEvents.some((ev) => ev.type === 'mvu:core-ready'));
+      for (const removed of [
+        'registerRulePack',
+        'unregisterRulePack',
+        'setActiveRulePack',
+        'getActiveRulePack',
+        'listRulePacks',
+        'registerExpCurve',
+        'registerLevelUpHandler',
+        'registerInitTemplate'
+      ]) {
+        assert.equal(env.core[removed], undefined, `${removed} should be removed`);
+      }
     } finally {
       env.dispose();
     }
@@ -317,49 +313,52 @@ describe('core.js sandbox boot & cleanup', () => {
 });
 
 describe('core.js allowed methods & validateUpdateScript', () => {
-  it('exposes the 12 built-in allowed methods and validates legal vs malformed scripts', () => {
+  it('exposes the 9 neutral built-in allowed methods and validates legal vs malformed scripts', () => {
     const env = createCoreSandbox();
     try {
       const methods = toPlain(env.core.getAllowedMethods());
       const expectedBuiltins = [
         'set', 'add', 'sub', 'unset', 'del', 'delete',
-        'remove', 'clear', 'dmg', 'heal', 'rest', 'lore'
+        'remove', 'clear', 'lore'
       ];
       for (const m of expectedBuiltins) {
         assert.ok(methods.includes(m), `expected method ${m}`);
       }
-      assert.equal(methods.length, 12);
+      assert.equal(methods.length, 9);
+      for (const removed of ['dmg', 'heal', 'rest']) {
+        assert.equal(methods.includes(removed), false, `legacy method ${removed} must be removed`);
+      }
 
       const okRes = toPlain(
         env.core.validateUpdateScript(
-          "_.set('主角.金钱', 80); _.add('主角.经验值', 100); _.dmg(5); _.heal(3); _.lore('艾琳娜', '同行');"
+          "_.set('账本.主控.信用点', 80); _.add('账本.主控.体力', 5); _.sub('账本.资源.补给包', 1); _.lore('艾琳娜', '同行');"
         )
       );
-      assert.deepEqual(okRes, { ok: true, callCount: 5 });
+      assert.deepEqual(okRes, { ok: true, callCount: 4 });
 
-      // Disallowed method
+      // Disallowed / removed method
       const badMethod = toPlain(env.core.validateUpdateScript("_.eval('1+1');"));
       assert.equal(badMethod.ok, false);
       assert.match(badMethod.reason, /Disallowed method/);
+      const legacyDmg = toPlain(env.core.validateUpdateScript('_.dmg(5);'));
+      assert.equal(legacyDmg.ok, false);
 
       // Malformed syntax / non-statement text
-      const missingParen = toPlain(env.core.validateUpdateScript("_.set('主角.金钱', 10"));
+      const missingParen = toPlain(env.core.validateUpdateScript("_.set('账本.主控.信用点', 10"));
       assert.equal(missingParen.ok, false);
-      const badToken = toPlain(env.core.validateUpdateScript("_.set('主角.金钱', @invalid)"));
+      const badToken = toPlain(env.core.validateUpdateScript("_.set('账本.主控.信用点', @invalid)"));
       assert.equal(badToken.ok, false);
 
-      // Unclosed Chinese quote fails strict validation
-      const unclosedCnQuote = toPlain(env.core.validateUpdateScript('_.set("环境.地点", “未闭合)'));
+      // Unclosed Chinese quote fails strict validation; paired Chinese quotes are tolerated
+      const unclosedCnQuote = toPlain(env.core.validateUpdateScript('_.set("世界.地点", “未闭合)'));
       assert.equal(unclosedCnQuote.ok, false);
-
-      // Paired Chinese quotes are tolerated by core.js fault-tolerant parser
-      const pairedCnQuote = toPlain(env.core.validateUpdateScript('_.set(“环境.地点”, “王都”)'));
+      const pairedCnQuote = toPlain(env.core.validateUpdateScript('_.set(“世界.地点”, “王都”)'));
       assert.equal(pairedCnQuote.ok, true);
       assert.equal(pairedCnQuote.callCount, 1);
 
       // Raw XML/tag tokens outside string literals fail validation
       const rawTagRes = toPlain(
-        env.core.validateUpdateScript("<UpdateVariable>_.set('主角.金钱', 1)</UpdateVariable>")
+        env.core.validateUpdateScript("<UpdateVariable>_.set('账本.主控.信用点', 1)</UpdateVariable>")
       );
       assert.equal(rawTagRes.ok, false);
     } finally {
@@ -368,181 +367,31 @@ describe('core.js allowed methods & validateUpdateScript', () => {
   });
 });
 
-describe('core.js end-to-end floor ledger, container rules, combat & queries', () => {
-  it('enforces fixed/flat container rules and prototype-pollution guards across processBatchFloor', async () => {
+describe('core.js neutral path execution, prototype guards, custom extensions & queries', () => {
+  it('supports 1/2-level paths, guards prototype pollution & empty segments, and runs customCommands/customSanitizers', async () => {
     const chat = [
       {
         is_user: false,
         message: '开场白',
         swipe_id: 0,
-        variables: [{ stat_data: createStandardInitialStat() }]
-      },
-      {
-        is_user: false,
-        message: `<UpdateVariable>
-          _.set('环境.当前目标', '探索古迹');
-          _.add('主角.金钱', 30);
-          _.set('属性.力量STR', 14);
-          _.set('主角.未定义字段', 999);
-          _.unset('主角.金钱');
-          _.clear('环境');
-          _.set('未定义顶层.键', '值');
-          _.set('角色.非法对象', { a: 1 });
-          _.set('战斗.友方.非法单位', { hp: 10 });
-          _.set('道具.治疗药水', 2);
-          _.add('道具.治疗药水', 1);
-          _.set('道具.Dr.陈的笔记', 1);
-          _.set('道具.非法数量', '不是数字');
-          _.set('道具.__proto__', 9);
-          _.set('道具.待消耗草药', 1);
-          _.sub('道具.待消耗草药', 1);
-          _.set('状态Buff.专注', '命中+1(战时)');
-        </UpdateVariable>`,
-        swipe_id: 0,
-        variables: [{}]
-      }
-    ];
-
-    const env = createCoreSandbox({ chat });
-    try {
-      const ok = await env.core.processBatchFloor(1);
-      assert.equal(ok, true);
-      const synced = await env.core.finalizeBatchSync();
-      assert.equal(synced, true);
-
-      const stat = toPlain(await env.core.getStat(1));
-      assert.equal(stat['环境']['当前目标'], '探索古迹');
-      assert.equal(stat['主角']['金钱'], 80);
-      assert.equal(stat['属性']['力量STR'], 14);
-
-      // Fixed container & root whitelist guards
-      assert.equal('未定义字段' in stat['主角'], false);
-      assert.equal('未定义顶层' in stat, false);
-      assert.equal('非法对象' in stat['角色'], false);
-      assert.equal(stat['战斗']['友方'], undefined);
-
-      // Flat container rules: numeric items, <=0 auto-clean, dotted key kept flat, invalid values & forbidden keys blocked
-      assert.equal(stat['道具']['治疗药水'], 3);
-      assert.equal(stat['道具']['Dr.陈的笔记'], 1);
-      assert.equal('非法数量' in stat['道具'], false);
-      assert.equal(Object.prototype.hasOwnProperty.call(stat['道具'], '__proto__'), false);
-      assert.equal('待消耗草药' in stat['道具'], false);
-      assert.equal(stat['状态Buff']['专注'], '命中+1(战时)');
-    } finally {
-      env.dispose();
-    }
-  });
-
-  it('resolves shield-first dmg, bypass-shield true dmg, and max-HP-clamped heal', async () => {
-    const initStat = createStandardInitialStat();
-    initStat['状态Buff']['圣光护盾'] = '剩余10点(护盾)';
-
-    const chat = [
-      {
-        is_user: false,
-        message: '开场白',
-        swipe_id: 0,
-        variables: [{ stat_data: initStat }]
-      },
-      {
-        is_user: false,
-        message: `<UpdateVariable>
-          _.dmg(6);
-        </UpdateVariable>`,
-        swipe_id: 0,
-        variables: [{}]
-      },
-      {
-        is_user: false,
-        message: `<UpdateVariable>
-          _.dmg(10);
-        </UpdateVariable>`,
-        swipe_id: 0,
-        variables: [{}]
-      },
-      {
-        is_user: false,
-        message: `<UpdateVariable>
-          _.set('状态Buff.魔力护盾', '剩余15点(护盾)');
-          _.dmg(5, true);
-        </UpdateVariable>`,
-        swipe_id: 0,
-        variables: [{}]
-      },
-      {
-        is_user: false,
-        message: `<UpdateVariable>
-          _.heal(999);
-        </UpdateVariable>`,
-        swipe_id: 0,
-        variables: [{}]
-      }
-    ];
-
-    const env = createCoreSandbox({ chat });
-    try {
-      for (const fid of [1, 2, 3, 4]) {
-        assert.equal(await env.core.processBatchFloor(fid), true);
-      }
-      assert.equal(await env.core.finalizeBatchSync(), true);
-
-      // Floor 1: 6 dmg absorbed by 10-point shield -> 4 left, HP stays 20
-      const s1 = toPlain(await env.core.getStat(1));
-      assert.equal(s1['主角']['生命值'], 20);
-      assert.equal(s1['状态Buff']['圣光护盾'], '剩余4点(护盾)');
-
-      // Floor 2: 10 dmg breaks remaining 4 shield -> 6 overflow to HP (20 -> 14)
-      const s2 = toPlain(await env.core.getStat(2));
-      assert.equal(s2['主角']['生命值'], 14);
-      assert.equal('圣光护盾' in s2['状态Buff'], false);
-
-      // Floor 3: 5 true dmg bypasses 15-point shield -> HP 14 -> 9, shield intact
-      const s3 = toPlain(await env.core.getStat(3));
-      assert.equal(s3['主角']['生命值'], 9);
-      assert.equal(s3['状态Buff']['魔力护盾'], '剩余15点(护盾)');
-
-      // Floor 4: heal(999) clamps at 最大生命值 (20)
-      const s4 = toPlain(await env.core.getStat(4));
-      assert.equal(s4['主角']['生命值'], 20);
-    } finally {
-      env.dispose();
-    }
-  });
-
-  it('auto-closes combat on 0HP enemy wipe, clears war/shield buffs, writes back ally HP, and syncs lore/time/viewModel', async () => {
-    const initStat = createStandardInitialStat();
-    initStat['角色']['艾琳娜'] = '友方 | 游侠 | HP:20/20 | 状态:在场';
-    initStat['战斗'] = {
-      '回合': 'R01',
-      '敌方': {
-        '哥布林': 'HP:10/10 | AC:12 | 状态:戒备'
-      },
-      '友方': {
-        '艾琳娜': 'HP:12/20 | AC:14 | 状态:警戒'
-      }
-    };
-    initStat['状态Buff'] = {
-      '战意护盾': '剩余8点(护盾)',
-      '战吼': '攻击+2(战时)',
-      '星辰赐福': '全检定+1(永久)'
-    };
-
-    const chat = [
-      {
-        is_user: false,
-        message: '战斗开场',
-        swipe_id: 0,
-        variables: [{ stat_data: initStat }]
+        variables: [{ stat_data: createNeutralInitialStat() }]
       },
       {
         is_user: false,
         message: `<time>第2天 19:30 | 翡翠林地</time>
         <UpdateVariable>
-          _.set('战斗.敌方.哥布林', 'HP:0/10 | AC:12 | 状态:倒地');
-          _.set('战斗.友方.艾琳娜', 'HP:9/20 | AC:14 | 状态:轻伤');
-          _.add('主角.经验值', 300);
-          _.add('主角.金钱', 40);
-          _.lore('艾琳娜', '在翡翠林地击败了哥布林');
+          _.set('世界.当前目标', '探索古迹');
+          _.add('账本.主控.信用点', 30);
+          _.sub('账本.主控.体力', 4);
+          _.set('账本.资源["Dr.陈的笔记"]', 1);
+          _.set('账本.资源.__proto__', 9);
+          _.set('账本..空段', 1);
+          _.set('.前导空段', 1);
+          _.set('尾随空段.', 1);
+          _.set('档案.临时标记', '待删');
+          _.unset('档案.临时标记');
+          _.tagNote('巡查完成');
+          _.lore('艾琳娜', '在翡翠林地完成测绘');
         </UpdateVariable>`,
         swipe_id: 0,
         variables: [{}]
@@ -552,54 +401,53 @@ describe('core.js end-to-end floor ledger, container rules, combat & queries', (
     const env = createCoreSandbox({ chat });
     const lorePayloads = [];
     try {
-      const unsub = env.core.on('lore_emitted', (payload) => {
-        lorePayloads.push(toPlain(payload));
+      const unsubLore = env.core.on('lore_emitted', (payload) => lorePayloads.push(toPlain(payload)));
+      const unsubCmd = env.core.registerCommand('tagNote', (ctx, text) => {
+        ctx.setByPath('档案.记录.备注', String(text));
+      });
+      const unsubSan = env.core.registerSanitizer('clamp_energy', (stat) => {
+        if (stat?.['账本']?.['主控']?.['体力'] < 0) stat['账本']['主控']['体力'] = 0;
       });
 
       assert.equal(await env.core.processBatchFloor(1), true);
       assert.equal(await env.core.finalizeBatchSync(), true);
-      unsub();
+      unsubLore();
+      unsubCmd();
+      unsubSan();
 
       const stat = toPlain(await env.core.getStat(1));
-      const latestStat = toPlain(await env.core.getStat());
-      assert.deepEqual(stat, latestStat);
+      assert.deepEqual(stat, toPlain(await env.core.getStat()));
+      assert.equal(stat['世界']['时间'], '第2天 19:30');
+      assert.equal(stat['世界']['地点'], '翡翠林地');
+      assert.equal(stat['世界']['当前目标'], '探索古迹');
+      assert.equal(stat['账本']['主控']['信用点'], 80);
+      assert.equal(stat['账本']['主控']['体力'], 16);
+      assert.equal(stat['账本']['资源']['Dr.陈的笔记'], 1);
+      assert.equal(stat['档案']['记录']['备注'], '巡查完成');
+      assert.equal('临时标记' in stat['档案'], false);
 
-      // Combat closed on 0HP enemy wipe
-      assert.deepEqual(stat['战斗'], {});
-      assert.equal('战意护盾' in stat['状态Buff'], false);
-      assert.equal('战吼' in stat['状态Buff'], false);
-      assert.equal(stat['状态Buff']['星辰赐福'], '全检定+1(永久)');
-      assert.match(stat['角色']['艾琳娜'], /HP:9\/20/);
+      // Prototype pollution & empty segment guards
+      assert.equal(Object.prototype.hasOwnProperty.call(stat['账本']['资源'], '__proto__'), false);
+      assert.equal('' in stat['账本'], false);
+      assert.equal('前导空段' in stat, false);
+      assert.equal('尾随空段' in stat, false);
 
-      // <time> sync & auto level-up
-      assert.equal(stat['环境']['时间'], '第2天 19:30');
-      assert.equal(stat['环境']['地点'], '翡翠林地');
-      assert.match(stat['主角']['职业与等级'], /2级/);
-
-      // lore_emitted event
+      // lore_emitted & mvu_stat_json
       assert.equal(lorePayloads.length, 1);
-      assert.deepEqual(lorePayloads[0].events, [
-        { name: '艾琳娜', text: '在翡翠林地击败了哥布林' }
-      ]);
+      assert.deepEqual(lorePayloads[0].events, [{ name: '艾琳娜', text: '在翡翠林地完成测绘' }]);
       assert.equal(lorePayloads[0].time, '第2天 19:30');
       assert.equal(lorePayloads[0].floorId, 1);
 
-      // getTurnDelta & getViewModel consistency + chat var sync
       const delta = toPlain(await env.core.getTurnDelta(1));
-      assert.equal(delta.mode, 'lvup');
-      assert.equal(delta.expDelta, 300);
-      assert.equal(delta.goldDelta, 40);
-      assert.equal(delta.levelUp.fromLvl, 1);
-      assert.equal(delta.levelUp.toLvl, 2);
+      assert.equal(delta.mode, 'delta');
+      assert.ok(delta.changeCount >= 4);
+      assert.ok(delta.numericDeltas.some((d) => d.path === '账本.主控.信用点' && d.delta === 30));
 
-      const vm = toPlain(await env.core.getViewModel(1));
-      assert.equal(vm.inWar, false);
-      assert.equal(vm.lvl, 2);
-      assert.equal(vm.loc, '翡翠林地');
-      assert.equal(vm.time, '第2天 19:30');
-      assert.equal(vm.atmosphere.id, 'dusk');
-      assert.equal(vm.turnDelta.mode, 'lvup');
-
+      const vmObj = toPlain(await env.core.getViewModel(1));
+      assert.equal(vmObj.loc, '翡翠林地');
+      assert.equal(vmObj.time, '第2天 19:30');
+      assert.equal(vmObj.atmosphere.id, 'dusk');
+      assert.deepEqual(vmObj.roots, ['世界', '账本', '档案']);
       assert.equal(typeof env.chatMeta.variables.mvu_stat_json, 'string');
       assert.deepEqual(toPlain(env.chatMeta.variables.stat_data), stat);
     } finally {
@@ -612,7 +460,7 @@ describe('core.js suite config export/import & apiKey protection', () => {
   it('strips apiKey on default export, preserves local apiKey on empty-key import, and rejects invalid schemas', () => {
     const env = createCoreSandbox({
       initialStorage: {
-        SIMPLE_MVU_V5_PREFS: { prefsVer: 80, autoCalcAC: true, silentOnNonMvu: true },
+        SIMPLE_MVU_V5_PREFS: { prefsVer: 80, autoWorldbookSync: true, silentOnNonMvu: true },
         MVU_SUBAPI_V1_CONFIG: { enabled: true, channelMode: 'custom', apiKey: 'sk-local-secret-999' }
       }
     });
@@ -625,11 +473,10 @@ describe('core.js suite config export/import & apiKey protection', () => {
       assert.ok(exported.count >= 2);
       assert.equal(exported.storage.MVU_SUBAPI_V1_CONFIG.apiKey, '');
 
-      // Import bundle with empty apiKey & updated prefs -> must keep local apiKey and update whitelisted prefs
       const incoming = {
         schema: 'MVU_SUITE_CONFIG_V1',
         storage: {
-          SIMPLE_MVU_V5_PREFS: { prefsVer: 80, autoCalcAC: false, silentOnNonMvu: false },
+          SIMPLE_MVU_V5_PREFS: { prefsVer: 80, autoWorldbookSync: false, silentOnNonMvu: false },
           MVU_SUBAPI_V1_CONFIG: { enabled: false, channelMode: 'openai', apiKey: '' },
           UNLISTED_KEY: { ignored: true }
         }
@@ -646,7 +493,7 @@ describe('core.js suite config export/import & apiKey protection', () => {
       assert.equal(savedSub.apiKey, 'sk-local-secret-999');
 
       const savedPrefs = JSON.parse(env.localStorage.getItem('SIMPLE_MVU_V5_PREFS'));
-      assert.equal(savedPrefs.autoCalcAC, false);
+      assert.equal(savedPrefs.autoWorldbookSync, false);
       assert.equal(savedPrefs.silentOnNonMvu, false);
       assert.ok(env.dispatchedEvents.some((ev) => ev.type === 'mvu:suite-config-imported'));
 
@@ -670,13 +517,13 @@ describe('core.js suite config export/import & apiKey protection', () => {
 
 describe('core.js SillyTavern timeline events & concurrency', () => {
   it('activates all 9 tavern_events bindings and isolates state across CHAT_CHANGED and resetChatSession', async () => {
-    const statA = createStandardInitialStat();
-    statA['环境']['地点'] = '翡翠林地';
+    const statA = createNeutralInitialStat();
+    statA['世界']['地点'] = '翡翠林地';
     const chatA = [
       { is_user: false, message: '会话A开场', swipe_id: 0, variables: [{ stat_data: statA }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 70);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 70);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -692,13 +539,13 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
 
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
       await env.flushQueue();
-      assert.equal(toPlain(await env.core.getStat())['主角']['金钱'], 120);
-      assert.equal(metaA.variables.stat_data['主角']['金钱'], 120);
+      assert.equal(toPlain(await env.core.getStat())['账本']['主控']['信用点'], 120);
+      assert.equal(metaA.variables.stat_data['账本']['主控']['信用点'], 120);
 
       // Switch to Chat B and emit CHAT_CHANGED
-      const statB = createStandardInitialStat();
-      statB['环境']['地点'] = '王都广场';
-      statB['主角']['金钱'] = 15;
+      const statB = createNeutralInitialStat();
+      statB['世界']['地点'] = '王都广场';
+      statB['账本']['主控']['信用点'] = 15;
       const chatB = [
         { is_user: false, message: '会话B开场', swipe_id: 0, variables: [{ stat_data: statB }] }
       ];
@@ -708,17 +555,17 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
       await env.flushQueue();
 
       const curB = toPlain(await env.core.getStat());
-      assert.equal(curB['环境']['地点'], '王都广场');
-      assert.equal(curB['主角']['金钱'], 15);
-      assert.equal(metaB.variables.stat_data['环境']['地点'], '王都广场');
-      assert.equal(metaB.variables.stat_data['主角']['金钱'], 15);
+      assert.equal(curB['世界']['地点'], '王都广场');
+      assert.equal(curB['账本']['主控']['信用点'], 15);
+      assert.equal(metaB.variables.stat_data['世界']['地点'], '王都广场');
+      assert.equal(metaB.variables.stat_data['账本']['主控']['信用点'], 15);
       // Chat A metadata was not overwritten by Chat B
-      assert.equal(metaA.variables.stat_data['主角']['金钱'], 120);
+      assert.equal(metaA.variables.stat_data['账本']['主控']['信用点'], 120);
 
       // resetChatSession clears session state cleanly without throwing or leaking Chat A
       await env.core.resetChatSession();
       await env.flushQueue();
-      assert.equal(metaB.variables.stat_data?.['环境']?.['地点'] !== '翡翠林地', true);
+      assert.equal(metaB.variables.stat_data?.['世界']?.['地点'] !== '翡翠林地', true);
     } finally {
       env.dispose();
     }
@@ -726,10 +573,10 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
 
   it('handles MESSAGE_SWIPED rollback, floor_pruned emission, and cached swipe restoration', async () => {
     const chat = [
-      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 30);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -741,29 +588,29 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
 
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
       await env.flushQueue();
-      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 80);
+      assert.equal(toPlain(await env.core.getStat(1))['账本']['主控']['信用点'], 80);
 
       // Swipe floor 1 to new uncached branch (swipe_id = 1)
       chat[1].swipe_id = 1;
-      chat[1].message = "<UpdateVariable>_.add('主角.金钱', 10);</UpdateVariable>";
+      chat[1].message = "<UpdateVariable>_.add('账本.主控.信用点', 10);</UpdateVariable>";
       chat[1].variables[1] = {};
       env.emitTavernEvent(env.tavernEvents.MESSAGE_SWIPED, 1);
       await env.flushQueue();
 
       assert.ok(prunedPayloads.length >= 1, 'expected floor_pruned on uncached swipe');
-      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 60);
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 60);
+      assert.equal(toPlain(await env.core.getStat(1))['账本']['主控']['信用点'], 60);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 60);
 
       // Swipe back to cached branch (swipe_id = 0)
       const beforeCount = prunedPayloads.length;
       chat[1].swipe_id = 0;
-      chat[1].message = "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>";
+      chat[1].message = "<UpdateVariable>_.add('账本.主控.信用点', 30);</UpdateVariable>";
       env.emitTavernEvent(env.tavernEvents.MESSAGE_SWIPED, 1);
       await env.flushQueue();
 
       assert.ok(prunedPayloads.length > beforeCount, 'expected floor_pruned on cached swipe');
-      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 80);
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+      assert.equal(toPlain(await env.core.getStat(1))['账本']['主控']['信用点'], 80);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 80);
       unsub();
     } finally {
       env.dispose();
@@ -771,18 +618,17 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
   });
 
   it('handles MESSAGE_DELETED for tail delete, middle delete recalculation, and pruned-zone floor_shifted alignment', async () => {
-    // 1) Tail delete & middle delete
     const chat = [
-      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 30);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 20);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 20);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -795,25 +641,25 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
       await env.flushQueue();
-      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 100);
+      assert.equal(toPlain(await env.core.getStat(2))['账本']['主控']['信用点'], 100);
 
       // Tail delete: remove floor 2
       chat.pop();
       env.emitTavernEvent(env.tavernEvents.MESSAGE_DELETED);
       await env.flushQueue();
       assert.ok(pruned.length >= 1, 'expected floor_pruned on tail delete');
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 80);
 
       // Re-add floor 2 and process, then middle-delete floor 1
       chat.push({
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 25);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 25);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       });
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
       await env.flushQueue();
-      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 105);
+      assert.equal(toPlain(await env.core.getStat(2))['账本']['主控']['信用点'], 105);
 
       const prunedBeforeMid = pruned.length;
       chat.splice(1, 1);
@@ -821,23 +667,23 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
       await env.flushQueue();
 
       assert.ok(pruned.length > prunedBeforeMid, 'expected floor_pruned on middle delete');
-      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 75);
+      assert.equal(toPlain(await env.core.getStat(1))['账本']['主控']['信用点'], 75);
       assert.equal(chat[1].variables[0].__mvu_floor_id, 1);
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 75);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 75);
       unsubPruned();
     } finally {
       env.dispose();
     }
 
-    // 2) Middle delete inside __mvu_pruned history emits floor_shifted and realigns __mvu_floor_id
-    const activeStat = createStandardInitialStat();
-    activeStat['主角']['金钱'] = 200;
+    // Middle delete inside __mvu_pruned history emits floor_shifted and realigns __mvu_floor_id
+    const activeStat = createNeutralInitialStat();
+    activeStat['账本']['主控']['信用点'] = 200;
     const prunedChat = [
-      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       { is_user: false, message: '早期已清理楼', swipe_id: 0, variables: [{ __mvu_pruned: true, __mvu_floor_id: 2 }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 10);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 10);</UpdateVariable>",
         swipe_id: 0,
         variables: [{ stat_data: activeStat, __mvu_floor_id: 3 }]
       }
@@ -863,16 +709,16 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
 
   it('recalculates edited history floor and cascades subsequent floors with floor_pruned on MESSAGE_EDITED', async () => {
     const chat = [
-      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 30);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 20);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 20);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -885,17 +731,17 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
       await env.flushQueue();
-      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 100);
+      assert.equal(toPlain(await env.core.getStat(2))['账本']['主控']['信用点'], 100);
 
       // Edit floor 1 and emit MESSAGE_EDITED
-      chat[1].message = "<UpdateVariable>_.add('主角.金钱', 100);</UpdateVariable>";
+      chat[1].message = "<UpdateVariable>_.add('账本.主控.信用点', 100);</UpdateVariable>";
       env.emitTavernEvent(env.tavernEvents.MESSAGE_EDITED, 1);
       await env.flushQueue();
 
       assert.ok(pruned.length >= 1, 'expected floor_pruned on MESSAGE_EDITED');
-      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 150);
-      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 170);
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 170);
+      assert.equal(toPlain(await env.core.getStat(1))['账本']['主控']['信用点'], 150);
+      assert.equal(toPlain(await env.core.getStat(2))['账本']['主控']['信用点'], 170);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 170);
       unsub();
     } finally {
       env.dispose();
@@ -905,16 +751,16 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
   it('serializes GENERATION_STARTED/STOPPED/ENDED + MESSAGE_RECEIVED and recovers cancelled tail rollback', async () => {
     let delayOnce = true;
     const chat = [
-      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 30);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 20);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 20);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -929,39 +775,36 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
       }
     });
     try {
-      // Back-to-back MESSAGE_RECEIVED must run serially via enqueueEngineTask so floor 2 sees floor 1
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
       await env.flushQueue();
-      assert.equal(toPlain(await env.core.getStat(1))['主角']['金钱'], 80);
-      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 100);
+      assert.equal(toPlain(await env.core.getStat(1))['账本']['主控']['信用点'], 80);
+      assert.equal(toPlain(await env.core.getStat(2))['账本']['主控']['信用点'], 100);
 
-      // Swipe generation rolls back chat var to floor 1 (80), then STOPPED triggers 450ms recovery back to floor 2 (100)
       env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
       await env.flushQueue();
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 80);
 
       env.emitTavernEvent(env.tavernEvents.GENERATION_STOPPED);
       await sleep(520);
       await env.flushQueue();
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 100);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 100);
 
-      // Swipe generation + ENDED followed promptly by MESSAGE_RECEIVED cancels stale recovery timer
       env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
       await env.flushQueue();
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 80);
       env.emitTavernEvent(env.tavernEvents.GENERATION_ENDED);
 
       chat[2].swipe_id = 1;
-      chat[2].message = "<UpdateVariable>_.add('主角.金钱', 45);</UpdateVariable>";
+      chat[2].message = "<UpdateVariable>_.add('账本.主控.信用点', 45);</UpdateVariable>";
       chat[2].variables[1] = {};
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
       await env.flushQueue();
-      assert.equal(toPlain(await env.core.getStat(2))['主角']['金钱'], 125);
+      assert.equal(toPlain(await env.core.getStat(2))['账本']['主控']['信用点'], 125);
 
       await sleep(500);
       await env.flushQueue();
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 125);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 125);
     } finally {
       env.dispose();
     }
@@ -971,10 +814,10 @@ describe('core.js SillyTavern timeline events & concurrency', () => {
 describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRun/delete window', () => {
   it('removes all tavern_events via eventRemoveListener, clears recovery timers, and invalidates isOwner on cleanup', async () => {
     const chat = [
-      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 30);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -984,28 +827,19 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
       await env.flushQueue();
 
-      // Capture handler references before cleanup to verify isOwner() guard on stale callbacks
       const capturedDeletedHandlers = [...(env.tavernListeners.get(env.tavernEvents.MESSAGE_DELETED) || [])];
       assert.equal(capturedDeletedHandlers.length, 1);
 
-      // Arm tailRecoverTimer (450ms) and continueRecoverTimer (450ms)
       env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
       env.emitTavernEvent(env.tavernEvents.GENERATION_STOPPED);
       const recoveryTimersBefore = [...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length;
       assert.ok(recoveryTimersBefore >= 1, 'expected armed 450ms tailRecoverTimer before cleanup');
 
-      // Invoke core cleanup directly (before sandbox fallback timer sweep)
       env.hostWin.__SIMPLE_MVU_V5_CLEANUP__(true);
-
-      // 1) All 9 tavern_events listeners unregistered via eventRemoveListener
       assert.equal(env.eventRemoveLog.length, 9);
       assert.equal(env.tavernListeners.size, 0);
+      assert.equal([...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 0);
 
-      // 2) tailRecoverTimer / continueRecoverTimer cleared by cleanup itself
-      const recoveryTimersAfter = [...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length;
-      assert.equal(recoveryTimersAfter, 0, 'expected cleanup to clear tailRecoverTimer/continueRecoverTimer');
-
-      // 3) Old instance isOwner() is now false: invoking stale handler directly does not mutate state
       const statBefore = toPlain(env.chatMeta.variables.stat_data);
       chat.pop();
       capturedDeletedHandlers[0]();
@@ -1015,12 +849,11 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
       env.dispose();
     }
 
-    // 4) Also verify continueRecoverTimer (450ms) is cleared by __SIMPLE_MVU_V5_CLEANUP__(true)
     const contChat = [
-      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 15);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 15);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -1036,11 +869,7 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
       envCont.hostWin.__SIMPLE_MVU_V5_CLEANUP__(true);
       assert.equal(envCont.eventRemoveLog.length, 9);
       assert.equal(envCont.tavernListeners.size, 0);
-      assert.equal(
-        [...envCont.activeTimerMeta.values()].filter((m) => m.ms === 450).length,
-        0,
-        'expected cleanup to clear continueRecoverTimer'
-      );
+      assert.equal([...envCont.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 0);
     } finally {
       envCont.dispose();
     }
@@ -1050,10 +879,10 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
     let releaseStaleRead = null;
     let armGate = false;
     const chatA = [
-      { is_user: false, message: '会话A开场', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '会话A开场', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 90);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 90);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -1078,27 +907,23 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
     try {
       const unsubSettled = env.core.on('floor_settled', (p) => settledPayloads.push(toPlain(p)));
 
-      // Process floor 1 in Chat A first
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
       await env.flushQueue();
-      assert.equal(metaA.variables.stat_data['主角']['金钱'], 140);
+      assert.equal(metaA.variables.stat_data['账本']['主控']['信用点'], 140);
 
-      // Arm 450ms tailRecoverTimer in Chat A AND start an in-flight MESSAGE_EDITED paused at getChatMessages
       env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
       env.emitTavernEvent(env.tavernEvents.GENERATION_STOPPED);
       assert.ok([...env.activeTimerMeta.values()].some((m) => m.ms === 450));
 
-      chatA[1].message = "<UpdateVariable>_.add('主角.金钱', 500);</UpdateVariable>";
+      chatA[1].message = "<UpdateVariable>_.add('账本.主控.信用点', 500);</UpdateVariable>";
       armGate = true;
       env.emitTavernEvent(env.tavernEvents.MESSAGE_EDITED, 1);
-      // Wait briefly until onGetChatMessages pauses inside Chat A's queued task
       for (let i = 0; i < 20 && !releaseStaleRead; i++) await sleep(5);
       assert.equal(typeof releaseStaleRead, 'function', 'expected in-flight task to pause on gate');
 
-      // Switch to Chat B while both timer and async task are pending
-      const statB = createStandardInitialStat();
-      statB['环境']['地点'] = '北境要塞';
-      statB['主角']['金钱'] = 10;
+      const statB = createNeutralInitialStat();
+      statB['世界']['地点'] = '北境要塞';
+      statB['账本']['主控']['信用点'] = 10;
       const chatB = [
         { is_user: false, message: '会话B开场', swipe_id: 0, variables: [{ stat_data: statB }] }
       ];
@@ -1107,18 +932,15 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
 
       env.switchChat({ chat: chatB, chatMetadata: metaB, chatId: 'race-chat-b' });
       env.emitTavernEvent(env.tavernEvents.CHAT_CHANGED);
-
-      // 450ms recovery timer must be cleared immediately on CHAT_CHANGED
       assert.equal([...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 0);
 
-      // Release Chat A's stalled async read and wait past 450ms
       releaseStaleRead();
       await env.flushQueue();
       await sleep(500);
       await env.flushQueue();
 
-      assert.equal(metaB.variables.stat_data['环境']['地点'], '北境要塞');
-      assert.equal(metaB.variables.stat_data['主角']['金钱'], 10);
+      assert.equal(metaB.variables.stat_data['世界']['地点'], '北境要塞');
+      assert.equal(metaB.variables.stat_data['账本']['主控']['信用点'], 10);
       assert.equal(settledPayloads.length, settledCountBeforeSwitch, 'stale Chat A must not emit floor_settled into Chat B');
       unsubSettled();
     } finally {
@@ -1129,16 +951,16 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
 
   it('skips dryRun, deduplicates repeated recovery timers, and honors the 150ms lastDeletedTs regenerate window', async () => {
     const chat = [
-      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createStandardInitialStat() }] },
+      { is_user: false, message: '开场白', swipe_id: 0, variables: [{ stat_data: createNeutralInitialStat() }] },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 30);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 30);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       },
       {
         is_user: false,
-        message: "<UpdateVariable>_.add('主角.金钱', 20);</UpdateVariable>",
+        message: "<UpdateVariable>_.add('账本.主控.信用点', 20);</UpdateVariable>",
         swipe_id: 0,
         variables: [{}]
       }
@@ -1151,312 +973,35 @@ describe('core.js boundary guards: cleanup zero-leak, cross-session race & dryRu
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 1);
       env.emitTavernEvent(env.tavernEvents.MESSAGE_RECEIVED, 2);
       await env.flushQueue();
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 100);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 100);
 
-      // 1) dryRun=true must be skipped completely
       const prunedBeforeDry = pruned.length;
       env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, true);
       await env.flushQueue();
       assert.equal(pruned.length, prunedBeforeDry);
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 100);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 100);
       assert.equal([...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 0);
 
-      // 2) Repeated GENERATION_STARTED + GENERATION_STOPPED must not stack multiple 450ms timers
       for (let i = 0; i < 3; i++) {
         env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'swipe', {}, false);
         env.emitTavernEvent(env.tavernEvents.GENERATION_STOPPED);
       }
       assert.equal([...env.activeTimerMeta.values()].filter((m) => m.ms === 450).length, 1);
-      // Wait for recovery to settle back to floor 2 (100)
       await sleep(520);
       await env.flushQueue();
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 100);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 100);
 
-      // 3) 150ms lastDeletedTs window: delete floor 2 then immediately fire regenerate -> keep_latest (floor 1 = 80, no double rollback)
       chat.pop();
       env.emitTavernEvent(env.tavernEvents.MESSAGE_DELETED);
       env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'regenerate', {}, false);
       await env.flushQueue();
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 80);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 80);
 
-      // Outside 150ms window: fire regenerate again with floor 1 still present -> rollback to floor 0 (50)
       await sleep(180);
       env.emitTavernEvent(env.tavernEvents.GENERATION_STARTED, 'regenerate', {}, false);
       await env.flushQueue();
-      assert.equal(env.chatMeta.variables.stat_data['主角']['金钱'], 50);
+      assert.equal(env.chatMeta.variables.stat_data['账本']['主控']['信用点'], 50);
       unsub();
-    } finally {
-      env.dispose();
-    }
-  });
-});
-
-describe('core.js RulePack registry & 6 rule toggles (M6-1)', () => {
-  it('exposes read-only built-in d20_fantasy pack, rejects invalid/reserved ids, and returns isolated snapshots', () => {
-    const env = createCoreSandbox();
-    try {
-      const active = env.core.getActiveRulePack();
-      assert.equal(active.id, 'd20_fantasy');
-      assert.equal(active.builtin, true);
-      assert.equal(active.config.autoCalcAC, true);
-      assert.equal(active.config.autoSyncPB, true);
-      assert.equal(active.config.autoDefaultEquipFill, true);
-      assert.equal(active.config.autoEnemyZeroPrune, true);
-      assert.equal(active.config.autoProtagonistZeroDown, true);
-      assert.equal(active.config.autoBaselineCollapse, true);
-      assert.equal(active.config.autoRestFormula, true);
-      assert.equal(active.config.defaultRoleTitle, '冒险者');
-      assert.equal(active.strings.defaultRoleTitle, '冒险者');
-      assert.equal(active.expCurve.length, 20);
-      assert.equal(active.initTemplate['主角']['职业与等级'], '1级 冒险者(PB+2)');
-
-      // Snapshot mutation must not corrupt internal registry
-      active.config.autoLevelUp = false;
-      active.expCurve.push({ lvl: 99, exp: 999999, pb: 9 });
-      const fresh = env.core.getActiveRulePack();
-      assert.equal(fresh.config.autoLevelUp, true);
-      assert.equal(fresh.expCurve.length, 20);
-
-      // Reject invalid IDs and built-in overwrite/unregister
-      assert.equal(env.core.registerRulePack(null), false);
-      assert.equal(env.core.registerRulePack({ id: '' }), false);
-      assert.equal(env.core.registerRulePack({ id: 'bad id with spaces' }), false);
-      assert.equal(env.core.registerRulePack({ id: '中文包' }), false);
-      assert.equal(env.core.registerRulePack({ id: 'a'.repeat(65) }), false);
-      assert.equal(env.core.registerRulePack({ id: 'd20_fantasy', label: 'hacked' }), false);
-      assert.equal(env.core.unregisterRulePack('d20_fantasy'), false);
-      assert.equal(env.core.unregisterRulePack('nonexistent'), false);
-      assert.equal(env.core.setActiveRulePack('unknown_pack'), false);
-      assert.equal(env.core.getActiveRulePack().id, 'd20_fantasy');
-
-      // Register valid custom pack with hooks stored (reserved for next milestone)
-      const dummyHook = () => {};
-      assert.equal(
-        env.core.registerRulePack({
-          id: 'coc_1920',
-          label: 'CoC 7e',
-          version: '1.2.0',
-          description: '克苏鲁呼唤规则包',
-          config: { autoLevelUp: false, defaultRoleTitle: '调查员' },
-          hooks: { onTurnEnd: dummyHook }
-        }),
-        true
-      );
-      const list = env.core.listRulePacks();
-      assert.equal(list.length, 2);
-      const coc = list.find((p) => p.id === 'coc_1920');
-      assert.ok(coc);
-      assert.equal(coc.builtin, false);
-      assert.equal(coc.label, 'CoC 7e');
-      assert.equal(coc.version, '1.2.0');
-      assert.equal(coc.hooks.onTurnEnd, dummyHook);
-    } finally {
-      env.dispose();
-    }
-  });
-
-  it('applies active rule pack config/expCurve/defaultRoleTitle without legacy prefs shadowing, honors registerExpCurve precedence, and falls back on unregister', async () => {
-    // Legacy full-dump SIMPLE_MVU_V5_PREFS must NOT shadow custom rule pack config
-    const legacyPrefs = {
-      prefsVer: 80,
-      autoCalcAC: true,
-      autoLevelUp: true,
-      autoDefaultEquipFill: true,
-      defaultRoleTitle: '冒险者'
-    };
-    const initStat = createStandardInitialStat();
-    initStat['主角']['职业与等级'] = '';
-    const chat = [
-      { is_user: false, message: '开场', swipe_id: 0, variables: [{ stat_data: initStat }] },
-      {
-        is_user: false,
-        message: "<UpdateVariable>_.add('主角.经验值', 120); _.set('主角.当前武器', '无');</UpdateVariable>",
-        swipe_id: 0,
-        variables: [{}]
-      }
-    ];
-    const env = createCoreSandbox({
-      initialStorage: { SIMPLE_MVU_V5_PREFS: legacyPrefs },
-      chat
-    });
-    const events = [];
-    try {
-      const unsub = env.core.on('rule_pack_changed', (p) => events.push(toPlain(p)));
-
-      assert.equal(
-        env.core.registerRulePack({
-          id: 'cyber_punk',
-          label: '赛博朋克',
-          config: {
-            autoLevelUp: true,
-            autoDefaultEquipFill: true,
-            defaultWeapon: '义体空手',
-            defaultRoleTitle: '佣兵'
-          },
-          expCurve: [
-            { lvl: 1, exp: 0, pb: 1 },
-            { lvl: 2, exp: 100, pb: 2 }
-          ]
-        }),
-        true
-      );
-
-      // Switch with persist: false must not overwrite stored activeRulePackId
-      assert.equal(env.core.setActiveRulePack('cyber_punk', { persist: false }), true);
-      const storedAfterNoPersist = JSON.parse(env.localStorage.getItem('SIMPLE_MVU_V5_PREFS'));
-      assert.equal(storedAfterNoPersist.activeRulePackId, undefined);
-      assert.equal(events.length, 1);
-      assert.equal(events[0].prevId, 'd20_fantasy');
-      assert.equal(events[0].packId, 'cyber_punk');
-      assert.equal(events[0].pack.id, 'cyber_punk');
-
-      // Process floor 1: exp 120 >= 100 triggers cyber_punk lvl 2, defaultRoleTitle='佣兵', defaultWeapon='义体空手'
-      await env.core.processBatchFloor(1);
-      await env.core.finalizeBatchSync();
-      const s1 = toPlain(await env.core.getStat(1));
-      assert.equal(s1['主角']['职业与等级'], '2级 佣兵(PB+2)');
-      assert.equal(s1['主角']['当前武器'], '义体空手');
-
-      // Explicit registerExpCurve takes precedence over rule pack expCurve
-      assert.equal(
-        env.core.registerExpCurve([
-          { lvl: 1, exp: 0, pb: 2 },
-          { lvl: 2, exp: 500, pb: 3 }
-        ]),
-        true
-      );
-      const vmOverride = toPlain(await env.core.getViewModel(0));
-      assert.equal(vmOverride.nextExp, 500);
-      // Clearing explicit curve restores active rule pack expCurve (100)
-      assert.equal(env.core.registerExpCurve([]), true);
-      const vmPackCurve = toPlain(await env.core.getViewModel(0));
-      assert.equal(vmPackCurve.nextExp, 100);
-
-      // Persist switch and verify unregistering active pack falls back to d20_fantasy + emits event
-      assert.equal(env.core.setActiveRulePack('cyber_punk'), true);
-      assert.equal(JSON.parse(env.localStorage.getItem('SIMPLE_MVU_V5_PREFS')).activeRulePackId, 'cyber_punk');
-
-      assert.equal(env.core.unregisterRulePack('cyber_punk'), true);
-      assert.equal(env.core.getActiveRulePack().id, 'd20_fantasy');
-      assert.equal(JSON.parse(env.localStorage.getItem('SIMPLE_MVU_V5_PREFS')).activeRulePackId, 'd20_fantasy');
-      const lastEv = events[events.length - 1];
-      assert.equal(lastEv.prevId, 'cyber_punk');
-      assert.equal(lastEv.packId, 'd20_fantasy');
-      assert.equal(lastEv.pack.id, 'd20_fantasy');
-      const vmFallback = toPlain(await env.core.getViewModel(0));
-      assert.equal(vmFallback.nextExp, 300);
-
-      unsub();
-    } finally {
-      env.dispose();
-    }
-  });
-
-  it('silently falls back to d20_fantasy when persisted activeRulePackId is missing or unregistered', () => {
-    const env = createCoreSandbox({
-      initialStorage: {
-        SIMPLE_MVU_V5_PREFS: { prefsVer: 80, activeRulePackId: 'missing_deleted_pack' }
-      }
-    });
-    try {
-      assert.equal(env.core.getActiveRulePack().id, 'd20_fantasy');
-    } finally {
-      env.dispose();
-    }
-  });
-
-  it('precisely disables each of the 6 new managed rules when toggled to false via active rule pack', async () => {
-    const baseStat = createStandardInitialStat();
-    baseStat['主角']['理智值(底线)'] = 10;
-    baseStat['主角']['最大理智值'] = 10;
-    baseStat['主角']['生命值'] = 10;
-    baseStat['主角']['精力或法力'] = 2;
-    baseStat['主角']['当前武器'] = '短剑';
-    baseStat['道具'] = { '短剑': 1 };
-    baseStat['角色'] = { '艾琳娜': '友方 | HP:10/10 | 状态:正常' };
-    baseStat['战斗'] = {
-      '回合': 1,
-      '敌方': { '哥布林': 'HP:10/10 | AC:12 | 状态:正常' },
-      '友方': {
-        '艾琳娜': 'HP:10/10 | AC:13 | 状态:正常',
-        '魔偶': 'HP:8/8 | AC:11 | 状态:造物'
-      }
-    };
-    baseStat['状态Buff'] = { '中毒': '每回合掉血(负面)' };
-
-    const chat = [
-      { is_user: false, message: '开场', swipe_id: 0, variables: [{ stat_data: baseStat }] },
-      {
-        is_user: false,
-        message: `<UpdateVariable>
-          _.set('主角.熟练加值', 5);
-          _.sub('道具.短剑', 1);
-          _.set('战斗.敌方.哥布林', 'HP:0/10 | AC:12 | 状态:重创');
-          _.set('战斗.友方.艾琳娜', 'HP:0/10 | AC:13 | 状态:重创');
-          _.set('战斗.友方.魔偶', 'HP:0/8 | AC:11 | 状态:造物');
-          _.set('主角.生命值', 0);
-          _.set('主角.理智值(底线)', 0);
-          _.rest('long');
-        </UpdateVariable>`,
-        swipe_id: 0,
-        variables: [{}]
-      }
-    ];
-
-    const env = createCoreSandbox({ chat });
-    try {
-      assert.equal(
-        env.core.registerRulePack({
-          id: 'manual_sandbox',
-          config: {
-            autoSyncPB: false,
-            autoDefaultEquipFill: false,
-            autoEnemyZeroPrune: false,
-            autoProtagonistZeroDown: false,
-            autoBaselineCollapse: false,
-            autoRestFormula: false
-          }
-        }),
-        true
-      );
-      assert.equal(env.core.setActiveRulePack('manual_sandbox', { persist: false }), true);
-
-      await env.core.processBatchFloor(1);
-      await env.core.finalizeBatchSync();
-      const s1 = toPlain(await env.core.getStat(1));
-
-      // 1) autoSyncPB: false -> role string PB+2 NOT rewritten to PB+5
-      assert.equal(s1['主角']['熟练加值'], 5);
-      assert.equal(s1['主角']['职业与等级'], '1级 冒险者(PB+2)');
-
-      // 2) autoDefaultEquipFill: false -> depleted weapon NOT backfilled to defaultWeapon
-      assert.equal(s1['主角']['当前武器'], '短剑');
-
-      // 3) autoEnemyZeroPrune: false -> 0HP enemy & construct retained, roster ally NOT stamped 倒地濒死
-      assert.equal(s1['战斗']['敌方']['哥布林'], 'HP:0/10 | AC:12 | 状态:重创');
-      assert.equal(s1['战斗']['友方']['魔偶'], 'HP:0/8 | AC:11 | 状态:造物');
-      assert.equal(s1['战斗']['友方']['艾琳娜'], 'HP:0/10 | AC:13 | 状态:重创');
-
-      // 4) autoProtagonistZeroDown: false -> no 重伤虚弱, combat stays open
-      assert.equal(s1['主角']['生命值'], 0);
-      assert.equal('重伤虚弱' in s1['状态Buff'], false);
-      assert.ok(Object.keys(s1['战斗']).length > 0);
-
-      // 5) autoBaselineCollapse: false -> no 理智值归零 Buff
-      assert.equal(s1['主角']['理智值(底线)'], 0);
-      assert.equal('理智值归零' in s1['状态Buff'], false);
-
-      // 6) autoRestFormula: false -> _.rest('long') skipped safely (HP/MP not restored, debuff not cleared)
-      assert.equal(s1['主角']['精力或法力'], 2);
-      assert.equal(s1['状态Buff']['中毒'], '每回合掉血(负面)');
-
-      // ViewModel with autoSyncPB=false: does not parse PB+N from role string when 熟练加值 absent
-      const noPbStat = createStandardInitialStat();
-      delete noPbStat['主角']['熟练加值'];
-      noPbStat['主角']['职业与等级'] = '3级 调查员(PB+4)';
-      chat[0].variables[0].stat_data = noPbStat;
-      const vmNoPb = toPlain(await env.core.getViewModel(0));
-      assert.equal(vmNoPb.pb, 0);
     } finally {
       env.dispose();
     }

@@ -48,8 +48,7 @@
   - 批处理与会话控制：`processBatchFloor(floorId)`、`finalizeBatchSync()`、`resetChatSession(opts?)`、`patchChatVars(patchObj)`
   - 角色志代理：`getRosterNames()`、`saveChar(rawText, options?)`、`registerRosterProvider(provider)`
   - 套件配置与备份：`exportSuiteConfig(opts?)`、`importSuiteConfig(rawJsonText)`、`registerBackupKey(storageKey, spec?)`
-  - 终端与扩展注册：`openTerminal(mode?)`、`registerTerminalAction(id, cfgOrLabel, fn?, opts?)`、`registerCommand(name, fn)`、`registerSanitizer(id, fn)`、`registerExpCurve(curveArray)`、`registerInitTemplate(id, label, templateObj)`、`registerLevelUpHandler(fn)`
-  - 题材规则包注册中心：`registerRulePack(packDef)`、`unregisterRulePack(packId)`、`setActiveRulePack(packId, opts?)`、`getActiveRulePack()`、`listRulePacks()`（内置只读默认包 `d20_fantasy`，支持配置项含 `autoSyncPB` / `autoDefaultEquipFill` / `autoEnemyZeroPrune` / `autoProtagonistZeroDown` / `autoBaselineCollapse` / `autoRestFormula` / `defaultRoleTitle`；白名单 `hooks` 支持 `computeAC` / `computeDC` / `onLevelUp` / `applyRest` / `onBaselineCollapse` / `onSanitize` 6 个托管算子，所有钩子异常均 `try/catch` 告警并回退内置 D20 逻辑；支持单聊 `[InitVar].__mvu_config.rulePackId` 绑定——已注册时在单聊内存态锁定生效规则包、不污染全局 `SIMPLE_MVU_V5_PREFS`，锁定期间 `setActiveRulePack` 告警拦截并返回 `false`，未注册时静默回退至全局规则包并在后续 `registerRulePack` 补注时自动激活并派发 `rule_pack_changed`，切聊 / `resetChatSession` / 无 `[InitVar]` 后自动释放回退全局；优先级：`registerLevelUpHandler` > 生效包 `hooks.onLevelUp` > 内置升级，`registerExpCurve` > 生效包 `expCurve` > 默认曲线，生效包 `hooks.onSanitize` 早于 `registerSanitizer` 执行）
+  - 终端与扩展注册：`openTerminal(mode?)`、`registerTerminalAction(id, cfgOrLabel, fn?, opts?)`、`registerCommand(name, fn)`、`registerSanitizer(id, fn)`
   - 内部事件总线：`on(evt, fn)`、`emit(evt, payload)`
 
 ### 1.2 `__MVU_RENDER__`（独立像素渲染引擎）
@@ -190,7 +189,6 @@
 | `roster_changed` | 角色志经 `saveChar` 更新后触发 |
 | `char_cards_extracted` | **异步事件**（`emitCoreEventAsync`，监听器按注册顺序依次 `await`，返回值汇总为数组）。`core` 从 `<character>` 标签抽取角色卡后触发，驱动 `atlas` 自动建档/覆写。Payload：`{ cards: string[], floorId, skipWbSync: boolean, ts }`；`atlas` 监听器返回 `{ changed: boolean }`，`core` 以 `r === true` 或 `r.changed` 判定是否有变更。无监听器时 `core` 回退直调 `__MVU_MAP_ATLAS__.saveChar(rawCard, { skipWbSync, floorId })` |
 | `wb_sync_requested` | **异步事件**（`emitCoreEventAsync`）。`core` 请求同步专属世界书（每轮定稿自动同步或终端“立即强制同步世界书”）时触发，驱动 `atlas.syncWorldbook`。Payload：`{ forceAll: boolean, silent: boolean, ts }`；`atlas` 监听器返回同步结果。无监听器时 `core` 回退直调 `__MVU_MAP_ATLAS__.syncWorldbook(forceAll, silent)`；两者皆缺失时终端提示“未启用地图与角色志扩展脚本” |
-| `rule_pack_changed` | 切换激活题材规则包（`setActiveRulePack` 成功）或卸载当前激活规则包自动回退 `d20_fantasy` 时触发。Payload：`{ prevId: string, packId: string, pack: RulePackSnapshot }` |
 
 ---
 
@@ -208,7 +206,7 @@
 
 | 存储键 | 归属模块 | 说明 |
 | --- | --- | --- |
-| `SIMPLE_MVU_V5_PREFS` / `SIMPLE_MVU_V5_FAB_POS` | `core` | 核心状态引擎偏好与浮球位置；复用本键持久化全局 `activeRulePackId`（缺失或指向未注册 ID 时静默回退 `d20_fantasy`）及显式规则覆写 `userRuleOverrides`（生效优先级：`DEFAULT_CONFIG < 生效规则包.config < explicitUserRuleOverrides < 单聊 [InitVar] 锁定`；单聊 `[InitVar].__mvu_config.rulePackId` 仅驻留内存态，绝不写入本键）；经 `importSuiteConfig` 恢复本键时会自动重载 `userRuleOverrides`、解析/回退全局规则包、重算生效配置与经验曲线（完整保留单聊 `[InitVar]` 规则包与配置项锁定），并在有效规则包 ID 变更时派发 `rule_pack_changed` |
+| `SIMPLE_MVU_V5_PREFS` / `SIMPLE_MVU_V5_FAB_POS` | `core` | 核心状态引擎中性通用偏好（`autoWorldbookSync` / `keepRecentFloors` / `debugToast` / `showFloatingBall` / `silentOnNonMvu`）与浮球位置；经 `importSuiteConfig` 恢复本键时会自动重载本地偏好并保留单聊 `[InitVar].__mvu_config` 覆写 |
 | `MVU_RENDER_V1_PREFS` / `MVU_RENDER_V1_CUSTOM_RULES` / `MVU_RENDER_V1_FAB_POS` | `render`（`core` 套件备份读取） | 渲染开关/深度/主题偏好、自定义正则规则、控制台浮球位置 |
 | `MVU_ATLAS_V1_UI_PREFS` / `MVU_ATLAS_V1_FAB_POS` | `atlas`（`core` 套件备份读取） | 地图与角色志 UI 偏好与浮球位置 |
 | `MVU_SUBAPI_V1_FAB_POS` | `subapi` | 副 API 浮球位置 |
@@ -229,7 +227,7 @@
 
 ### 4.4 交换协议 Schema 标识符
 - `MVU_SUITE_CONFIG_V1`：套件配置导入/导出包（`core`）
-- `MVU_DIAGNOSTIC_V1`：全链路诊断报告（`core`；含顶级只读字段 `rulePack: { activeId, activeLabel, activeVersion, builtin, globalId, chatLocked, chatRequestedId, registeredIds, activeHooks, userOverrideKeys, chatOverrideKeys }`，纯 JSON 可序列化、不泄露函数引用）
+- `MVU_DIAGNOSTIC_V1`：全链路诊断报告（`core`；含 `versions` / `ruleset` / `regex` / `chat` / `runtime`，纯 JSON 可序列化、不泄露函数引用与密钥）
 - `MVU_WORLD_PACK_V2` / `MVU_CHAR_TOKEN_V2`：世界观资产包与角色木牌（`00` / `01` / `03`）
 - `MVU_RIG_PART_V2` / `MVU_SEMANTIC_RULE_V1` / `MVU_ISOLATED_REF_V1` / `MVU_CHAR_BLUEPRINT_V6_HYBRID` / `MVU_CHAR_BLUEPRINT_V7_PURE` / `MVU_UNIVERSAL_1D_V3`：绘画引擎部件、语义规则与蓝图交换格式（`02`）
 
@@ -290,8 +288,7 @@
 
 - **语法外壳**：回复绝对末尾唯一 `<UpdateVariable>...</UpdateVariable>`（无变动输出空标签）；纯指令、禁注释/代码围栏/中文引号、统一半角单引号 `'`、值内禁含 `'` / `<` / `>`、同路径每轮限 1 条。
 - **核心白名单指令（`ALLOWED_METHODS`）**：
-  - `set`、`add`、`sub`、`unset`、`del`、`delete`、`remove`、`clear`、`dmg`、`heal`、`rest`、`lore`
-  - 常用路由：主角受击 `_.dmg(N)` / 穿盾真伤 `_.dmg(N, true)` / 治疗 `_.heal(N)` / 休整 `_.rest('short', d6)` 或 `_.rest('long')` / 经历归档 `_.lore('纯姓名', '≤25字')`。
+  - `set`、`add`、`sub`、`unset`、`del`、`delete`、`remove`、`clear`、`lore`（已剥离旧 D20 专属指令 `dmg`/`heal`/`rest`，支持通用 1/2 层路径 `组.键` 与 `组.项.字段` 及 `registerCommand` 扩展）
 - **三类容器**：
   - **定态**（`环境` / `主角` / `属性`）：仅改已有键，禁增删清；主角永久独居 `主角`，严禁写入 `角色` 或 `战斗.友方`。
   - **扁态**（`道具` / `状态Buff` / `任务` / `角色` / `技能` 及已启用开放分类如 `器物志` / `势力`）：严格单层 `分类.键名`，键名禁含 `.` `[` `]` `'` `"` `\`。

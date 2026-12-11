@@ -28,30 +28,7 @@
   /* ==================== 0. 常量、判别式与工具函数 ==================== */
 
   const DEFAULT_CONFIG = {
-    strictRootKeys: true,
-    inventoryKeys: ['道具'],
-    ephemeralKeys: ['状态Buff'],
-    emptyMarkers: ['', '无', 'none', 'null', '已解除', '已清除', '已失效', '已过期', '已耗尽'],
-    nonNegativeKeys: ['金钱', '经验值', '护甲等级AC', '异常DC', '熟练加值'],
-    defaultWeapon: '无(徒手1d4钝击|力或敏)',
-    defaultArmor: '无(基础AC10+敏调)',
-    defaultRoleTitle: '冒险者',
-    levelUpSkillItem: '【精良】技能领悟卷轴(领悟或强化1技能)',
-    levelUpStatItem: '【稀有】属性潜能结晶(任意属性+1)',
-    autoCalcAC: true,
-    autoCalcDC: true,
-    autoCalcConHp: true,
-    autoLevelUp: true,
-    autoCombatClose: true,
-    autoSwarmState: true,
     autoWorldbookSync: true,
-    autoSyncPB: true,
-    autoDefaultEquipFill: true,
-    autoEnemyZeroPrune: true,
-    autoProtagonistZeroDown: true,
-    autoBaselineCollapse: true,
-    autoRestFormula: true,
-    protagonistMinHP: 0,
     keepRecentFloors: 0,
     debugToast: false,
     showFloatingBall: true,
@@ -76,7 +53,6 @@
     const parsed = loadJsonStorage(PREFS_KEY, {});
     if (Array.isArray(parsed)) return {};
     if (Number(parsed.prefsVer || 0) < 73) {
-      parsed.protagonistMinHP = 0;
       parsed.keepRecentFloors = 0;
     }
     if (Number(parsed.prefsVer || 0) < 80) {
@@ -90,85 +66,55 @@
     return parsed;
   }
 
-  const CHAT_CONFIG_KEYS = new Set([
-    'autoCalcAC', 'autoCalcDC', 'autoCalcConHp', 'autoLevelUp', 'autoCombatClose',
-    'autoSwarmState', 'autoWorldbookSync', 'protagonistMinHP',
-    'levelUpSkillItem', 'levelUpStatItem', 'defaultWeapon', 'defaultArmor',
-    'defaultRoleTitle', 'autoSyncPB', 'autoDefaultEquipFill', 'autoEnemyZeroPrune',
-    'autoProtagonistZeroDown', 'autoBaselineCollapse', 'autoRestFormula'
-  ]);
+  const CHAT_CONFIG_KEYS = new Set(['autoWorldbookSync']);
   let loadedPrefsRaw = loadPrefs();
   const userGlobalPrefs = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
   const CONFIG = { ...DEFAULT_CONFIG, ...userGlobalPrefs };
   const activeChatOverrideKeys = new Set();
   const activeChatOverrides = new Map();
-  let activeChatRulePackRequestedId = null;
-  const explicitUserRuleOverrides = new Map();
-  if (loadedPrefsRaw && typeof loadedPrefsRaw.userRuleOverrides === 'object' && loadedPrefsRaw.userRuleOverrides !== null && !Array.isArray(loadedPrefsRaw.userRuleOverrides)) {
-    for (const [k, v] of Object.entries(loadedPrefsRaw.userRuleOverrides)) {
+
+  function recomputeEffectiveConfig() {
+    for (const k of Object.keys(DEFAULT_CONFIG)) {
+      const uv = userGlobalPrefs[k];
+      CONFIG[k] = (typeof uv === typeof DEFAULT_CONFIG[k] && (typeof uv !== 'number' || Number.isFinite(uv)))
+        ? uv
+        : DEFAULT_CONFIG[k];
+    }
+    for (const [k, v] of activeChatOverrides.entries()) {
       if (!CHAT_CONFIG_KEYS.has(k)) continue;
       if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-        explicitUserRuleOverrides.set(k, v);
+        CONFIG[k] = v;
       }
     }
   }
 
   function savePrefs() {
-    const ruleOverridesObj = {};
-    for (const [k, v] of explicitUserRuleOverrides.entries()) ruleOverridesObj[k] = v;
     const payload = {
       prefsVer: 80,
-      activeRulePackId: typeof activeRulePackId === 'string' ? activeRulePackId : 'd20_fantasy',
-      autoCalcAC: userGlobalPrefs.autoCalcAC,
-      autoCalcDC: userGlobalPrefs.autoCalcDC,
-      autoCalcConHp: userGlobalPrefs.autoCalcConHp,
-      autoLevelUp: userGlobalPrefs.autoLevelUp,
-      autoCombatClose: userGlobalPrefs.autoCombatClose,
-      autoSwarmState: userGlobalPrefs.autoSwarmState,
       autoWorldbookSync: userGlobalPrefs.autoWorldbookSync,
-      autoSyncPB: userGlobalPrefs.autoSyncPB,
-      autoDefaultEquipFill: userGlobalPrefs.autoDefaultEquipFill,
-      autoEnemyZeroPrune: userGlobalPrefs.autoEnemyZeroPrune,
-      autoProtagonistZeroDown: userGlobalPrefs.autoProtagonistZeroDown,
-      autoBaselineCollapse: userGlobalPrefs.autoBaselineCollapse,
-      autoRestFormula: userGlobalPrefs.autoRestFormula,
-      protagonistMinHP: userGlobalPrefs.protagonistMinHP,
       keepRecentFloors: userGlobalPrefs.keepRecentFloors,
       debugToast: userGlobalPrefs.debugToast,
       showFloatingBall: userGlobalPrefs.showFloatingBall,
-      silentOnNonMvu: userGlobalPrefs.silentOnNonMvu,
-      levelUpSkillItem: userGlobalPrefs.levelUpSkillItem,
-      levelUpStatItem: userGlobalPrefs.levelUpStatItem,
-      defaultRoleTitle: userGlobalPrefs.defaultRoleTitle
+      silentOnNonMvu: userGlobalPrefs.silentOnNonMvu
     };
-    if (Object.keys(ruleOverridesObj).length > 0) payload.userRuleOverrides = ruleOverridesObj;
     saveJsonStorage(PREFS_KEY, payload);
   }
 
   function setUserPref(key, val) {
     if (activeChatOverrideKeys.has(key)) {
-      notify('warn', '该规则已由当前角色卡专属设定锁定，无法在此修改');
+      notify('warn', '该配置已由当前对话专属设定锁定，无法在此修改');
       return false;
     }
     userGlobalPrefs[key] = val;
-    if (CHAT_CONFIG_KEYS.has(key)) {
-      explicitUserRuleOverrides.set(key, val);
-    }
-    if (typeof recomputeEffectiveConfig === 'function') recomputeEffectiveConfig();
-    else CONFIG[key] = val;
+    recomputeEffectiveConfig();
     savePrefs();
     return true;
   }
 
   function applyChatConfigOverrides(overridesObj = null) {
-    const prevEffId = typeof resolveEffectiveRulePackId === 'function' ? resolveEffectiveRulePackId() : null;
     activeChatOverrideKeys.clear();
     activeChatOverrides.clear();
-    activeChatRulePackRequestedId = null;
     if (isPlainObj(overridesObj)) {
-      if (typeof overridesObj.rulePackId === 'string' && overridesObj.rulePackId.trim()) {
-        activeChatRulePackRequestedId = overridesObj.rulePackId.trim();
-      }
       for (const [k, v] of Object.entries(overridesObj)) {
         if (!CHAT_CONFIG_KEYS.has(k)) continue;
         if (typeof v === typeof DEFAULT_CONFIG[k]) {
@@ -178,85 +124,32 @@
         }
       }
     }
-    if (typeof recomputeEffectiveConfig === 'function') {
-      recomputeEffectiveConfig();
-    } else {
-      for (const k of CHAT_CONFIG_KEYS) CONFIG[k] = activeChatOverrides.has(k) ? activeChatOverrides.get(k) : userGlobalPrefs[k];
-    }
-    if (typeof recomputeEffectiveExpCurve === 'function') {
-      recomputeEffectiveExpCurve();
-    }
-    const nextEffId = typeof resolveEffectiveRulePackId === 'function' ? resolveEffectiveRulePackId() : null;
-    if (prevEffId && nextEffId && nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId: prevEffId,
-        packId: nextEffId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
-      });
-    }
+    recomputeEffectiveConfig();
   }
+
+  function reloadPrefsFromStorage() {
+    loadedPrefsRaw = loadPrefs();
+    const reloaded = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
+    for (const k of Object.keys(DEFAULT_CONFIG)) {
+      userGlobalPrefs[k] = reloaded[k];
+    }
+    recomputeEffectiveConfig();
+  }
+
+  recomputeEffectiveConfig();
+
   const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-  const NON_NEG_SET = new Set(CONFIG.nonNegativeKeys);
-  const EMPTY_MARKER_SET = new Set(CONFIG.emptyMarkers.map(s => s.toLowerCase()));
-  // 规则书公开单一路径：set / add / unset / dmg / heal / rest / lore（其余仅作底层防呆兼容）
+  // 通用指令白名单：set / add / sub / unset / del / delete / remove / clear / lore
   const ALLOWED_METHODS = new Set([
     'set', 'add', 'sub', 'unset', 'del', 'delete', 'remove',
-    'clear', 'dmg', 'heal', 'rest', 'lore'
+    'clear', 'lore'
   ]);
   const customCommands = new Map();
   const customSanitizers = new Map();
-  const customInitTemplates = new Map();
   const customTerminalActions = new Map();
   const customBackupKeys = new Map();
   let customRosterProvider = null;
-  let customLevelUpHandler = null;
 
-  // 预编译核心判别式正则（严格 5 尾标，零语义猜测）
-  const RE_TAG_SHIELD = /[（(]\s*护盾\s*[）)]/;
-  const RE_TAG_VEHICLE = /[（(]\s*载具\s*[）)]/;
-  const RE_TAG_WAR = /[（(]\s*战时\s*[）)]/;
-  const RE_TAG_DEBUFF = /[（(]\s*负面\s*[）)]/;
-  const RE_TAG_PERM = /[（(]\s*永久\s*[）)]/;
-  const RE_TAG_BASELINE = /[（(]\s*底线\s*[）)]/;
-  const RE_ROLE_LVL_KEY = /等级|位阶|境界|职阶/;
-  const RE_MAX_KEY = /^(?:最大|Max|max_?)|上限$/;
-
-  // 容器二分判别：仅环境/主角/属性为固定结构容器；其余所有顶层非战斗分类自动视为开放扁平容器
-  const FIXED_STRUCT_ROOTS = new Set(['环境', '主角', '属性']);
-  const isOpenFlatRoot = (rootKey) => Boolean(rootKey) && !FIXED_STRUCT_ROOTS.has(rootKey) && rootKey !== '战斗';
-
-  const RE_SHIELD_VAL_NAMED = /((?:剩余|护盾值?|吸收|点数|耐久度?)\s*[:：]?\s*)(\d+)(?![\d.]|\s*(?:%|倍|回合|轮|分钟|小时|天|秒|次))/;
-  const RE_SHIELD_VAL_LEAD = /^(\s*)(\d+)(?![\d.]|\s*(?:回合|轮|分钟|小时|天|秒|%|倍|次))/;
-  const RE_SHIELD_VAL_UNIT = /()(\d+)(?=\s*(?:点|HP|耐久)(?![\d.]|\s*(?:%|倍|回合|轮|分钟|小时|天|秒|次)))/i;
-
-  function parseShieldPoints(str) {
-    const s = String(str ?? '');
-    const mNamed = s.match(RE_SHIELD_VAL_NAMED);
-    if (mNamed) return { value: Number(mNamed[2]), regex: RE_SHIELD_VAL_NAMED };
-    const mLead = s.match(RE_SHIELD_VAL_LEAD);
-    if (mLead) return { value: Number(mLead[2]), regex: RE_SHIELD_VAL_LEAD };
-    const mUnit = s.match(RE_SHIELD_VAL_UNIT);
-    if (mUnit) return { value: Number(mUnit[2]), regex: RE_SHIELD_VAL_UNIT };
-    return null;
-  }
-
-  function replaceShieldPoints(str, parsed, nextVal) {
-    const s = String(str ?? '');
-    if (!parsed || !parsed.regex) return s;
-    return s.replace(parsed.regex, (_m, p1) => `${p1}${nextVal}`);
-  }
-
-  const RE_DEPLETED_BUFF = /(?:^|[^\d])(?:剩余\s*0\s*(?:点|层|回合)|0\s*(?:点护盾|层)|已破碎|已破损|已到期)/;
-  const RE_HP_PAIR = /HP[:：]?\s*(-?\d+)\s*\/\s*(\d+)/i;
-  const RE_ROLE_STATUS = /状态[:：]?\s*[^|｜]*?(?=\s*(?:[|｜]|$))/;
-  const RE_ROLE_STATUS_DOWN = /状态[:：]?\s*[^|｜]*(?:倒地|濒死)/;
-  const RE_ROLE_STATUS_RECOVERABLE = /状态[:：]?\s*[^|｜]*(?:倒地|濒死|战后负伤)/;
-  const RE_PB = /PB\s*\+?\s*(\d+)/i;
-  const RE_LEVEL = /(?:(\d+)(\s*(?:级|阶|层|段|星))|((?:LV|LVL|Tier|Rank)\.?\s*)(\d+))/i;
-  const CORE_VITAL_EXCLUDES = new Set([
-    '生命值', '最大生命值', 'HP', '精力或法力', '最大精力或法力', '精力', '法力', 'MP', 'SP',
-    '护甲等级AC', 'AC', '异常DC', '金钱', '经验值', '熟练加值'
-  ]);
   const RE_THINK_TAG = /<(think|thinking|thought|director_notes|cot|analysis|reasoning|scratchpad|plan|memo|ooc|monologue|notes)[^>]*>(?:(?:(?!<\1\b)[\s\S])*?<\/\1\s*>|[\s\S]*?(?=\r?\n\s*\r?\n|\r?\n<\/?[a-zA-Z][\w-]*\b|$))/gi;
   const RE_WORLD_TAG = /<world[^>]*>(?:(?:(?!<world\b)[\s\S])*?<\/world\s*>|[\s\S]*?(?=\r?\n<\/?[a-zA-Z][\w-]*\b|$))/gi;
   const RE_TIME_TAG = /<time[^>]*>(?:((?:(?!<time\b)[\s\S])*?)<\/time\s*>|([^\r\n]*))/gi;
@@ -270,13 +163,6 @@
     const keys = Array.isArray(e?.strategy?.keys) ? e.strategy.keys : (Array.isArray(e?.keys) ? e.keys : []);
     return title === '[InitVar]' || title === '【InitVar】' || keys.some(k => String(k).trim() === '[InitVar]');
   };
-
-  const isPermBuff = (_k, v) => RE_TAG_PERM.test(String(v ?? ''));
-  const isOuterShieldBuff = (_k, v) => RE_TAG_SHIELD.test(String(v ?? ''));
-  const isVehicleBuff = (_k, v) => RE_TAG_VEHICLE.test(String(v ?? ''));
-  const isWarClearBuff = (k, v) => !isPermBuff(k, v) && (RE_TAG_SHIELD.test(String(v ?? '')) || RE_TAG_WAR.test(String(v ?? '')));
-  const isLongRestClearBuff = (k, v) => !isPermBuff(k, v) && (RE_TAG_DEBUFF.test(String(v ?? '')) || RE_TAG_WAR.test(String(v ?? '')));
-  const isDebuffAlert = (_k, v) => RE_TAG_DEBUFF.test(String(v ?? ''));
 
   function deepClone(v) {
     if (v === undefined || v === null || typeof v !== 'object') return v;
@@ -325,413 +211,6 @@
     }
     return (h >>> 0).toString(36).padStart(6, '0').slice(0, 6);
   }
-
-  function deterministicD6(seedStr) {
-    let h = 2166136261;
-    const s = String(seedStr || 'rest');
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return (Math.abs(h) % 6) + 1;
-  }
-
-  function getExtraVitalMeters(p) {
-    if (!isPlainObj(p)) return [];
-    const out = [];
-    for (const [pk, pv] of Object.entries(p)) {
-      if (CORE_VITAL_EXCLUDES.has(pk) || typeof pv !== 'number' || Number.isNaN(pv)) continue;
-      const baseName = pk.replace(RE_TAG_BASELINE, '').trim();
-      const pMax = p[`最大${pk}`] ?? p[`${pk}上限`] ?? p[`Max${pk}`] ?? p[`max${pk}`] ?? p[`max_${pk}`]
-        ?? (baseName !== pk
-          ? (p[`最大${baseName}`] ?? p[`${baseName}上限`] ?? p[`Max${baseName}`] ?? p[`max${baseName}`] ?? p[`max_${baseName}`])
-          : undefined);
-      if (typeof pMax === 'number' && !Number.isNaN(pMax) && pMax > 0) {
-        out.push({ name: pk, displayName: baseName || pk, cur: pv, max: pMax, isBaseline: RE_TAG_BASELINE.test(pk) });
-      }
-    }
-    return out;
-  }
-
-  const DEFAULT_EXP_THRESHOLDS = [
-    { lvl: 1, exp: 0, pb: 2 }, { lvl: 2, exp: 300, pb: 2 }, { lvl: 3, exp: 900, pb: 2 }, { lvl: 4, exp: 2700, pb: 2 },
-    { lvl: 5, exp: 6500, pb: 3 }, { lvl: 6, exp: 14000, pb: 3 }, { lvl: 7, exp: 23000, pb: 3 }, { lvl: 8, exp: 34000, pb: 3 },
-    { lvl: 9, exp: 48000, pb: 4 }, { lvl: 10, exp: 64000, pb: 4 }, { lvl: 11, exp: 85000, pb: 4 }, { lvl: 12, exp: 100000, pb: 4 },
-    { lvl: 13, exp: 120000, pb: 5 }, { lvl: 14, exp: 140000, pb: 5 }, { lvl: 15, exp: 165000, pb: 5 }, { lvl: 16, exp: 195000, pb: 5 },
-    { lvl: 17, exp: 225000, pb: 6 }, { lvl: 18, exp: 265000, pb: 6 }, { lvl: 19, exp: 305000, pb: 6 }, { lvl: 20, exp: 355000, pb: 6 }
-  ];
-  let EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
-
-  const STANDARD_INIT_TEMPLATE = {
-    '环境': { '时间': '第1天 08:00', '地点': '起始区域·初始据点', '当前目标': '探索当前区域', '地点简记': '整装待发的起点' },
-    '主角': {
-      '姓名': '主角', '职业与等级': '1级 冒险者(PB+2)', '熟练加值': 2,
-      '生命值': 12, '最大生命值': 12, '精力或法力': 10, '最大精力或法力': 10,
-      '护甲等级AC': 10, '异常DC': 10, '金钱': 20, '经验值': 0,
-      '当前武器': '无(徒手1d4钝击|力或敏)', '当前防具': '无(基础AC10+敏调)'
-    },
-    '属性': { '力量STR': 10, '敏捷DEX': 10, '体质CON': 10, '智力INT': 10, '感知WIS': 10, '魅力CHA': 10 },
-    '状态Buff': {}, '战斗': {}, '技能': {}, '道具': {}, '任务': {}, '角色': {}
-  };
-
-  const LIGHT_INIT_TEMPLATE = {
-    '环境': { '时间': '第1天 08:00', '地点': '起始区域·初始据点', '当前目标': '探索当前区域', '地点简记': '故事开始的起点' },
-    '主角': { '姓名': '主角', '金钱': 100, '理智值(底线)': 10, '最大理智值': 10 },
-    '状态Buff': {}, '道具': {}, '任务': {}, '角色': {}
-  };
-
-  /* ==================== 0.5 题材规则包注册中心 (RulePack Registry) ==================== */
-
-  const DEFAULT_RULE_PACK_ID = 'd20_fantasy';
-  const RE_RULE_PACK_ID = /^[a-zA-Z0-9_-]{1,64}$/;
-  const RULE_PACK_HOOK_NAMES = new Set([
-    'computeAC', 'computeDC', 'onLevelUp', 'applyRest', 'onBaselineCollapse', 'onSanitize'
-  ]);
-  const rulePacks = new Map();
-  let activeRulePackId = DEFAULT_RULE_PACK_ID;
-  let customExpCurveOverride = null;
-
-  function normalizeRulePackHooks(rawHooks) {
-    const out = {};
-    if (!isPlainObj(rawHooks)) return out;
-    for (const [k, fn] of Object.entries(rawHooks)) {
-      if (RULE_PACK_HOOK_NAMES.has(k) && typeof fn === 'function') {
-        out[k] = fn;
-      }
-    }
-    return out;
-  }
-
-  function isChatRulePackLocked() {
-    return Boolean(activeChatRulePackRequestedId && rulePacks.has(activeChatRulePackRequestedId));
-  }
-
-  function resolveEffectiveRulePackId() {
-    if (activeChatRulePackRequestedId && rulePacks.has(activeChatRulePackRequestedId)) {
-      return activeChatRulePackRequestedId;
-    }
-    if (activeRulePackId && rulePacks.has(activeRulePackId)) {
-      return activeRulePackId;
-    }
-    return DEFAULT_RULE_PACK_ID;
-  }
-
-  function getEffectiveRulePack() {
-    return rulePacks.get(resolveEffectiveRulePackId()) || rulePacks.get(DEFAULT_RULE_PACK_ID);
-  }
-
-  function getActiveRulePackHook(hookName) {
-    if (!RULE_PACK_HOOK_NAMES.has(hookName)) return null;
-    const pack = getEffectiveRulePack();
-    const fn = pack?.hooks?.[hookName];
-    return typeof fn === 'function' ? fn : null;
-  }
-
-  function normalizeExpCurve(curveArray) {
-    if (!Array.isArray(curveArray) || curveArray.length === 0) return null;
-    const cleaned = curveArray
-      .filter(r => r && typeof r === 'object' && Number.isFinite(Number(r.lvl)) && Number.isFinite(Number(r.exp)))
-      .map(r => ({
-        lvl: Math.max(1, Math.floor(Number(r.lvl))),
-        exp: Math.max(0, Number(r.exp)),
-        pb: Math.max(0, Math.floor(Number(r.pb ?? 2)))
-      }))
-      .sort((a, b) => a.lvl - b.lvl);
-    return cleaned.length > 0 ? cleaned : null;
-  }
-
-  function normalizeRulePackConfig(rawCfg, rawStrings = null) {
-    const out = {};
-    if (isPlainObj(rawCfg)) {
-      for (const [k, v] of Object.entries(rawCfg)) {
-        if (!CHAT_CONFIG_KEYS.has(k)) continue;
-        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-          out[k] = v;
-        }
-      }
-    }
-    if (isPlainObj(rawStrings)) {
-      for (const sk of ['defaultRoleTitle', 'defaultWeapon', 'defaultArmor', 'levelUpSkillItem', 'levelUpStatItem']) {
-        if (!(sk in out) && typeof rawStrings[sk] === 'string') out[sk] = rawStrings[sk];
-      }
-    }
-    return out;
-  }
-
-  function cloneRulePackSnapshot(pack) {
-    if (!pack) return null;
-    return {
-      id: pack.id,
-      builtin: Boolean(pack.builtin),
-      label: pack.label,
-      version: pack.version,
-      description: pack.description,
-      config: deepClone(pack.config || {}),
-      expCurve: Array.isArray(pack.expCurve) ? pack.expCurve.map(r => ({ ...r })) : null,
-      initTemplate: isPlainObj(pack.initTemplate) ? deepClone(pack.initTemplate) : null,
-      strings: deepClone(pack.strings || {}),
-      hooks: {
-        ...(isPlainObj(pack._reservedHooks) ? pack._reservedHooks : {}),
-        ...(isPlainObj(pack.hooks) ? pack.hooks : {})
-      }
-    };
-  }
-
-  function buildBuiltinD20FantasyPack() {
-    const cfg = {};
-    for (const k of CHAT_CONFIG_KEYS) cfg[k] = DEFAULT_CONFIG[k];
-    return {
-      id: DEFAULT_RULE_PACK_ID,
-      builtin: true,
-      label: 'D20 西幻默认规则包',
-      version: ENGINE_VER,
-      description: '默认 D20 奇幻跑团规则包（与引擎内置默认行为 100% 一致）',
-      config: cfg,
-      expCurve: DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r })),
-      initTemplate: deepClone(STANDARD_INIT_TEMPLATE),
-      strings: {
-        defaultRoleTitle: DEFAULT_CONFIG.defaultRoleTitle,
-        defaultWeapon: DEFAULT_CONFIG.defaultWeapon,
-        defaultArmor: DEFAULT_CONFIG.defaultArmor,
-        levelUpSkillItem: DEFAULT_CONFIG.levelUpSkillItem,
-        levelUpStatItem: DEFAULT_CONFIG.levelUpStatItem
-      },
-      hooks: {}
-    };
-  }
-
-  rulePacks.set(DEFAULT_RULE_PACK_ID, buildBuiltinD20FantasyPack());
-
-  function recomputeEffectiveConfig() {
-    const pack = getEffectiveRulePack();
-    for (const k of Object.keys(DEFAULT_CONFIG)) {
-      CONFIG[k] = DEFAULT_CONFIG[k];
-    }
-    for (const k of Object.keys(DEFAULT_CONFIG)) {
-      if (CHAT_CONFIG_KEYS.has(k)) continue;
-      if (k in userGlobalPrefs && typeof userGlobalPrefs[k] === typeof DEFAULT_CONFIG[k]) {
-        CONFIG[k] = userGlobalPrefs[k];
-      }
-    }
-    if (pack && isPlainObj(pack.config)) {
-      for (const [k, v] of Object.entries(pack.config)) {
-        if (!CHAT_CONFIG_KEYS.has(k)) continue;
-        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-          CONFIG[k] = v;
-        }
-      }
-    }
-    if (pack && pack.id === DEFAULT_RULE_PACK_ID && isPlainObj(loadedPrefsRaw)) {
-      for (const k of CHAT_CONFIG_KEYS) {
-        if (!(k in loadedPrefsRaw)) continue;
-        const lv = loadedPrefsRaw[k];
-        if (typeof lv === typeof DEFAULT_CONFIG[k] && (typeof lv !== 'number' || Number.isFinite(lv)) && lv !== DEFAULT_CONFIG[k]) {
-          CONFIG[k] = lv;
-        }
-      }
-    }
-    for (const [k, v] of explicitUserRuleOverrides.entries()) {
-      if (!CHAT_CONFIG_KEYS.has(k)) continue;
-      if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-        CONFIG[k] = v;
-      }
-    }
-    for (const [k, v] of activeChatOverrides.entries()) {
-      if (!CHAT_CONFIG_KEYS.has(k)) continue;
-      if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-        CONFIG[k] = v;
-      }
-    }
-  }
-
-  function recomputeEffectiveExpCurve() {
-    if (Array.isArray(customExpCurveOverride) && customExpCurveOverride.length > 0) {
-      EXP_THRESHOLDS = customExpCurveOverride.map(r => ({ ...r }));
-      return;
-    }
-    const pack = getEffectiveRulePack();
-    if (pack && Array.isArray(pack.expCurve) && pack.expCurve.length > 0) {
-      EXP_THRESHOLDS = pack.expCurve.map(r => ({ ...r }));
-      return;
-    }
-    EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
-  }
-
-  function setCustomExpCurve(curveArray) {
-    if (!Array.isArray(curveArray) || curveArray.length === 0) {
-      customExpCurveOverride = null;
-      recomputeEffectiveExpCurve();
-      return true;
-    }
-    const cleaned = normalizeExpCurve(curveArray);
-    if (!cleaned) return false;
-    customExpCurveOverride = cleaned;
-    recomputeEffectiveExpCurve();
-    return true;
-  }
-
-  function registerRulePack(packDef) {
-    if (!isPlainObj(packDef)) return false;
-    const id = String(packDef.id || '').trim();
-    if (!RE_RULE_PACK_ID.test(id) || id === DEFAULT_RULE_PACK_ID) {
-      console.warn('[SimpleMVU7.8.44-Core] registerRulePack 拒绝非法或内置保留包 ID:', packDef.id);
-      return false;
-    }
-    const prevEffId = resolveEffectiveRulePackId();
-    const rawStrings = isPlainObj(packDef.strings) ? deepClone(packDef.strings) : {};
-    const reservedHooks = {};
-    if (isPlainObj(packDef.hooks)) {
-      for (const [hk, hfn] of Object.entries(packDef.hooks)) {
-        if (!RULE_PACK_HOOK_NAMES.has(hk) && typeof hfn === 'function') {
-          reservedHooks[hk] = hfn;
-        }
-      }
-    }
-    const entry = {
-      id,
-      builtin: false,
-      label: String(packDef.label || id).trim() || id,
-      version: String(packDef.version || '1.0.0').trim() || '1.0.0',
-      description: String(packDef.description || '').trim(),
-      config: normalizeRulePackConfig(packDef.config, rawStrings),
-      expCurve: normalizeExpCurve(packDef.expCurve),
-      initTemplate: isPlainObj(packDef.initTemplate) ? deepClone(packDef.initTemplate) : null,
-      strings: rawStrings,
-      hooks: normalizeRulePackHooks(packDef.hooks),
-      _reservedHooks: reservedHooks
-    };
-    rulePacks.set(id, entry);
-    const nextEffId = resolveEffectiveRulePackId();
-    if (nextEffId === id || nextEffId !== prevEffId) {
-      recomputeEffectiveConfig();
-      recomputeEffectiveExpCurve();
-    }
-    if (nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId: prevEffId,
-        packId: nextEffId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
-      });
-    }
-    return true;
-  }
-
-  function setActiveRulePack(packId, opts = {}) {
-    if (isChatRulePackLocked()) {
-      notify('warn', '当前角色卡已通过 [InitVar] 锁定规则包，无法在此切换');
-      return false;
-    }
-    const id = String(packId || '').trim();
-    if (!id || !rulePacks.has(id)) return false;
-    const prevId = resolveEffectiveRulePackId();
-    activeRulePackId = id;
-    recomputeEffectiveConfig();
-    recomputeEffectiveExpCurve();
-    if (opts?.persist !== false) {
-      userGlobalPrefs.activeRulePackId = id;
-      savePrefs();
-    }
-    const nextId = resolveEffectiveRulePackId();
-    if (typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId,
-        packId: nextId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextId))
-      });
-    }
-    return true;
-  }
-
-  function unregisterRulePack(packId) {
-    const id = String(packId || '').trim();
-    if (!id || id === DEFAULT_RULE_PACK_ID || !rulePacks.has(id)) return false;
-    const prevEffId = resolveEffectiveRulePackId();
-    const wasGlobalActive = activeRulePackId === id;
-    rulePacks.delete(id);
-    if (wasGlobalActive) {
-      activeRulePackId = DEFAULT_RULE_PACK_ID;
-      userGlobalPrefs.activeRulePackId = DEFAULT_RULE_PACK_ID;
-      savePrefs();
-    }
-    const nextEffId = resolveEffectiveRulePackId();
-    if (wasGlobalActive || nextEffId !== prevEffId) {
-      recomputeEffectiveConfig();
-      recomputeEffectiveExpCurve();
-    }
-    if (nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId: prevEffId,
-        packId: nextEffId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
-      });
-    }
-    return true;
-  }
-
-  function getActiveRulePack() {
-    return cloneRulePackSnapshot(getEffectiveRulePack());
-  }
-
-  function listRulePacks() {
-    return [...rulePacks.values()].map(cloneRulePackSnapshot);
-  }
-
-  function getRulePackDiagnostics() {
-    const pack = getEffectiveRulePack();
-    const hooksObj = isPlainObj(pack?.hooks) ? pack.hooks : {};
-    return {
-      activeId: pack?.id || DEFAULT_RULE_PACK_ID,
-      activeLabel: pack?.label || '',
-      activeVersion: pack?.version || '',
-      builtin: Boolean(pack?.builtin),
-      globalId: (activeRulePackId && rulePacks.has(activeRulePackId)) ? activeRulePackId : DEFAULT_RULE_PACK_ID,
-      chatLocked: isChatRulePackLocked(),
-      chatRequestedId: activeChatRulePackRequestedId || null,
-      registeredIds: [...rulePacks.keys()],
-      activeHooks: Object.keys(hooksObj).filter(k => RULE_PACK_HOOK_NAMES.has(k) && typeof hooksObj[k] === 'function'),
-      userOverrideKeys: [...explicitUserRuleOverrides.keys()],
-      chatOverrideKeys: [...activeChatOverrideKeys]
-    };
-  }
-
-  function reloadPrefsAndRulePackFromStorage({ emitOnChange = true } = {}) {
-    const prevEffId = resolveEffectiveRulePackId();
-    loadedPrefsRaw = loadPrefs();
-    const reloaded = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
-    for (const k of Object.keys(DEFAULT_CONFIG)) {
-      userGlobalPrefs[k] = reloaded[k];
-    }
-    explicitUserRuleOverrides.clear();
-    if (loadedPrefsRaw && typeof loadedPrefsRaw.userRuleOverrides === 'object' && loadedPrefsRaw.userRuleOverrides !== null && !Array.isArray(loadedPrefsRaw.userRuleOverrides)) {
-      for (const [k, v] of Object.entries(loadedPrefsRaw.userRuleOverrides)) {
-        if (!CHAT_CONFIG_KEYS.has(k)) continue;
-        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-          explicitUserRuleOverrides.set(k, v);
-        }
-      }
-    }
-    const nextSavedId = typeof loadedPrefsRaw?.activeRulePackId === 'string' ? loadedPrefsRaw.activeRulePackId.trim() : '';
-    activeRulePackId = (nextSavedId && rulePacks.has(nextSavedId)) ? nextSavedId : DEFAULT_RULE_PACK_ID;
-    userGlobalPrefs.activeRulePackId = activeRulePackId;
-    recomputeEffectiveConfig();
-    recomputeEffectiveExpCurve();
-    const nextEffId = resolveEffectiveRulePackId();
-    if (emitOnChange && nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId: prevEffId,
-        packId: nextEffId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
-      });
-    }
-    return nextEffId;
-  }
-
-  // 启动恢复已保存的 activeRulePackId；若缺失或指向未注册 ID 则静默回退 d20_fantasy
-  const savedPackId = typeof loadedPrefsRaw?.activeRulePackId === 'string' ? loadedPrefsRaw.activeRulePackId.trim() : '';
-  activeRulePackId = (savedPackId && rulePacks.has(savedPackId)) ? savedPackId : DEFAULT_RULE_PACK_ID;
-  userGlobalPrefs.activeRulePackId = activeRulePackId;
-  recomputeEffectiveConfig();
-  recomputeEffectiveExpCurve();
 
   let warnedMissing = false;
   let warnedTagWithoutInit = false;

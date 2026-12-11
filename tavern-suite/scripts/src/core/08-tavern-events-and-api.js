@@ -564,84 +564,21 @@
 
   function buildViewModel(statData, turnDelta = null) {
     if (!isPlainObj(statData)) return null;
-    const p = isPlainObj(statData['主角']) ? statData['主角'] : {};
-    const a = isPlainObj(statData['属性']) ? statData['属性'] : {};
-    const env = isPlainObj(statData['环境']) ? statData['环境'] : {};
-    const buff = isPlainObj(statData['状态Buff']) ? statData['状态Buff'] : {};
-    const combat = isPlainObj(statData['战斗']) ? statData['战斗'] : {};
-    const npcs = isPlainObj(statData['角色']) ? statData['角色'] : {};
-    const inWar = Object.keys(combat).length > 0;
-
-    const vmRoleKey = findRoleLevelKey(p);
-    const lvl = getLevelFromRole(vmRoleKey ? p[vmRoleKey] : '');
-    const exp = Number(p['经验值']) || 0;
-    const curRow = EXP_THRESHOLDS.find(r => r.lvl === lvl) || EXP_THRESHOLDS[0];
-    const nextRow = EXP_THRESHOLDS.find(r => r.lvl === lvl + 1);
-    const expPct = !nextRow ? 100 : Math.max(0, Math.min(100, Math.round(((exp - curRow.exp) / Math.max(1, nextRow.exp - curRow.exp)) * 100)));
-    const parseFiniteNum = (raw, fallback) => {
-      if (raw === undefined || raw === null || raw === '') return fallback;
-      const n = Number(raw);
-      return Number.isFinite(n) ? n : fallback;
-    };
-    const vmPbMatch = CONFIG.autoSyncPB ? String((vmRoleKey ? p[vmRoleKey] : '') || '').match(RE_PB) : null;
-    const pb = '熟练加值' in p
-      ? parseFiniteNum(p['熟练加值'], CONFIG.autoSyncPB ? curRow.pb : 0)
-      : (vmPbMatch ? parseFiniteNum(vmPbMatch[1], 0) : 0);
-    const calcM = (v) => Math.floor((parseFiniteNum(v, 10) - 10) / 2);
-    const mods = {
-      STR: calcM(a['力量STR'] ?? a['力量']), DEX: calcM(a['敏捷DEX'] ?? a['敏捷']),
-      CON: calcM(a['体质CON'] ?? a['体质']), INT: calcM(a['智力INT'] ?? a['智力']),
-      WIS: calcM(a['感知WIS'] ?? a['感知']), CHA: calcM(a['魅力CHA'] ?? a['魅力'])
-    };
-    const ac = parseFiniteNum(p['护甲等级AC'] ?? p['AC'], 10);
-    const dc = parseFiniteNum(p['异常DC'], 8 + pb + Math.max(mods.WIS, mods.CON));
-
-    let shieldTotal = 0, hasShieldNum = false, hasShieldAny = false, hasDebuff = false;
-    for (const [k, v] of Object.entries(buff)) {
-      if (isOuterShieldBuff(k, v) || isVehicleBuff(k, v)) {
-        hasShieldAny = true;
-        const parsedSh = parseShieldPoints(String(v || ''));
-        if (parsedSh && !Number.isNaN(parsedSh.value)) { shieldTotal += parsedSh.value; hasShieldNum = true; }
-      }
-      if (isDebuffAlert(k, v)) hasDebuff = true;
-    }
-
-    const STANDARD_ROOTS = new Set(['环境', '主角', '属性', '状态Buff', '战斗', '技能', '道具', '任务', '角色']);
-    const customRoots = Object.keys(statData).filter(k => !STANDARD_ROOTS.has(k) && isPlainObj(statData[k]));
+    const env = isPlainObj(statData['环境']) ? statData['环境'] : (isPlainObj(statData['世界']) ? statData['世界'] : {});
+    const time = String(env['时间'] || '');
+    const loc = String(env['地点'] || '');
+    const locSummary = String(env['地点简记'] || env['场景简记'] || '');
+    const objective = String(env['当前目标'] || '');
+    const roots = Object.keys(statData).filter(k => isPlainObj(statData[k]));
 
     return {
       raw: statData,
-      inWar,
-      atmosphere: detectAtmosphereCore(String(env['时间'] || ''), inWar),
-      lvl, pb, ac, dc, mods, exp,
-      nextExp: nextRow ? nextRow.exp : 'MAX',
-      expPct,
-      shield: hasShieldAny ? (hasShieldNum ? String(shieldTotal) : 'ON') : null,
-      hasDebuff,
-      extraMeters: getExtraVitalMeters(p),
-      alliesCount: Object.values(npcs).filter(v => isAllyCamp(v)).length,
-      time: String(env['时间'] || ''),
-      loc: String(env['地点'] || '未知区域'),
-      locSummary: String(env['地点简记'] || env['场景简记'] || ''),
-      objective: String(env['当前目标'] || ''),
-      customRoots,
-      features: {
-        hasHp: typeof p['生命值'] === 'number' || typeof p['最大生命值'] === 'number',
-        hasMp: typeof p['精力或法力'] === 'number' || typeof p['最大精力或法力'] === 'number',
-        hasAc: '护甲等级AC' in p || 'AC' in p,
-        hasDc: '异常DC' in p,
-        hasExp: typeof p['经验值'] === 'number',
-        hasGold: typeof p['金钱'] === 'number',
-        hasAttrs: isPlainObj(statData['属性']) && Object.keys(statData['属性']).length > 0,
-        hasCombat: '战斗' in statData,
-        hasSkills: '技能' in statData,
-        hasBag: '道具' in statData,
-        hasBuffs: '状态Buff' in statData,
-        hasQuests: '任务' in statData,
-        hasRoles: '角色' in statData,
-        hasEquip: '当前武器' in p || '当前防具' in p,
-        hasCustomRoots: customRoots.length > 0
-      },
+      roots,
+      atmosphere: detectAtmosphereCore(time, false),
+      time,
+      loc,
+      locSummary,
+      objective,
       turnDelta: isPlainObj(turnDelta) ? deepClone(turnDelta) : null
     };
   }
@@ -806,34 +743,6 @@
       if (!sid || typeof fn !== 'function') return () => {};
       customSanitizers.set(sid, fn);
       return () => customSanitizers.delete(sid);
-    },
-    registerExpCurve(curveArray) {
-      return setCustomExpCurve(curveArray);
-    },
-    registerRulePack(packDef) {
-      return registerRulePack(packDef);
-    },
-    unregisterRulePack(packId) {
-      return unregisterRulePack(packId);
-    },
-    setActiveRulePack(packId, opts = {}) {
-      return setActiveRulePack(packId, opts);
-    },
-    getActiveRulePack() {
-      return getActiveRulePack();
-    },
-    listRulePacks() {
-      return listRulePacks();
-    },
-    registerInitTemplate(id, label, templateObj) {
-      const tid = String(id || '').trim();
-      if (!tid || !isPlainObj(templateObj)) return () => {};
-      customInitTemplates.set(tid, { label: String(label || tid), template: deepClone(templateObj) });
-      return () => customInitTemplates.delete(tid);
-    },
-    registerLevelUpHandler(fn) {
-      customLevelUpHandler = typeof fn === 'function' ? fn : null;
-      return () => { if (customLevelUpHandler === fn) customLevelUpHandler = null; };
     },
     getAllowedMethods() {
       return [...ALLOWED_METHODS, ...customCommands.keys()];

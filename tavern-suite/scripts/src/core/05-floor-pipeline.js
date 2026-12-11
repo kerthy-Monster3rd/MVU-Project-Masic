@@ -40,7 +40,7 @@
         const extracted0 = extractUpdateScript(msgs0[0].message);
         const time0 = extractTimeTag(msgs0[0].message);
         const charCards0 = extractCharCards(msgs0[0].message);
-        const meta0 = { loreEvents: [], levelUp: null };
+        const meta0 = { loreEvents: [] };
         const final0 = (extracted0 !== null || time0 !== null)
           ? applyUpdateScript(initData, extracted0?.script || '', 'L0', meta0, time0)
           : sanitizeData(deepClone(initData));
@@ -77,7 +77,7 @@
           await dispatchSaveCharCards(charCards0, 0, true);
         }
         if (hasLore0 && isSessionAlive(expectedToken)) {
-          const curTime0 = String(final0?.['环境']?.['时间'] || '').trim();
+          const curTime0 = String(final0?.['环境']?.['时间'] ?? final0?.['世界']?.['时间'] ?? '').trim();
           dispatchLoreEvents(meta0.loreEvents, curTime0, 0);
         }
         if ((hasChar0 || hasLore0) && !batchMode && CONFIG.autoWorldbookSync && isL0Frontier && isSessionAlive(expectedToken)) {
@@ -236,7 +236,7 @@
       if (!baseData) {
         if (extracted !== null && !batchMode && !warnedTagWithoutInit && !(await isChatPurgedAsync())) {
           warnedTagWithoutInit = true;
-          notify('info', '检测到变量指令但尚未启用状态账本，请点边缘「◈ 菜单」选择冒险/剧情模式');
+          notify('info', '检测到变量指令但尚未启用状态账本，请点边缘「◈ 菜单」初始化或绑定 [InitVar]');
         }
         return false;
       }
@@ -244,12 +244,12 @@
       const timeSync = extractTimeTag(msgObj.message);
       const charCards = extractCharCards(msgObj.message);
       if (extracted?.truncated) notify('warn', `第 ${msgId} 层 <UpdateVariable> 未闭合，已启用截断抢救模式`);
-      const updateMeta = { loreEvents: [], levelUp: null };
+      const updateMeta = { loreEvents: [] };
       const nextData = (extracted !== null || timeSync !== null)
         ? applyUpdateScript(baseData, extracted?.script || '', `L${msgId}_${msgObj.message.length}`, updateMeta, timeSync)
         : deepClone(baseData);
 
-      const turnDelta = computeTurnDelta(baseData, nextData, updateMeta.levelUp);
+      const turnDelta = computeTurnDelta(baseData, nextData);
       const curVars = (await getVariables({ type: 'message', message_id: msgId })) || {};
       if (!isSessionAlive(expectedToken)) return false;
       const nextVars = {
@@ -284,14 +284,14 @@
         if (!isSessionAlive(expectedToken)) return false;
         if (pruneSameFloor) dispatchPruneGhost(msgId, true);
       }
-      const prevFloorLoc = String(baseData?.['环境']?.['地点'] || '').trim() || null;
+      const prevFloorLoc = String(baseData?.['环境']?.['地点'] ?? baseData?.['世界']?.['地点'] ?? '').trim() || null;
       dispatchRecordStat(nextData, msgId, isFrontier, prevFloorLoc, batchMode);
 
       // 自动解析并归档本层 <character> 卡片（传入 floorId 防删楼幽灵，先入库再追加 _.lore 经历）
       const hasNewCharArchived = await dispatchSaveCharCards(charCards, msgId, true);
       if (!isSessionAlive(expectedToken)) return false;
       if (updateMeta.loreEvents.length > 0) {
-        const curTime = String(nextData?.['环境']?.['时间'] || '').trim();
+        const curTime = String(nextData?.['环境']?.['时间'] ?? nextData?.['世界']?.['时间'] ?? '').trim();
         dispatchLoreEvents(updateMeta.loreEvents, curTime, msgId);
       }
       if (outResult && typeof outResult === 'object') outResult.statData = nextData;

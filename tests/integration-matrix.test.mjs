@@ -13,45 +13,26 @@ function sleep(ms) {
 function createInitialStat({
   name = '艾伦',
   location = '起始营地',
-  gold = 50,
-  hp = 20
+  credits = 50,
+  energy = 20
 } = {}) {
   return {
-    '环境': {
+    '世界': {
       '时间': '第1天 08:00',
       '地点': location,
       '当前目标': '探索前方',
       '地点简记': '整装待发'
     },
-    '主角': {
-      '姓名': name,
-      '职业与等级': '1级 冒险者(PB+2)',
-      '熟练加值': 2,
-      '生命值': hp,
-      '最大生命值': hp,
-      '精力或法力': 10,
-      '最大精力或法力': 10,
-      '护甲等级AC': 11,
-      '异常DC': 11,
-      '金钱': gold,
-      '经验值': 0,
-      '当前武器': '无(徒手1d4钝击|力或敏)',
-      '当前防具': '无(基础AC10+敏调)'
+    '账本': {
+      '主控': {
+        '名称': name,
+        '体力': energy,
+        '信用点': credits
+      }
     },
-    '属性': {
-      '力量STR': 10,
-      '敏捷DEX': 12,
-      '体质CON': 12,
-      '智力INT': 10,
-      '感知WIS': 10,
-      '魅力CHA': 10
-    },
-    '状态Buff': {},
-    '战斗': {},
-    '技能': {},
-    '道具': {},
-    '任务': {},
-    '角色': {}
+    '档案': {
+      '记录': {}
+    }
   };
 }
 
@@ -85,7 +66,7 @@ describe('integration-matrix: standalone boot & graceful degradation', () => {
       const report = await core.getDiagnosticReport();
       assert.equal(typeof report, 'object');
       assert.ok(JSON.stringify(report).includes('MVU_DIAGNOSTIC_V1'));
-      assert.equal(report.rulePack?.activeId, 'd20_fantasy');
+      assert.equal('rulePack' in report, false);
     } finally {
       host.dispose();
     }
@@ -327,7 +308,7 @@ describe('integration-matrix: hot-reload zero duplicate listener residue', () =>
 // ============================================================================
 describe('integration-matrix: cross-script temporal regression & chat isolation', () => {
   it('handles <UpdateVariable>+<character> -> MESSAGE_SWIPED -> MESSAGE_DELETED -> CHAT_CHANGED with zero leakage', async () => {
-    const statA = createInitialStat({ name: '艾伦', location: '起始营地', gold: 50, hp: 20 });
+    const statA = createInitialStat({ name: '艾伦', location: '起始营地', credits: 50, energy: 20 });
     const host = await createNodeWindowHost({
       chatId: 'chat-A',
       chat: [createInitMessage(statA)]
@@ -354,8 +335,8 @@ describe('integration-matrix: cross-script temporal regression & chat isolation'
         '专长人脉: 熟悉迷雾森林的隐秘小径。',
         '</character>',
         '<UpdateVariable>',
-        "_.set('环境.地点', '翡翠酒馆');",
-        "_.add('主角.金钱', 30);",
+        "_.set('世界.地点', '翡翠酒馆');",
+        "_.add('账本.主控.信用点', 30);",
         '</UpdateVariable>'
       ].join('\n');
 
@@ -366,8 +347,8 @@ describe('integration-matrix: cross-script temporal regression & chat isolation'
       await sleep(40);
 
       const statAfterF1 = await core.getStat(1);
-      assert.equal(statAfterF1['环境']['地点'], '翡翠酒馆');
-      assert.equal(statAfterF1['主角']['金钱'], 80);
+      assert.equal(statAfterF1['世界']['地点'], '翡翠酒馆');
+      assert.equal(statAfterF1['账本']['主控']['信用点'], 80);
       assert.ok(Array.from(atlas.getRosterNames()).includes('莉娅'), 'atlas should record 莉娅 from <character>');
       assert.ok(Array.from(core.getRosterNames()).includes('莉娅'), 'core.getRosterNames() should expose 莉娅');
       assert.ok(
@@ -380,8 +361,8 @@ describe('integration-matrix: cross-script temporal regression & chat isolation'
       const floor1TextB = [
         '你们绕道前往雾港码头。',
         '<UpdateVariable>',
-        "_.set('环境.地点', '雾港码头');",
-        "_.add('主角.金钱', 5);",
+        "_.set('世界.地点', '雾港码头');",
+        "_.add('账本.主控.信用点', 5);",
         '</UpdateVariable>'
       ].join('\n');
 
@@ -390,14 +371,14 @@ describe('integration-matrix: cross-script temporal regression & chat isolation'
       await core.finalizeBatchSync();
 
       const statAfterSwipe = await core.getStat(1);
-      assert.equal(statAfterSwipe['环境']['地点'], '雾港码头');
-      assert.equal(statAfterSwipe['主角']['金钱'], 55);
+      assert.equal(statAfterSwipe['世界']['地点'], '雾港码头');
+      assert.equal(statAfterSwipe['账本']['主控']['信用点'], 55);
 
       // Push Floor 2, settle, then MESSAGE_DELETED -> verify rollback to Floor 1
       const floor2Text = [
-        '在码头拾获一袋金币。',
+        '在码头完成一笔补给交割。',
         '<UpdateVariable>',
-        "_.add('主角.金钱', 100);",
+        "_.add('账本.主控.信用点', 100);",
         '</UpdateVariable>'
       ].join('\n');
 
@@ -406,18 +387,18 @@ describe('integration-matrix: cross-script temporal regression & chat isolation'
       await core.processBatchFloor(2);
       await core.finalizeBatchSync();
       await sleep(40);
-      assert.equal((await core.getStat(2))['主角']['金钱'], 155);
+      assert.equal((await core.getStat(2))['账本']['主控']['信用点'], 155);
 
       await host.deleteMessage(2, { emit: true });
       await sleep(120);
       await core.finalizeBatchSync();
 
       const statAfterDelete = await core.getStat();
-      assert.equal(statAfterDelete['环境']['地点'], '雾港码头');
-      assert.equal(statAfterDelete['主角']['金钱'], 55);
+      assert.equal(statAfterDelete['世界']['地点'], '雾港码头');
+      assert.equal(statAfterDelete['账本']['主控']['信用点'], 55);
 
-      // CHAT_CHANGED: switch to Chat B with completely different protagonist/state -> zero leakage
-      const statB = createInitialStat({ name: '凯尔', location: '雪原哨站', gold: 10, hp: 30 });
+      // CHAT_CHANGED: switch to Chat B with completely different state -> zero leakage
+      const statB = createInitialStat({ name: '凯尔', location: '雪原哨站', credits: 10, energy: 30 });
       await host.switchChat({
         chatId: 'chat-B',
         chat: [createInitMessage(statB)],
@@ -428,9 +409,9 @@ describe('integration-matrix: cross-script temporal regression & chat isolation'
       await core.finalizeBatchSync();
 
       const statInChatB = await core.getStat();
-      assert.equal(statInChatB['主角']['姓名'], '凯尔');
-      assert.equal(statInChatB['环境']['地点'], '雪原哨站');
-      assert.equal(statInChatB['主角']['金钱'], 10);
+      assert.equal(statInChatB['账本']['主控']['名称'], '凯尔');
+      assert.equal(statInChatB['世界']['地点'], '雪原哨站');
+      assert.equal(statInChatB['账本']['主控']['信用点'], 10);
       assert.equal(Array.from(atlas.getRosterNames()).includes('莉娅'), false, 'Chat B roster must not leak Chat A NPCs');
       assert.equal(Array.from(core.getRosterNames()).includes('莉娅'), false, 'core roster must not leak Chat A NPCs');
     } finally {

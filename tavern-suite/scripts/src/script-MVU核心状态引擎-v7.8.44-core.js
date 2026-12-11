@@ -29,30 +29,7 @@
   /* ==================== 0. 常量、判别式与工具函数 ==================== */
 
   const DEFAULT_CONFIG = {
-    strictRootKeys: true,
-    inventoryKeys: ['道具'],
-    ephemeralKeys: ['状态Buff'],
-    emptyMarkers: ['', '无', 'none', 'null', '已解除', '已清除', '已失效', '已过期', '已耗尽'],
-    nonNegativeKeys: ['金钱', '经验值', '护甲等级AC', '异常DC', '熟练加值'],
-    defaultWeapon: '无(徒手1d4钝击|力或敏)',
-    defaultArmor: '无(基础AC10+敏调)',
-    defaultRoleTitle: '冒险者',
-    levelUpSkillItem: '【精良】技能领悟卷轴(领悟或强化1技能)',
-    levelUpStatItem: '【稀有】属性潜能结晶(任意属性+1)',
-    autoCalcAC: true,
-    autoCalcDC: true,
-    autoCalcConHp: true,
-    autoLevelUp: true,
-    autoCombatClose: true,
-    autoSwarmState: true,
     autoWorldbookSync: true,
-    autoSyncPB: true,
-    autoDefaultEquipFill: true,
-    autoEnemyZeroPrune: true,
-    autoProtagonistZeroDown: true,
-    autoBaselineCollapse: true,
-    autoRestFormula: true,
-    protagonistMinHP: 0,
     keepRecentFloors: 0,
     debugToast: false,
     showFloatingBall: true,
@@ -77,7 +54,6 @@
     const parsed = loadJsonStorage(PREFS_KEY, {});
     if (Array.isArray(parsed)) return {};
     if (Number(parsed.prefsVer || 0) < 73) {
-      parsed.protagonistMinHP = 0;
       parsed.keepRecentFloors = 0;
     }
     if (Number(parsed.prefsVer || 0) < 80) {
@@ -91,85 +67,55 @@
     return parsed;
   }
 
-  const CHAT_CONFIG_KEYS = new Set([
-    'autoCalcAC', 'autoCalcDC', 'autoCalcConHp', 'autoLevelUp', 'autoCombatClose',
-    'autoSwarmState', 'autoWorldbookSync', 'protagonistMinHP',
-    'levelUpSkillItem', 'levelUpStatItem', 'defaultWeapon', 'defaultArmor',
-    'defaultRoleTitle', 'autoSyncPB', 'autoDefaultEquipFill', 'autoEnemyZeroPrune',
-    'autoProtagonistZeroDown', 'autoBaselineCollapse', 'autoRestFormula'
-  ]);
+  const CHAT_CONFIG_KEYS = new Set(['autoWorldbookSync']);
   let loadedPrefsRaw = loadPrefs();
   const userGlobalPrefs = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
   const CONFIG = { ...DEFAULT_CONFIG, ...userGlobalPrefs };
   const activeChatOverrideKeys = new Set();
   const activeChatOverrides = new Map();
-  let activeChatRulePackRequestedId = null;
-  const explicitUserRuleOverrides = new Map();
-  if (loadedPrefsRaw && typeof loadedPrefsRaw.userRuleOverrides === 'object' && loadedPrefsRaw.userRuleOverrides !== null && !Array.isArray(loadedPrefsRaw.userRuleOverrides)) {
-    for (const [k, v] of Object.entries(loadedPrefsRaw.userRuleOverrides)) {
+
+  function recomputeEffectiveConfig() {
+    for (const k of Object.keys(DEFAULT_CONFIG)) {
+      const uv = userGlobalPrefs[k];
+      CONFIG[k] = (typeof uv === typeof DEFAULT_CONFIG[k] && (typeof uv !== 'number' || Number.isFinite(uv)))
+        ? uv
+        : DEFAULT_CONFIG[k];
+    }
+    for (const [k, v] of activeChatOverrides.entries()) {
       if (!CHAT_CONFIG_KEYS.has(k)) continue;
       if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-        explicitUserRuleOverrides.set(k, v);
+        CONFIG[k] = v;
       }
     }
   }
 
   function savePrefs() {
-    const ruleOverridesObj = {};
-    for (const [k, v] of explicitUserRuleOverrides.entries()) ruleOverridesObj[k] = v;
     const payload = {
       prefsVer: 80,
-      activeRulePackId: typeof activeRulePackId === 'string' ? activeRulePackId : 'd20_fantasy',
-      autoCalcAC: userGlobalPrefs.autoCalcAC,
-      autoCalcDC: userGlobalPrefs.autoCalcDC,
-      autoCalcConHp: userGlobalPrefs.autoCalcConHp,
-      autoLevelUp: userGlobalPrefs.autoLevelUp,
-      autoCombatClose: userGlobalPrefs.autoCombatClose,
-      autoSwarmState: userGlobalPrefs.autoSwarmState,
       autoWorldbookSync: userGlobalPrefs.autoWorldbookSync,
-      autoSyncPB: userGlobalPrefs.autoSyncPB,
-      autoDefaultEquipFill: userGlobalPrefs.autoDefaultEquipFill,
-      autoEnemyZeroPrune: userGlobalPrefs.autoEnemyZeroPrune,
-      autoProtagonistZeroDown: userGlobalPrefs.autoProtagonistZeroDown,
-      autoBaselineCollapse: userGlobalPrefs.autoBaselineCollapse,
-      autoRestFormula: userGlobalPrefs.autoRestFormula,
-      protagonistMinHP: userGlobalPrefs.protagonistMinHP,
       keepRecentFloors: userGlobalPrefs.keepRecentFloors,
       debugToast: userGlobalPrefs.debugToast,
       showFloatingBall: userGlobalPrefs.showFloatingBall,
-      silentOnNonMvu: userGlobalPrefs.silentOnNonMvu,
-      levelUpSkillItem: userGlobalPrefs.levelUpSkillItem,
-      levelUpStatItem: userGlobalPrefs.levelUpStatItem,
-      defaultRoleTitle: userGlobalPrefs.defaultRoleTitle
+      silentOnNonMvu: userGlobalPrefs.silentOnNonMvu
     };
-    if (Object.keys(ruleOverridesObj).length > 0) payload.userRuleOverrides = ruleOverridesObj;
     saveJsonStorage(PREFS_KEY, payload);
   }
 
   function setUserPref(key, val) {
     if (activeChatOverrideKeys.has(key)) {
-      notify('warn', '该规则已由当前角色卡专属设定锁定，无法在此修改');
+      notify('warn', '该配置已由当前对话专属设定锁定，无法在此修改');
       return false;
     }
     userGlobalPrefs[key] = val;
-    if (CHAT_CONFIG_KEYS.has(key)) {
-      explicitUserRuleOverrides.set(key, val);
-    }
-    if (typeof recomputeEffectiveConfig === 'function') recomputeEffectiveConfig();
-    else CONFIG[key] = val;
+    recomputeEffectiveConfig();
     savePrefs();
     return true;
   }
 
   function applyChatConfigOverrides(overridesObj = null) {
-    const prevEffId = typeof resolveEffectiveRulePackId === 'function' ? resolveEffectiveRulePackId() : null;
     activeChatOverrideKeys.clear();
     activeChatOverrides.clear();
-    activeChatRulePackRequestedId = null;
     if (isPlainObj(overridesObj)) {
-      if (typeof overridesObj.rulePackId === 'string' && overridesObj.rulePackId.trim()) {
-        activeChatRulePackRequestedId = overridesObj.rulePackId.trim();
-      }
       for (const [k, v] of Object.entries(overridesObj)) {
         if (!CHAT_CONFIG_KEYS.has(k)) continue;
         if (typeof v === typeof DEFAULT_CONFIG[k]) {
@@ -179,85 +125,32 @@
         }
       }
     }
-    if (typeof recomputeEffectiveConfig === 'function') {
-      recomputeEffectiveConfig();
-    } else {
-      for (const k of CHAT_CONFIG_KEYS) CONFIG[k] = activeChatOverrides.has(k) ? activeChatOverrides.get(k) : userGlobalPrefs[k];
-    }
-    if (typeof recomputeEffectiveExpCurve === 'function') {
-      recomputeEffectiveExpCurve();
-    }
-    const nextEffId = typeof resolveEffectiveRulePackId === 'function' ? resolveEffectiveRulePackId() : null;
-    if (prevEffId && nextEffId && nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId: prevEffId,
-        packId: nextEffId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
-      });
-    }
+    recomputeEffectiveConfig();
   }
+
+  function reloadPrefsFromStorage() {
+    loadedPrefsRaw = loadPrefs();
+    const reloaded = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
+    for (const k of Object.keys(DEFAULT_CONFIG)) {
+      userGlobalPrefs[k] = reloaded[k];
+    }
+    recomputeEffectiveConfig();
+  }
+
+  recomputeEffectiveConfig();
+
   const FORBIDDEN_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
-  const NON_NEG_SET = new Set(CONFIG.nonNegativeKeys);
-  const EMPTY_MARKER_SET = new Set(CONFIG.emptyMarkers.map(s => s.toLowerCase()));
-  // 规则书公开单一路径：set / add / unset / dmg / heal / rest / lore（其余仅作底层防呆兼容）
+  // 通用指令白名单：set / add / sub / unset / del / delete / remove / clear / lore
   const ALLOWED_METHODS = new Set([
     'set', 'add', 'sub', 'unset', 'del', 'delete', 'remove',
-    'clear', 'dmg', 'heal', 'rest', 'lore'
+    'clear', 'lore'
   ]);
   const customCommands = new Map();
   const customSanitizers = new Map();
-  const customInitTemplates = new Map();
   const customTerminalActions = new Map();
   const customBackupKeys = new Map();
   let customRosterProvider = null;
-  let customLevelUpHandler = null;
 
-  // 预编译核心判别式正则（严格 5 尾标，零语义猜测）
-  const RE_TAG_SHIELD = /[（(]\s*护盾\s*[）)]/;
-  const RE_TAG_VEHICLE = /[（(]\s*载具\s*[）)]/;
-  const RE_TAG_WAR = /[（(]\s*战时\s*[）)]/;
-  const RE_TAG_DEBUFF = /[（(]\s*负面\s*[）)]/;
-  const RE_TAG_PERM = /[（(]\s*永久\s*[）)]/;
-  const RE_TAG_BASELINE = /[（(]\s*底线\s*[）)]/;
-  const RE_ROLE_LVL_KEY = /等级|位阶|境界|职阶/;
-  const RE_MAX_KEY = /^(?:最大|Max|max_?)|上限$/;
-
-  // 容器二分判别：仅环境/主角/属性为固定结构容器；其余所有顶层非战斗分类自动视为开放扁平容器
-  const FIXED_STRUCT_ROOTS = new Set(['环境', '主角', '属性']);
-  const isOpenFlatRoot = (rootKey) => Boolean(rootKey) && !FIXED_STRUCT_ROOTS.has(rootKey) && rootKey !== '战斗';
-
-  const RE_SHIELD_VAL_NAMED = /((?:剩余|护盾值?|吸收|点数|耐久度?)\s*[:：]?\s*)(\d+)(?![\d.]|\s*(?:%|倍|回合|轮|分钟|小时|天|秒|次))/;
-  const RE_SHIELD_VAL_LEAD = /^(\s*)(\d+)(?![\d.]|\s*(?:回合|轮|分钟|小时|天|秒|%|倍|次))/;
-  const RE_SHIELD_VAL_UNIT = /()(\d+)(?=\s*(?:点|HP|耐久)(?![\d.]|\s*(?:%|倍|回合|轮|分钟|小时|天|秒|次)))/i;
-
-  function parseShieldPoints(str) {
-    const s = String(str ?? '');
-    const mNamed = s.match(RE_SHIELD_VAL_NAMED);
-    if (mNamed) return { value: Number(mNamed[2]), regex: RE_SHIELD_VAL_NAMED };
-    const mLead = s.match(RE_SHIELD_VAL_LEAD);
-    if (mLead) return { value: Number(mLead[2]), regex: RE_SHIELD_VAL_LEAD };
-    const mUnit = s.match(RE_SHIELD_VAL_UNIT);
-    if (mUnit) return { value: Number(mUnit[2]), regex: RE_SHIELD_VAL_UNIT };
-    return null;
-  }
-
-  function replaceShieldPoints(str, parsed, nextVal) {
-    const s = String(str ?? '');
-    if (!parsed || !parsed.regex) return s;
-    return s.replace(parsed.regex, (_m, p1) => `${p1}${nextVal}`);
-  }
-
-  const RE_DEPLETED_BUFF = /(?:^|[^\d])(?:剩余\s*0\s*(?:点|层|回合)|0\s*(?:点护盾|层)|已破碎|已破损|已到期)/;
-  const RE_HP_PAIR = /HP[:：]?\s*(-?\d+)\s*\/\s*(\d+)/i;
-  const RE_ROLE_STATUS = /状态[:：]?\s*[^|｜]*?(?=\s*(?:[|｜]|$))/;
-  const RE_ROLE_STATUS_DOWN = /状态[:：]?\s*[^|｜]*(?:倒地|濒死)/;
-  const RE_ROLE_STATUS_RECOVERABLE = /状态[:：]?\s*[^|｜]*(?:倒地|濒死|战后负伤)/;
-  const RE_PB = /PB\s*\+?\s*(\d+)/i;
-  const RE_LEVEL = /(?:(\d+)(\s*(?:级|阶|层|段|星))|((?:LV|LVL|Tier|Rank)\.?\s*)(\d+))/i;
-  const CORE_VITAL_EXCLUDES = new Set([
-    '生命值', '最大生命值', 'HP', '精力或法力', '最大精力或法力', '精力', '法力', 'MP', 'SP',
-    '护甲等级AC', 'AC', '异常DC', '金钱', '经验值', '熟练加值'
-  ]);
   const RE_THINK_TAG = /<(think|thinking|thought|director_notes|cot|analysis|reasoning|scratchpad|plan|memo|ooc|monologue|notes)[^>]*>(?:(?:(?!<\1\b)[\s\S])*?<\/\1\s*>|[\s\S]*?(?=\r?\n\s*\r?\n|\r?\n<\/?[a-zA-Z][\w-]*\b|$))/gi;
   const RE_WORLD_TAG = /<world[^>]*>(?:(?:(?!<world\b)[\s\S])*?<\/world\s*>|[\s\S]*?(?=\r?\n<\/?[a-zA-Z][\w-]*\b|$))/gi;
   const RE_TIME_TAG = /<time[^>]*>(?:((?:(?!<time\b)[\s\S])*?)<\/time\s*>|([^\r\n]*))/gi;
@@ -271,13 +164,6 @@
     const keys = Array.isArray(e?.strategy?.keys) ? e.strategy.keys : (Array.isArray(e?.keys) ? e.keys : []);
     return title === '[InitVar]' || title === '【InitVar】' || keys.some(k => String(k).trim() === '[InitVar]');
   };
-
-  const isPermBuff = (_k, v) => RE_TAG_PERM.test(String(v ?? ''));
-  const isOuterShieldBuff = (_k, v) => RE_TAG_SHIELD.test(String(v ?? ''));
-  const isVehicleBuff = (_k, v) => RE_TAG_VEHICLE.test(String(v ?? ''));
-  const isWarClearBuff = (k, v) => !isPermBuff(k, v) && (RE_TAG_SHIELD.test(String(v ?? '')) || RE_TAG_WAR.test(String(v ?? '')));
-  const isLongRestClearBuff = (k, v) => !isPermBuff(k, v) && (RE_TAG_DEBUFF.test(String(v ?? '')) || RE_TAG_WAR.test(String(v ?? '')));
-  const isDebuffAlert = (_k, v) => RE_TAG_DEBUFF.test(String(v ?? ''));
 
   function deepClone(v) {
     if (v === undefined || v === null || typeof v !== 'object') return v;
@@ -326,413 +212,6 @@
     }
     return (h >>> 0).toString(36).padStart(6, '0').slice(0, 6);
   }
-
-  function deterministicD6(seedStr) {
-    let h = 2166136261;
-    const s = String(seedStr || 'rest');
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return (Math.abs(h) % 6) + 1;
-  }
-
-  function getExtraVitalMeters(p) {
-    if (!isPlainObj(p)) return [];
-    const out = [];
-    for (const [pk, pv] of Object.entries(p)) {
-      if (CORE_VITAL_EXCLUDES.has(pk) || typeof pv !== 'number' || Number.isNaN(pv)) continue;
-      const baseName = pk.replace(RE_TAG_BASELINE, '').trim();
-      const pMax = p[`最大${pk}`] ?? p[`${pk}上限`] ?? p[`Max${pk}`] ?? p[`max${pk}`] ?? p[`max_${pk}`]
-        ?? (baseName !== pk
-          ? (p[`最大${baseName}`] ?? p[`${baseName}上限`] ?? p[`Max${baseName}`] ?? p[`max${baseName}`] ?? p[`max_${baseName}`])
-          : undefined);
-      if (typeof pMax === 'number' && !Number.isNaN(pMax) && pMax > 0) {
-        out.push({ name: pk, displayName: baseName || pk, cur: pv, max: pMax, isBaseline: RE_TAG_BASELINE.test(pk) });
-      }
-    }
-    return out;
-  }
-
-  const DEFAULT_EXP_THRESHOLDS = [
-    { lvl: 1, exp: 0, pb: 2 }, { lvl: 2, exp: 300, pb: 2 }, { lvl: 3, exp: 900, pb: 2 }, { lvl: 4, exp: 2700, pb: 2 },
-    { lvl: 5, exp: 6500, pb: 3 }, { lvl: 6, exp: 14000, pb: 3 }, { lvl: 7, exp: 23000, pb: 3 }, { lvl: 8, exp: 34000, pb: 3 },
-    { lvl: 9, exp: 48000, pb: 4 }, { lvl: 10, exp: 64000, pb: 4 }, { lvl: 11, exp: 85000, pb: 4 }, { lvl: 12, exp: 100000, pb: 4 },
-    { lvl: 13, exp: 120000, pb: 5 }, { lvl: 14, exp: 140000, pb: 5 }, { lvl: 15, exp: 165000, pb: 5 }, { lvl: 16, exp: 195000, pb: 5 },
-    { lvl: 17, exp: 225000, pb: 6 }, { lvl: 18, exp: 265000, pb: 6 }, { lvl: 19, exp: 305000, pb: 6 }, { lvl: 20, exp: 355000, pb: 6 }
-  ];
-  let EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
-
-  const STANDARD_INIT_TEMPLATE = {
-    '环境': { '时间': '第1天 08:00', '地点': '起始区域·初始据点', '当前目标': '探索当前区域', '地点简记': '整装待发的起点' },
-    '主角': {
-      '姓名': '主角', '职业与等级': '1级 冒险者(PB+2)', '熟练加值': 2,
-      '生命值': 12, '最大生命值': 12, '精力或法力': 10, '最大精力或法力': 10,
-      '护甲等级AC': 10, '异常DC': 10, '金钱': 20, '经验值': 0,
-      '当前武器': '无(徒手1d4钝击|力或敏)', '当前防具': '无(基础AC10+敏调)'
-    },
-    '属性': { '力量STR': 10, '敏捷DEX': 10, '体质CON': 10, '智力INT': 10, '感知WIS': 10, '魅力CHA': 10 },
-    '状态Buff': {}, '战斗': {}, '技能': {}, '道具': {}, '任务': {}, '角色': {}
-  };
-
-  const LIGHT_INIT_TEMPLATE = {
-    '环境': { '时间': '第1天 08:00', '地点': '起始区域·初始据点', '当前目标': '探索当前区域', '地点简记': '故事开始的起点' },
-    '主角': { '姓名': '主角', '金钱': 100, '理智值(底线)': 10, '最大理智值': 10 },
-    '状态Buff': {}, '道具': {}, '任务': {}, '角色': {}
-  };
-
-  /* ==================== 0.5 题材规则包注册中心 (RulePack Registry) ==================== */
-
-  const DEFAULT_RULE_PACK_ID = 'd20_fantasy';
-  const RE_RULE_PACK_ID = /^[a-zA-Z0-9_-]{1,64}$/;
-  const RULE_PACK_HOOK_NAMES = new Set([
-    'computeAC', 'computeDC', 'onLevelUp', 'applyRest', 'onBaselineCollapse', 'onSanitize'
-  ]);
-  const rulePacks = new Map();
-  let activeRulePackId = DEFAULT_RULE_PACK_ID;
-  let customExpCurveOverride = null;
-
-  function normalizeRulePackHooks(rawHooks) {
-    const out = {};
-    if (!isPlainObj(rawHooks)) return out;
-    for (const [k, fn] of Object.entries(rawHooks)) {
-      if (RULE_PACK_HOOK_NAMES.has(k) && typeof fn === 'function') {
-        out[k] = fn;
-      }
-    }
-    return out;
-  }
-
-  function isChatRulePackLocked() {
-    return Boolean(activeChatRulePackRequestedId && rulePacks.has(activeChatRulePackRequestedId));
-  }
-
-  function resolveEffectiveRulePackId() {
-    if (activeChatRulePackRequestedId && rulePacks.has(activeChatRulePackRequestedId)) {
-      return activeChatRulePackRequestedId;
-    }
-    if (activeRulePackId && rulePacks.has(activeRulePackId)) {
-      return activeRulePackId;
-    }
-    return DEFAULT_RULE_PACK_ID;
-  }
-
-  function getEffectiveRulePack() {
-    return rulePacks.get(resolveEffectiveRulePackId()) || rulePacks.get(DEFAULT_RULE_PACK_ID);
-  }
-
-  function getActiveRulePackHook(hookName) {
-    if (!RULE_PACK_HOOK_NAMES.has(hookName)) return null;
-    const pack = getEffectiveRulePack();
-    const fn = pack?.hooks?.[hookName];
-    return typeof fn === 'function' ? fn : null;
-  }
-
-  function normalizeExpCurve(curveArray) {
-    if (!Array.isArray(curveArray) || curveArray.length === 0) return null;
-    const cleaned = curveArray
-      .filter(r => r && typeof r === 'object' && Number.isFinite(Number(r.lvl)) && Number.isFinite(Number(r.exp)))
-      .map(r => ({
-        lvl: Math.max(1, Math.floor(Number(r.lvl))),
-        exp: Math.max(0, Number(r.exp)),
-        pb: Math.max(0, Math.floor(Number(r.pb ?? 2)))
-      }))
-      .sort((a, b) => a.lvl - b.lvl);
-    return cleaned.length > 0 ? cleaned : null;
-  }
-
-  function normalizeRulePackConfig(rawCfg, rawStrings = null) {
-    const out = {};
-    if (isPlainObj(rawCfg)) {
-      for (const [k, v] of Object.entries(rawCfg)) {
-        if (!CHAT_CONFIG_KEYS.has(k)) continue;
-        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-          out[k] = v;
-        }
-      }
-    }
-    if (isPlainObj(rawStrings)) {
-      for (const sk of ['defaultRoleTitle', 'defaultWeapon', 'defaultArmor', 'levelUpSkillItem', 'levelUpStatItem']) {
-        if (!(sk in out) && typeof rawStrings[sk] === 'string') out[sk] = rawStrings[sk];
-      }
-    }
-    return out;
-  }
-
-  function cloneRulePackSnapshot(pack) {
-    if (!pack) return null;
-    return {
-      id: pack.id,
-      builtin: Boolean(pack.builtin),
-      label: pack.label,
-      version: pack.version,
-      description: pack.description,
-      config: deepClone(pack.config || {}),
-      expCurve: Array.isArray(pack.expCurve) ? pack.expCurve.map(r => ({ ...r })) : null,
-      initTemplate: isPlainObj(pack.initTemplate) ? deepClone(pack.initTemplate) : null,
-      strings: deepClone(pack.strings || {}),
-      hooks: {
-        ...(isPlainObj(pack._reservedHooks) ? pack._reservedHooks : {}),
-        ...(isPlainObj(pack.hooks) ? pack.hooks : {})
-      }
-    };
-  }
-
-  function buildBuiltinD20FantasyPack() {
-    const cfg = {};
-    for (const k of CHAT_CONFIG_KEYS) cfg[k] = DEFAULT_CONFIG[k];
-    return {
-      id: DEFAULT_RULE_PACK_ID,
-      builtin: true,
-      label: 'D20 西幻默认规则包',
-      version: ENGINE_VER,
-      description: '默认 D20 奇幻跑团规则包（与引擎内置默认行为 100% 一致）',
-      config: cfg,
-      expCurve: DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r })),
-      initTemplate: deepClone(STANDARD_INIT_TEMPLATE),
-      strings: {
-        defaultRoleTitle: DEFAULT_CONFIG.defaultRoleTitle,
-        defaultWeapon: DEFAULT_CONFIG.defaultWeapon,
-        defaultArmor: DEFAULT_CONFIG.defaultArmor,
-        levelUpSkillItem: DEFAULT_CONFIG.levelUpSkillItem,
-        levelUpStatItem: DEFAULT_CONFIG.levelUpStatItem
-      },
-      hooks: {}
-    };
-  }
-
-  rulePacks.set(DEFAULT_RULE_PACK_ID, buildBuiltinD20FantasyPack());
-
-  function recomputeEffectiveConfig() {
-    const pack = getEffectiveRulePack();
-    for (const k of Object.keys(DEFAULT_CONFIG)) {
-      CONFIG[k] = DEFAULT_CONFIG[k];
-    }
-    for (const k of Object.keys(DEFAULT_CONFIG)) {
-      if (CHAT_CONFIG_KEYS.has(k)) continue;
-      if (k in userGlobalPrefs && typeof userGlobalPrefs[k] === typeof DEFAULT_CONFIG[k]) {
-        CONFIG[k] = userGlobalPrefs[k];
-      }
-    }
-    if (pack && isPlainObj(pack.config)) {
-      for (const [k, v] of Object.entries(pack.config)) {
-        if (!CHAT_CONFIG_KEYS.has(k)) continue;
-        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-          CONFIG[k] = v;
-        }
-      }
-    }
-    if (pack && pack.id === DEFAULT_RULE_PACK_ID && isPlainObj(loadedPrefsRaw)) {
-      for (const k of CHAT_CONFIG_KEYS) {
-        if (!(k in loadedPrefsRaw)) continue;
-        const lv = loadedPrefsRaw[k];
-        if (typeof lv === typeof DEFAULT_CONFIG[k] && (typeof lv !== 'number' || Number.isFinite(lv)) && lv !== DEFAULT_CONFIG[k]) {
-          CONFIG[k] = lv;
-        }
-      }
-    }
-    for (const [k, v] of explicitUserRuleOverrides.entries()) {
-      if (!CHAT_CONFIG_KEYS.has(k)) continue;
-      if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-        CONFIG[k] = v;
-      }
-    }
-    for (const [k, v] of activeChatOverrides.entries()) {
-      if (!CHAT_CONFIG_KEYS.has(k)) continue;
-      if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-        CONFIG[k] = v;
-      }
-    }
-  }
-
-  function recomputeEffectiveExpCurve() {
-    if (Array.isArray(customExpCurveOverride) && customExpCurveOverride.length > 0) {
-      EXP_THRESHOLDS = customExpCurveOverride.map(r => ({ ...r }));
-      return;
-    }
-    const pack = getEffectiveRulePack();
-    if (pack && Array.isArray(pack.expCurve) && pack.expCurve.length > 0) {
-      EXP_THRESHOLDS = pack.expCurve.map(r => ({ ...r }));
-      return;
-    }
-    EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
-  }
-
-  function setCustomExpCurve(curveArray) {
-    if (!Array.isArray(curveArray) || curveArray.length === 0) {
-      customExpCurveOverride = null;
-      recomputeEffectiveExpCurve();
-      return true;
-    }
-    const cleaned = normalizeExpCurve(curveArray);
-    if (!cleaned) return false;
-    customExpCurveOverride = cleaned;
-    recomputeEffectiveExpCurve();
-    return true;
-  }
-
-  function registerRulePack(packDef) {
-    if (!isPlainObj(packDef)) return false;
-    const id = String(packDef.id || '').trim();
-    if (!RE_RULE_PACK_ID.test(id) || id === DEFAULT_RULE_PACK_ID) {
-      console.warn('[SimpleMVU7.8.44-Core] registerRulePack 拒绝非法或内置保留包 ID:', packDef.id);
-      return false;
-    }
-    const prevEffId = resolveEffectiveRulePackId();
-    const rawStrings = isPlainObj(packDef.strings) ? deepClone(packDef.strings) : {};
-    const reservedHooks = {};
-    if (isPlainObj(packDef.hooks)) {
-      for (const [hk, hfn] of Object.entries(packDef.hooks)) {
-        if (!RULE_PACK_HOOK_NAMES.has(hk) && typeof hfn === 'function') {
-          reservedHooks[hk] = hfn;
-        }
-      }
-    }
-    const entry = {
-      id,
-      builtin: false,
-      label: String(packDef.label || id).trim() || id,
-      version: String(packDef.version || '1.0.0').trim() || '1.0.0',
-      description: String(packDef.description || '').trim(),
-      config: normalizeRulePackConfig(packDef.config, rawStrings),
-      expCurve: normalizeExpCurve(packDef.expCurve),
-      initTemplate: isPlainObj(packDef.initTemplate) ? deepClone(packDef.initTemplate) : null,
-      strings: rawStrings,
-      hooks: normalizeRulePackHooks(packDef.hooks),
-      _reservedHooks: reservedHooks
-    };
-    rulePacks.set(id, entry);
-    const nextEffId = resolveEffectiveRulePackId();
-    if (nextEffId === id || nextEffId !== prevEffId) {
-      recomputeEffectiveConfig();
-      recomputeEffectiveExpCurve();
-    }
-    if (nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId: prevEffId,
-        packId: nextEffId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
-      });
-    }
-    return true;
-  }
-
-  function setActiveRulePack(packId, opts = {}) {
-    if (isChatRulePackLocked()) {
-      notify('warn', '当前角色卡已通过 [InitVar] 锁定规则包，无法在此切换');
-      return false;
-    }
-    const id = String(packId || '').trim();
-    if (!id || !rulePacks.has(id)) return false;
-    const prevId = resolveEffectiveRulePackId();
-    activeRulePackId = id;
-    recomputeEffectiveConfig();
-    recomputeEffectiveExpCurve();
-    if (opts?.persist !== false) {
-      userGlobalPrefs.activeRulePackId = id;
-      savePrefs();
-    }
-    const nextId = resolveEffectiveRulePackId();
-    if (typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId,
-        packId: nextId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextId))
-      });
-    }
-    return true;
-  }
-
-  function unregisterRulePack(packId) {
-    const id = String(packId || '').trim();
-    if (!id || id === DEFAULT_RULE_PACK_ID || !rulePacks.has(id)) return false;
-    const prevEffId = resolveEffectiveRulePackId();
-    const wasGlobalActive = activeRulePackId === id;
-    rulePacks.delete(id);
-    if (wasGlobalActive) {
-      activeRulePackId = DEFAULT_RULE_PACK_ID;
-      userGlobalPrefs.activeRulePackId = DEFAULT_RULE_PACK_ID;
-      savePrefs();
-    }
-    const nextEffId = resolveEffectiveRulePackId();
-    if (wasGlobalActive || nextEffId !== prevEffId) {
-      recomputeEffectiveConfig();
-      recomputeEffectiveExpCurve();
-    }
-    if (nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId: prevEffId,
-        packId: nextEffId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
-      });
-    }
-    return true;
-  }
-
-  function getActiveRulePack() {
-    return cloneRulePackSnapshot(getEffectiveRulePack());
-  }
-
-  function listRulePacks() {
-    return [...rulePacks.values()].map(cloneRulePackSnapshot);
-  }
-
-  function getRulePackDiagnostics() {
-    const pack = getEffectiveRulePack();
-    const hooksObj = isPlainObj(pack?.hooks) ? pack.hooks : {};
-    return {
-      activeId: pack?.id || DEFAULT_RULE_PACK_ID,
-      activeLabel: pack?.label || '',
-      activeVersion: pack?.version || '',
-      builtin: Boolean(pack?.builtin),
-      globalId: (activeRulePackId && rulePacks.has(activeRulePackId)) ? activeRulePackId : DEFAULT_RULE_PACK_ID,
-      chatLocked: isChatRulePackLocked(),
-      chatRequestedId: activeChatRulePackRequestedId || null,
-      registeredIds: [...rulePacks.keys()],
-      activeHooks: Object.keys(hooksObj).filter(k => RULE_PACK_HOOK_NAMES.has(k) && typeof hooksObj[k] === 'function'),
-      userOverrideKeys: [...explicitUserRuleOverrides.keys()],
-      chatOverrideKeys: [...activeChatOverrideKeys]
-    };
-  }
-
-  function reloadPrefsAndRulePackFromStorage({ emitOnChange = true } = {}) {
-    const prevEffId = resolveEffectiveRulePackId();
-    loadedPrefsRaw = loadPrefs();
-    const reloaded = { ...DEFAULT_CONFIG, ...loadedPrefsRaw };
-    for (const k of Object.keys(DEFAULT_CONFIG)) {
-      userGlobalPrefs[k] = reloaded[k];
-    }
-    explicitUserRuleOverrides.clear();
-    if (loadedPrefsRaw && typeof loadedPrefsRaw.userRuleOverrides === 'object' && loadedPrefsRaw.userRuleOverrides !== null && !Array.isArray(loadedPrefsRaw.userRuleOverrides)) {
-      for (const [k, v] of Object.entries(loadedPrefsRaw.userRuleOverrides)) {
-        if (!CHAT_CONFIG_KEYS.has(k)) continue;
-        if (typeof v === typeof DEFAULT_CONFIG[k] && (typeof v !== 'number' || Number.isFinite(v))) {
-          explicitUserRuleOverrides.set(k, v);
-        }
-      }
-    }
-    const nextSavedId = typeof loadedPrefsRaw?.activeRulePackId === 'string' ? loadedPrefsRaw.activeRulePackId.trim() : '';
-    activeRulePackId = (nextSavedId && rulePacks.has(nextSavedId)) ? nextSavedId : DEFAULT_RULE_PACK_ID;
-    userGlobalPrefs.activeRulePackId = activeRulePackId;
-    recomputeEffectiveConfig();
-    recomputeEffectiveExpCurve();
-    const nextEffId = resolveEffectiveRulePackId();
-    if (emitOnChange && nextEffId !== prevEffId && typeof emitCoreEvent === 'function') {
-      emitCoreEvent('rule_pack_changed', {
-        prevId: prevEffId,
-        packId: nextEffId,
-        pack: cloneRulePackSnapshot(rulePacks.get(nextEffId))
-      });
-    }
-    return nextEffId;
-  }
-
-  // 启动恢复已保存的 activeRulePackId；若缺失或指向未注册 ID 则静默回退 d20_fantasy
-  const savedPackId = typeof loadedPrefsRaw?.activeRulePackId === 'string' ? loadedPrefsRaw.activeRulePackId.trim() : '';
-  activeRulePackId = (savedPackId && rulePacks.has(savedPackId)) ? savedPackId : DEFAULT_RULE_PACK_ID;
-  userGlobalPrefs.activeRulePackId = activeRulePackId;
-  recomputeEffectiveConfig();
-  recomputeEffectiveExpCurve();
 
   let warnedMissing = false;
   let warnedTagWithoutInit = false;
@@ -1631,7 +1110,6 @@
         atlas: hostWin.__MVU_MAP_ATLAS__?.version || null,
         subapi: hostWin.__MVU_SUBAPI__?.version || null
       },
-      rulePack: getRulePackDiagnostics(),
       ruleset: rs ? {
         mode: rs.mode,
         inGlobalBook: Boolean(rs.inGlobalBook),
@@ -1757,7 +1235,7 @@
     }
     const importTs = Date.now();
     if (restored.includes(PREFS_KEY)) {
-      reloadPrefsAndRulePackFromStorage({ emitOnChange: true });
+      reloadPrefsFromStorage();
       updateFabBadge();
     }
     for (const k of restored) {
@@ -1777,7 +1255,7 @@
     };
   }
 
-  async function installInitVarToWorldbook(overwrite = true, templateObj = STANDARD_INIT_TEMPLATE) {
+  async function installInitVarToWorldbook(overwrite = true, templateObj = {}) {
     const myToken = chatSessionToken;
     try {
       const scope = getChatScopeKey();
@@ -1827,7 +1305,8 @@
         return { status: 'error', message: '未找到可写世界书，请确认已安装酒馆助手并打开有效对话' };
       }
 
-      const contentStr = JSON.stringify(templateObj || STANDARD_INIT_TEMPLATE, null, 2);
+      const effectiveTpl = isPlainObj(templateObj) ? templateObj : {};
+      const contentStr = JSON.stringify(effectiveTpl, null, 2);
       let actionStatus = 'created';
       const upsert = (list) => {
         const arr = Array.isArray(list) ? list.slice() : [];
@@ -1868,7 +1347,6 @@
       let initResetOk = false;
       let finalStat = null;
       let finalFloorId = 0;
-      const effectiveTpl = templateObj || STANDARD_INIT_TEMPLATE;
       await enqueueEngineTask(async () => {
         if (!isSessionAlive(myToken)) return;
         chatPurgedForSession = false;
@@ -1922,812 +1400,97 @@
   }
 
 /* ===== MODULE: 04-rules-and-execution.js ===== */
-  /* ==================== 3. 路径解析、衍生公式与状态清洗 ==================== */
+  /* ==================== 3. 通用路径解析、中性清洗与指令执行器 ==================== */
 
   function parsePath(path) {
-    if (Array.isArray(path)) return path.map(String).filter(Boolean);
+    if (Array.isArray(path)) {
+      const arr = path.map(s => String(s ?? '').trim());
+      if (arr.length === 0 || arr.length > 3 || arr.some(k => !k || FORBIDDEN_KEYS.has(k))) return [];
+      return arr;
+    }
     const str = String(path || '').trim();
     if (!str) return [];
 
-    // 判别式：除「战斗」外的所有顶层分类（含固定容器与任意开放容器）均按首个半角点切分，防 Dr.陈 / Lv.2 炸嵌套
-    const firstDot = str.indexOf('.');
-    if (firstDot > 0 && !str.includes('["') && !str.includes("['")) {
-      const rootKey = str.slice(0, firstDot).trim();
-      const rest = str.slice(firstDot + 1).trim();
-      if (rest) {
-        if (rootKey === '战斗') {
-          const secondDot = rest.indexOf('.');
-          if (secondDot > 0) {
-            const sub = rest.slice(0, secondDot).trim();
-            const unitName = rest.slice(secondDot + 1).trim();
-            if ((sub === '敌方' || sub === '友方') && unitName) return [rootKey, sub, unitName];
-          }
-          return [rootKey, rest];
-        }
-        return [rootKey, rest];
-      }
-    }
-
     const keys = [];
-    let buf = '', depth = 0;
+    let buf = '';
+    let depth = 0;
+    let expectSegment = true;
     for (let i = 0; i < str.length; i++) {
       const ch = str[i];
       if (depth === 0 && ch === '[' && (str[i + 1] === '"' || str[i + 1] === "'")) {
-        if (buf.trim()) keys.push(buf.trim());
-        buf = '';
+        if (buf.trim()) {
+          keys.push(buf.trim());
+          buf = '';
+        }
         const quote = str[i + 1];
         i += 2;
         let quoted = '';
-        while (i < str.length && str[i] !== quote) {
+        let closed = false;
+        while (i < str.length) {
+          if (str[i] === quote) { closed = true; break; }
           if (str[i] === '\\' && i + 1 < str.length) { quoted += str[i + 1]; i += 2; }
           else { quoted += str[i]; i++; }
         }
-        if (quoted.trim()) keys.push(quoted.trim());
+        if (!closed) return [];
+        const qTrim = quoted.trim();
+        if (!qTrim) return [];
+        keys.push(qTrim);
         while (i < str.length && str[i] !== ']') i++;
+        if (str[i] !== ']') return [];
+        expectSegment = false;
+        if (str[i + 1] === '.') { i++; expectSegment = true; }
         continue;
       }
-      if (ch === '(' || ch === '（' || ch === '[' || ch === '【') { depth++; buf += ch; }
+      if (ch === '(' || ch === '（' || ch === '[' || ch === '【') { depth++; buf += ch; expectSegment = false; }
       else if (ch === ')' || ch === '）' || ch === ']' || ch === '】') { depth = Math.max(0, depth - 1); buf += ch; }
       else if (ch === '.' && depth === 0) {
-        if (i > 0 && /\d/.test(str[i - 1]) && i + 1 < str.length && /\d/.test(str[i + 1])) buf += ch;
-        else { if (buf.trim()) keys.push(buf.trim()); buf = ''; }
-      } else buf += ch;
+        if (i > 0 && /\d/.test(str[i - 1]) && i + 1 < str.length && /\d/.test(str[i + 1])) {
+          buf += ch;
+        } else {
+          const seg = buf.trim();
+          if (!seg) return [];
+          keys.push(seg);
+          buf = '';
+          expectSegment = true;
+        }
+      } else {
+        buf += ch;
+        if (!/\s/.test(ch)) expectSegment = false;
+      }
     }
+    if (expectSegment) return [];
     if (buf.trim()) keys.push(buf.trim());
+    if (keys.length === 0 || keys.length > 3 || keys.some(k => !k || FORBIDDEN_KEYS.has(k))) return [];
     return keys;
   }
 
-  function parseKeyMeta(key) {
-    const raw = String(key || '').trim();
-    const qualMatch = raw.match(/^(?:【([^】]+)】|\[([^\]]+)\])\s*/);
-    const quality = qualMatch ? (qualMatch[1] || qualMatch[2] || '').trim() : '';
-    const withoutQual = qualMatch ? raw.slice(qualMatch[0].length) : raw;
-    const suffixMatch = withoutQual.match(/(?:\s*(?:[（(][^）)]*[）)]|[\[【][^\]】]*[\]】]))+\s*$/);
-    const coreRaw = suffixMatch ? withoutQual.slice(0, suffixMatch.index).trim() : withoutQual.trim();
-    const core = coreRaw || withoutQual.trim();
-    const note = (coreRaw && suffixMatch)
-      ? suffixMatch[0].replace(/[（(【\[\]】）)\s]+/g, '').toLowerCase()
-      : '';
-    return { raw, quality, core, note };
-  }
-
-  function resolveFuzzyKey(parentObj, targetKey, options = null) {
-    if (!isPlainObj(parentObj) || !targetKey) return null;
-    if (Object.prototype.hasOwnProperty.call(parentObj, targetKey)) return targetKey;
-    const strictNote = Boolean(options && options.strictNote);
-    const req = parseKeyMeta(targetKey);
-    if (!req.core) return null;
-    const matches = [];
-    for (const k of Object.keys(parentObj)) {
-      const cand = parseKeyMeta(k);
-      if (cand.core !== req.core) continue;
-      if (req.quality && cand.quality && req.quality !== cand.quality) continue;
-      if (strictNote && req.note && cand.note && req.note !== cand.note) continue;
-      matches.push(k);
-    }
-    return matches.length === 1 ? matches[0] : null;
-  }
-
-  function extractEnemyCores(...statObjs) {
-    const set = new Set();
-    for (const st of statObjs) {
-      const foes = st?.['战斗']?.['敌方'];
-      if (!isPlainObj(foes)) continue;
-      for (const ek of Object.keys(foes)) {
-        const raw = String(ek || '').trim();
-        const core = parseKeyMeta(raw).core;
-        if (core && core.length >= 2) set.add(core);
-        if (raw && raw.length >= 2 && raw !== core) set.add(raw);
+  function stripForbiddenKeys(node) {
+    if (!isPlainObj(node)) return;
+    for (const k of Object.keys(node)) {
+      if (FORBIDDEN_KEYS.has(k)) {
+        delete node[k];
+      } else if (isPlainObj(node[k])) {
+        stripForbiddenKeys(node[k]);
       }
     }
-    return set.size > 0 ? [...set] : null;
   }
 
-  function computeArmorAC(armorStr, attrsOrDexMod, buffsObj = null, enemyCores = null) {
-    const armor = String(armorStr || '').trim();
-    if (!armor) return null;
-    const baseMatch = armor.match(/(?:基础|固定)?\s*AC\s*(\d+)/i);
-    if (!baseMatch) return null;
-    const baseAC = Number(baseMatch[1]);
-    if (Number.isNaN(baseAC)) return null;
-
-    const getMod = (keys, fallback) => {
-      if (typeof attrsOrDexMod === 'number') return fallback;
-      const a = isPlainObj(attrsOrDexMod) ? attrsOrDexMod : {};
-      for (const k of keys) {
-        if (a[k] !== undefined && !Number.isNaN(Number(a[k]))) return Math.floor((Number(a[k]) - 10) / 2);
-      }
-      return 0;
-    };
-    const dexMod = typeof attrsOrDexMod === 'number' ? attrsOrDexMod : getMod(['敏捷DEX', '敏捷', 'DEX'], 0);
-
-    const dexCapMatch = armor.match(/(?:敏调|敏捷调整值|敏捷|DEX)\s*[（(,，:：|｜\/]?\s*(?:上限|至多|max)\s*[:：]?\s*\+?\s*(\d+)/i);
-    const anyStatCapMatch = armor.match(/(?:力调|体调|智调|感调|魅调|属性调|调整值|STR|CON|INT|WIS|CHA)\s*[（(,，:：|｜\/]?\s*(?:上限|至多|max)\s*[:：]?\s*\+?\s*(\d+)/i);
-    const explicitDexCap = dexCapMatch ? Number(dexCapMatch[1]) : null;
-    const explicitOtherCap = anyStatCapMatch ? Number(anyStatCapMatch[1]) : null;
-    const isMedArmor = /中甲|中护/.test(armor);
-    const isHeavyArmor = /重甲|重护/.test(armor);
-    const dexCap = explicitDexCap !== null ? explicitDexCap : (isHeavyArmor ? 0 : (isMedArmor ? 2 : Infinity));
-
-    let statBonus = 0, dexMatched = false, otherStatMatched = false;
-    const dexRe = /\+\s*(?:敏调|敏捷调整值|敏捷|DEX)/i;
-    if (dexRe.test(armor) && (!isHeavyArmor || explicitDexCap !== null)) {
-      statBonus += Math.min(dexMod, dexCap);
-      dexMatched = true;
-    }
-    const otherStatRules = [
-      { re: /\+\s*(?:力调|力量调整值|力量|STR)/i, mod: getMod(['力量STR', '力量', 'STR'], 0) },
-      { re: /\+\s*(?:体调|体质调整值|体质|CON)/i, mod: getMod(['体质CON', '体质', 'CON'], 0) },
-      { re: /\+\s*(?:智调|智力调整值|智力|INT)/i, mod: getMod(['智力INT', '智力', 'INT'], 0) },
-      { re: /\+\s*(?:感调|感知调整值|感知|WIS)/i, mod: getMod(['感知WIS', '感知', 'WIS'], 0) },
-      { re: /\+\s*(?:魅调|魅力调整值|魅力|CHA)/i, mod: getMod(['魅力CHA', '魅力', 'CHA'], 0) }
-    ];
-    for (const r of otherStatRules) {
-      if (r.re.test(armor)) { statBonus += r.mod; otherStatMatched = true; }
-    }
-    if (!dexMatched && otherStatMatched && explicitOtherCap !== null) {
-      statBonus = Math.min(statBonus, explicitOtherCap);
-    }
-
-    let extraBonus = 0;
-    if (isPlainObj(buffsObj)) {
-      // 判别式：显式敌方指代整段跳过；动态在场敌名仅拦截负向减甲(AC-)，放行主角含敌名词汇的正向护符/防具增益
-      const RE_ENEMY_CLAUSE = /敌方|敌人|敌军|对手|怪物|首领|BOSS|敌护甲|敌破甲|目标\s*(?:AC|护甲|防)|免疫\s*(?:破甲|减甲|降甲|AC降低)|削弱敌|降敌/i;
-      const hasEnemyName = (txt) => {
-        if (!txt || !Array.isArray(enemyCores) || enemyCores.length === 0) return false;
-        for (const ec of enemyCores) {
-          if (ec && txt.includes(ec)) return true;
-        }
-        return false;
-      };
-      for (const [bk, bv] of Object.entries(buffsObj)) {
-        const keyStr = String(bk || '');
-        if (RE_ENEMY_CLAUSE.test(keyStr)) continue;
-        if (typeof bv !== 'string' || !bv.trim()) continue;
-        const keyHitsEnemy = hasEnemyName(keyStr);
-        for (const clause of bv.split(/[|｜,，;；\n]+/)) {
-          if (!clause || RE_ENEMY_CLAUSE.test(clause)) continue;
-          const clauseHitsEnemy = keyHitsEnemy || hasEnemyName(clause);
-          for (const bm of [...clause.matchAll(/AC\s*([+-])\s*(\d+)/gi)]) {
-            const isPenalty = bm[1] === '-';
-            if (isPenalty && clauseHitsEnemy) continue;
-            const delta = Number(bm[2]) || 0;
-            extraBonus += isPenalty ? -delta : delta;
-          }
-        }
-      }
-    }
-    return Math.max(0, baseAC + statBonus + extraBonus);
-  }
-
-  function getLevelFromRole(roleStr) {
-    const m = String(roleStr || '').match(RE_LEVEL);
-    return m ? Math.max(1, Number(m[1] || m[4])) : 1;
-  }
-
-  function findRoleLevelKey(p) {
-    if (!isPlainObj(p)) return null;
-    if ('职业与等级' in p) return '职业与等级';
-    if ('身份与等级' in p) return '身份与等级';
-    for (const [k, v] of Object.entries(p)) {
-      if (RE_ROLE_LVL_KEY.test(k) && typeof v === 'string' && RE_LEVEL.test(v)) return k;
-    }
-    return null;
-  }
-
-  function isAllyCamp(roleVal) {
-    return typeof roleVal === 'string' && roleVal.split(/[|｜]/)[0].trim() === '友方';
-  }
-
-  function formatRoleWithLevel(roleStr, newLvl, newPb, includePb = true) {
-    const fallbackTitle = String(CONFIG.defaultRoleTitle || '冒险者').trim() || '冒险者';
-    let s = String(roleStr || (includePb ? `${newLvl}级 ${fallbackTitle}(PB+${newPb})` : `${newLvl}级 ${fallbackTitle}`)).trim();
-    if (RE_LEVEL.test(s)) s = s.replace(RE_LEVEL, (_full, n1, unit, prefix) => (n1 ? `${newLvl}${unit}` : `${prefix}${newLvl}`));
-    else s = `${newLvl}级 ${s}`;
-    if (RE_PB.test(s)) s = s.replace(RE_PB, `PB+${newPb}`);
-    else if (includePb) s = `${s}(PB+${newPb})`;
-    return s;
-  }
-
-  function sanitizeData(data, touchedPaths, prevData = null, positiveItemCores = null, preClearAllies = null, outMeta = null, restoredAllies = null, isManualSave = false) {
+  function sanitizeData(data, touchedPaths = null, prevData = null, outMeta = null, isManualSave = false) {
     if (!isPlainObj(data)) return data;
-    const readAttrNum = (obj, k1, k2, fb = 10) => {
-      const raw = obj?.[k1] ?? obj?.[k2];
-      const n = Number(raw);
-      return (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(n)) ? n : fb;
-    };
-    const touched = touchedPaths || new Set();
-    const wasInWar = isPlainObj(prevData?.['战斗']) && Object.keys(prevData['战斗']).length > 0;
-    const touchedCombat = touched.has('战斗') || [...touched].some(p => p.startsWith('战斗.'));
-    const lastAllySnapshot = isPlainObj(data['战斗']?.['友方']) && Object.keys(data['战斗']['友方']).length > 0
-      ? deepClone(data['战斗']['友方'])
-      : (isPlainObj(preClearAllies) && Object.keys(preClearAllies).length > 0
-        ? deepClone(preClearAllies)
-        : (isPlainObj(prevData?.['战斗']?.['友方']) ? deepClone(prevData['战斗']['友方']) : null));
-
-    // 0. 地点去末尾括号微距后缀
-    if (isPlainObj(data['环境']) && typeof data['环境']['地点'] === 'string') {
-      data['环境']['地点'] = data['环境']['地点'].replace(/\s*[（(][^）)]*[）)]\s*$/g, '').trim();
-    }
-
-    // 1. 道具归零自动清理 + 指针绑定「物失规消」结构兜底（仅对携带「详见」指针且同名载体已全数离场的奇物联动清退附属规则）
-    const removedPointerCores = new Set();
-    for (const invKey of CONFIG.inventoryKeys) {
-      const bag = data[invKey];
-      if (isPlainObj(bag)) {
-        for (const [item, val] of Object.entries(bag)) {
-          if (typeof val === 'number' && val <= 0) delete bag[item];
-        }
-      }
-      if (!isManualSave && isPlainObj(prevData?.[invKey]) && isPlainObj(bag)) {
-        const remainingPointerCores = new Set();
-        for (const [k, v] of Object.entries(bag)) {
-          if (typeof v === 'number' && v <= 0) continue;
-          const meta = parseKeyMeta(k);
-          if (meta.core && /详见/.test(meta.note)) remainingPointerCores.add(meta.core);
-        }
-        for (const [prevItem, prevVal] of Object.entries(prevData[invKey])) {
-          if (typeof prevVal === 'number' && prevVal <= 0) continue;
-          if (prevItem in bag) continue;
-          const meta = parseKeyMeta(prevItem);
-          if (!meta.core || !/详见/.test(meta.note)) continue;
-          if (remainingPointerCores.has(meta.core)) continue;
-          removedPointerCores.add(meta.core);
-        }
-      }
-    }
-    if (removedPointerCores.size > 0) {
-      for (const coreName of removedPointerCores) {
-        for (const ruleRoot of ['器物志', '技能', '状态Buff']) {
-          const bucket = data[ruleRoot];
-          if (!isPlainObj(bucket)) continue;
-          const mk = resolveFuzzyKey(bucket, coreName);
-          if (!mk) continue;
-          if (touched.has(`${ruleRoot}.${mk}`)) continue;
-          if (ruleRoot === '状态Buff' && !isPermBuff(mk, bucket[mk])) continue;
-          delete bucket[mk];
-          notify('info', `载体已消耗/离场，自动清理附属规则：${ruleRoot}.${mk}`);
-        }
-      }
-    }
-
-    // 2. Buff 与护盾归零/失效自动清理
-    for (const ephKey of CONFIG.ephemeralKeys) {
-      const bucket = data[ephKey];
-      if (!isPlainObj(bucket)) continue;
-      for (const [k, val] of Object.entries(bucket)) {
-        if (val === null || val === undefined || (typeof val === 'number' && val <= 0)) {
-          delete bucket[k];
-        } else if (typeof val === 'string') {
-          const trimmed = val.trim();
-          if (EMPTY_MARKER_SET.has(trimmed.toLowerCase()) || RE_DEPLETED_BUFF.test(trimmed)) {
-            delete bucket[k];
-          } else if (isOuterShieldBuff(k, trimmed) || isVehicleBuff(k, trimmed)) {
-            const parsedSh = parseShieldPoints(trimmed);
-            const sh = parsedSh ? parsedSh.value : NaN;
-            if (Number.isNaN(sh) || sh <= 0) {
-              delete bucket[k];
-              notify('warn', `拦截无有效点数的护盾/载具 Buff（已清理）: ${k}`);
-            }
-          }
-        }
-      }
-    }
-
-    // 3. 战场清理 + 敌方0HP剔除 + 友方0HP标倒地 + 集群「围攻/崩溃」翻牌
-    if (isPlainObj(data['战斗'])) {
-      const combat = data['战斗'];
-      for (const [k, val] of Object.entries(combat)) {
-        if (val === null || val === undefined || (typeof val === 'string' && EMPTY_MARKER_SET.has(val.trim().toLowerCase()))) {
-          delete combat[k];
-        }
-      }
-      if (isPlainObj(combat['敌方'])) {
-        for (const [ek, ev] of Object.entries(combat['敌方'])) {
-          if (typeof ev !== 'string') continue;
-          const hm = ev.match(RE_HP_PAIR);
-          if (!hm) continue;
-          const curH = Number(hm[1]), maxH = Number(hm[2]);
-          if (curH <= 0) {
-            if (CONFIG.autoEnemyZeroPrune) delete combat['敌方'][ek];
-            continue;
-          }
-          if (CONFIG.autoSwarmState && maxH > 0) {
-            const isCollapsed = curH <= maxH * 0.5;
-            if (isCollapsed && /(状态[:：]?[^|｜]*?)围攻/.test(ev)) {
-              combat['敌方'][ek] = ev.replace(/(状态[:：]?[^|｜]*?)围攻/, '$1崩溃');
-            } else if (!isCollapsed && /(状态[:：]?[^|｜]*?)崩溃/.test(ev)) {
-              combat['敌方'][ek] = ev.replace(/(状态[:：]?[^|｜]*?)崩溃/, '$1围攻');
-            }
-          }
-        }
-      }
-      if (isPlainObj(combat['友方'])) {
-        const hasRolesRoot = isPlainObj(data['角色']);
-        const protagNames = new Set(['主角']);
-        if (isPlainObj(data['主角'])) {
-          for (const nk of ['姓名', '名称']) {
-            const nv = parseKeyMeta(data['主角'][nk]).core;
-            if (nv) protagNames.add(nv);
-          }
-        }
-        for (const [ak, av] of Object.entries(combat['友方'])) {
-          if (typeof av !== 'string') continue;
-          const hm = av.match(RE_HP_PAIR);
-          if (!hm) continue;
-          const curH = Number(hm[1]), maxH = Number(hm[2]);
-          if (curH <= 0) {
-            if (CONFIG.autoEnemyZeroPrune) {
-              const akCore = parseKeyMeta(ak).core;
-              const isProtagUnit = protagNames.has(ak) || (akCore && protagNames.has(akCore));
-              const inRoles = hasRolesRoot && Boolean(
-                resolveFuzzyKey(data['角色'], ak) ||
-                (isPlainObj(prevData?.['角色']) && resolveFuzzyKey(prevData['角色'], ak))
-              );
-              // 判别式：以「角色」档案为唯一人格真源——未入档且非主角、未显式标倒地濒死的 0HP 友方（无智造物/召唤物/集群）自动清退离场
-              if (!isProtagUnit && !inRoles && !/倒地|濒死/.test(av) && (hasRolesRoot || /群|集群|围攻|崩溃/.test(`${ak} ${av}`))) {
-                delete combat['友方'][ak];
-                notify('info', `无智造物/召唤物「${ak}」HP归零，已自动清退离场`);
-                continue;
-              }
-              if (!/倒地|濒死/.test(av)) {
-                combat['友方'][ak] = RE_ROLE_STATUS.test(av)
-                  ? av.replace(RE_ROLE_STATUS, '状态:倒地濒死')
-                  : `${av} | 状态:倒地濒死`;
-              }
-            }
-            continue;
-          }
-          // 友方集群对称托管「围攻/崩溃」翻牌（与敌方集群单一路径对称）
-          if (CONFIG.autoSwarmState && maxH > 0) {
-            const isCollapsed = curH <= maxH * 0.5;
-            if (isCollapsed && /(状态[:：]?[^|｜]*?)围攻/.test(av)) {
-              combat['友方'][ak] = av.replace(/(状态[:：]?[^|｜]*?)围攻/, '$1崩溃');
-            } else if (!isCollapsed && /(状态[:：]?[^|｜]*?)崩溃/.test(av)) {
-              combat['友方'][ak] = av.replace(/(状态[:：]?[^|｜]*?)崩溃/, '$1围攻');
-            }
-          }
-        }
-      }
-      const hadEnemyBucket = isPlainObj(combat['敌方']);
-      const enemyCount = hadEnemyBucket ? Object.keys(combat['敌方']).length : 0;
-      const extraKeys = Object.keys(combat).filter(k => !['回合', '先攻', '轮次', '友方', '敌方'].includes(k));
-      if (CONFIG.autoCombatClose && Object.keys(combat).length > 0 && enemyCount === 0 && (hadEnemyBucket || extraKeys.length === 0)) {
-        data['战斗'] = {};
-      }
-    }
-
-    // 4. 主角衍生数值（全线严格存在即启用）
-    if (isPlainObj(data['主角'])) {
-      const p = data['主角'];
-      if (CONFIG.autoDefaultEquipFill) {
-        if ('当前武器' in p && (!p['当前武器'] || String(p['当前武器']).trim() === '无')) p['当前武器'] = CONFIG.defaultWeapon;
-        if ('当前防具' in p && (!p['当前防具'] || String(p['当前防具']).trim() === '无')) p['当前防具'] = CONFIG.defaultArmor;
-      }
-
-      if (isPlainObj(data['道具'])) {
-        const prevBag = isPlainObj(prevData?.['道具']) ? prevData['道具'] : null;
-        for (const slotKey of ['当前武器', '当前防具']) {
-          if (!(slotKey in p)) continue;
-          const curVal = p[slotKey];
-          if (typeof curVal === 'string' && curVal.trim() && !curVal.startsWith('无(')) {
-            const fullKey = resolveFuzzyKey(data['道具'], curVal);
-            if (fullKey) {
-              if (fullKey !== curVal) p[slotKey] = fullKey;
-            } else if (CONFIG.autoDefaultEquipFill && prevBag && !touched.has(`主角.${slotKey}`) && resolveFuzzyKey(prevBag, curVal)) {
-              p[slotKey] = slotKey === '当前武器' ? CONFIG.defaultWeapon : CONFIG.defaultArmor;
-            }
-          }
-        }
-      }
-
-      if (CONFIG.autoCalcConHp && isPlainObj(prevData?.['属性']) && isPlainObj(data['属性']) && typeof p['最大生命值'] === 'number' && !touched.has('主角.最大生命值')) {
-        const oldCon = readAttrNum(prevData['属性'], '体质CON', '体质', 10);
-        const newCon = readAttrNum(data['属性'], '体质CON', '体质', 10);
-        const deltaMod = Math.floor((newCon - 10) / 2) - Math.floor((oldCon - 10) / 2);
-        if (deltaMod !== 0) {
-          const lvlKey4a = findRoleLevelKey(p);
-          const curLvl = getLevelFromRole(lvlKey4a ? p[lvlKey4a] : '');
-          p['最大生命值'] = Math.max(1, p['最大生命值'] + deltaMod * curLvl);
-          if (typeof p['生命值'] === 'number' && deltaMod > 0) {
-            p['生命值'] = Math.min(p['最大生命值'], p['生命值'] + deltaMod * curLvl);
-          }
-        }
-      }
-
-      // 4b. 濒死前置判定（挂「重伤虚弱」与自动脱战解耦）
-      let isDownedThisTurn = false;
-      if (CONFIG.autoProtagonistZeroDown && typeof p['生命值'] === 'number' && !Number.isNaN(p['生命值']) && '最大生命值' in p && p['生命值'] <= 0) {
-        isDownedThisTurn = true;
-        const wasAboveZero = isPlainObj(prevData?.['主角']) && typeof prevData['主角']['生命值'] === 'number' && prevData['主角']['生命值'] > 0;
-        const inCombatNow = isPlainObj(data['战斗']) && Object.keys(data['战斗']).length > 0;
-        if (CONFIG.protagonistMinHP > 0) p['生命值'] = CONFIG.protagonistMinHP;
-        if (wasAboveZero || inCombatNow) {
-          const didCloseCombat = Boolean(CONFIG.autoCombatClose && inCombatNow && isPlainObj(data['战斗']));
-          if (didCloseCombat) data['战斗'] = {};
-          if (isPlainObj(data['状态Buff']) && !('重伤虚弱' in data['状态Buff'])) {
-            data['状态Buff']['重伤虚弱'] = '全检定-3(负面)';
-          }
-          const hpTag = CONFIG.protagonistMinHP > 0 ? `HP 锁 ${CONFIG.protagonistMinHP}` : 'HP 归零';
-          notify('warn', didCloseCombat
-            ? `主角濒死触发自动脱战：${hpTag}，已挂「重伤虚弱」并清空战场`
-            : `主角受重创濒死：${hpTag}，已挂「重伤虚弱」`);
-        }
-      }
-
-      // 4c. (底线) 尾标脱钩战斗独立生效：归零自动挂持久化崩溃状态，数值回升 > 0 自动解除闭环
-      if (CONFIG.autoBaselineCollapse) {
-        const prevProtag = isPlainObj(prevData?.['主角']) ? prevData['主角'] : null;
-        const inCombatNow = isPlainObj(data['战斗']) && Object.keys(data['战斗']).length > 0;
-        const baselineMeters = getExtraVitalMeters(p).filter(m => m.isBaseline);
-        const baselineHook = getActiveRulePackHook('onBaselineCollapse');
-        for (const bm of baselineMeters) {
-          const isCrashed = bm.cur <= 0;
-          if (isCrashed) isDownedThisTurn = true;
-          let handledByBaselineHook = false;
-          if (typeof baselineHook === 'function') {
-            try {
-              handledByBaselineHook = Boolean(baselineHook({
-                stat: data,
-                protagonist: p,
-                meter: { ...bm },
-                isCrashed,
-                prevData,
-                inCombatNow,
-                touchedPaths: touched,
-                config: { ...CONFIG },
-                notify
-              }));
-            } catch (err) {
-              console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.onBaselineCollapse 异常，回退内置逻辑:', err);
-            }
-          }
-          if (handledByBaselineHook) continue;
-          const crashKey = `${bm.displayName}归零`;
-          if (isCrashed) {
-            const prevVal = prevProtag && typeof prevProtag[bm.name] === 'number' ? prevProtag[bm.name] : null;
-            const justCrashed = (prevVal !== null && prevVal > 0) || inCombatNow;
-            if (justCrashed || (isPlainObj(data['状态Buff']) && !(crashKey in data['状态Buff']))) {
-              const didCloseCombat = Boolean(CONFIG.autoCombatClose && inCombatNow && isPlainObj(data['战斗']));
-              if (didCloseCombat) data['战斗'] = {};
-              if (isPlainObj(data['状态Buff']) && !(crashKey in data['状态Buff'])) {
-                data['状态Buff'][crashKey] = '核心底线崩溃·强制失控/退场(负面)';
-              }
-              if (justCrashed) {
-                notify('warn', didCloseCombat
-                  ? `主角 ${bm.displayName} 归零，已挂崩溃状态并触发强制失控脱战`
-                  : `主角 ${bm.displayName} 归零，已挂崩溃状态并触发核心底线失控/退场`);
-              }
-            }
-          } else if (isPlainObj(data['状态Buff']) && (crashKey in data['状态Buff'])) {
-            delete data['状态Buff'][crashKey];
-            notify('info', `主角 ${bm.displayName} 已回升，自动解除「${crashKey}」状态`);
-          }
-        }
-      }
-
-      // 4d. 自动升级结算
-      const roleKeyName = findRoleLevelKey(p);
-      if (CONFIG.autoLevelUp && typeof p['经验值'] === 'number' && roleKeyName) {
-        const manualRoleTouched = touched.has(`主角.${roleKeyName}`);
-        const prevRoleKey = findRoleLevelKey(prevData?.['主角']) || roleKeyName;
-        const prevRoleStr = prevData?.['主角']?.[prevRoleKey];
-        const curLvl = manualRoleTouched && prevRoleStr ? getLevelFromRole(prevRoleStr) : getLevelFromRole(p[roleKeyName]);
-        const allowRescue = !manualRoleTouched || (Boolean(prevRoleStr) && !touched.has('主角.最大生命值') && !touched.has('主角.最大精力或法力'));
-        let targetRow = EXP_THRESHOLDS[0];
-        for (const row of EXP_THRESHOLDS) if (p['经验值'] >= row.exp) targetRow = row;
-        if (allowRescue && targetRow.lvl > curLvl) {
-          const gained = targetRow.lvl - curLvl;
-          let handledByCustom = false;
-          if (typeof customLevelUpHandler === 'function') {
-            try {
-              handledByCustom = Boolean(customLevelUpHandler({
-                stat: data, protagonist: p, fromLvl: curLvl, toLvl: targetRow.lvl,
-                gained, targetRow, isDownedThisTurn, touchedPaths: touched, outMeta, notify
-              }));
-            } catch (err) {
-              console.warn('[SimpleMVU7.8.44-Core] 自定义升级处理器异常:', err);
-            }
-          }
-          if (!handledByCustom) {
-            const levelUpHook = getActiveRulePackHook('onLevelUp');
-            if (typeof levelUpHook === 'function') {
-              try {
-                handledByCustom = Boolean(levelUpHook({
-                  stat: data, protagonist: p, fromLvl: curLvl, toLvl: targetRow.lvl,
-                  gained, targetRow, isDownedThisTurn, touchedPaths: touched, outMeta,
-                  config: { ...CONFIG }, notify
-                }));
-              } catch (err) {
-                console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.onLevelUp 异常，回退内置逻辑:', err);
-              }
-            }
-          }
-          if (!handledByCustom) {
-            const a = isPlainObj(data['属性']) ? data['属性'] : {};
-            const useConMod = Boolean(CONFIG.autoCalcConHp) && ('体质CON' in a || '体质' in a);
-            const con = readAttrNum(a, '体质CON', '体质', 10);
-            const conMod = useConMod ? Math.floor((con - 10) / 2) : 0;
-            const hpGain = Math.max(1, 5 + conMod) * gained;
-            const mpGain = 4 * gained;
-
-            p[roleKeyName] = formatRoleWithLevel(p[roleKeyName], targetRow.lvl, targetRow.pb, '熟练加值' in p);
-            if ('熟练加值' in p) p['熟练加值'] = targetRow.pb;
-            let actualHpGain = 0, actualMpGain = 0;
-            if (typeof p['最大生命值'] === 'number' && !touched.has('主角.最大生命值')) {
-              p['最大生命值'] += hpGain;
-              if (typeof p['生命值'] === 'number' && !isDownedThisTurn) p['生命值'] = p['最大生命值'];
-              actualHpGain = hpGain;
-            }
-            if (typeof p['最大精力或法力'] === 'number' && !touched.has('主角.最大精力或法力')) {
-              p['最大精力或法力'] += mpGain;
-              if (typeof p['精力或法力'] === 'number' && !isDownedThisTurn) p['精力或法力'] = p['最大精力或法力'];
-              actualMpGain = mpGain;
-            }
-
-            const grantedItems = [];
-            if (isPlainObj(data['道具'])) {
-              const posCores = positiveItemCores instanceof Set ? positiveItemCores : new Set();
-              const scrollKey = String(CONFIG.levelUpSkillItem || '').trim();
-              if (scrollKey && !posCores.has(parseKeyMeta(scrollKey).core)) {
-                data['道具'][scrollKey] = (Number(data['道具'][scrollKey]) || 0) + gained;
-                grantedItems.push({ name: scrollKey, delta: gained });
-              }
-              let crystals = 0;
-              for (let lv = curLvl + 1; lv <= targetRow.lvl; lv++) if (lv % 2 === 0) crystals++;
-              const cryKey = String(CONFIG.levelUpStatItem || '').trim();
-              if (crystals > 0 && cryKey && !posCores.has(parseKeyMeta(cryKey).core)) {
-                data['道具'][cryKey] = (Number(data['道具'][cryKey]) || 0) + crystals;
-                grantedItems.push({ name: cryKey, delta: crystals });
-              }
-            }
-
-            if (outMeta && typeof outMeta === 'object') {
-              outMeta.levelUp = { fromLvl: curLvl, toLvl: targetRow.lvl, pb: targetRow.pb, hpGain: actualHpGain, mpGain: actualMpGain, grantedItems };
-            }
-            const grantTxt = grantedItems.map(it => `${parseKeyMeta(it.name).core}×${it.delta}`).join(', ');
-            const lvDetails = [
-              actualHpGain ? `MaxHP+${actualHpGain}` : '',
-              actualMpGain ? `MaxMP+${actualMpGain}` : '',
-              grantTxt
-            ].filter(Boolean).join(', ');
-            notify('success', `✦ 升级结算！LV.${curLvl} → LV.${targetRow.lvl}${lvDetails ? ` (${lvDetails})` : ''}`);
-          }
-        }
-      }
-
-      // 4e. PB / 异常DC 联动校验（严格存在即启用：未启用熟练加值且职业栏无 PB 时不附加 PB，允许 PB=0；手改熟练加值双向同步防回弹）
-      const roleStr = String((roleKeyName ? p[roleKeyName] : '') || '');
-      const pbMatch = roleStr.match(RE_PB);
-      if (CONFIG.autoSyncPB && '熟练加值' in p) {
-        if (touched.has('主角.熟练加值')) {
-          const curPb = Number(p['熟练加值']);
-          if (roleKeyName && pbMatch && Number.isFinite(curPb) && curPb >= 0) {
-            p[roleKeyName] = roleStr.replace(RE_PB, `PB+${Math.floor(curPb)}`);
-          }
-        } else if (pbMatch && (!prevData || (roleKeyName && touched.has(`主角.${roleKeyName}`)) || typeof p['熟练加值'] !== 'number' || Number.isNaN(p['熟练加值']))) {
-          const parsedPb = Number(pbMatch[1]);
-          if (!Number.isNaN(parsedPb) && parsedPb >= 0) p['熟练加值'] = parsedPb;
-        }
-      }
-      const dcHook = getActiveRulePackHook('computeDC');
-      if (CONFIG.autoCalcDC && '异常DC' in p && !(isManualSave && touched.has('主角.异常DC')) && (isPlainObj(data['属性']) || typeof dcHook === 'function')) {
-        let handledByDcHook = false;
-        if (typeof dcHook === 'function') {
-          try {
-            const res = dcHook({
-              stat: data,
-              protagonist: p,
-              attrs: isPlainObj(data['属性']) ? data['属性'] : {},
-              buffs: isPlainObj(data['状态Buff']) ? data['状态Buff'] : {},
-              prevData,
-              touchedPaths: touched,
-              config: { ...CONFIG },
-              isManualSave
-            });
-            if (typeof res === 'number' && Number.isFinite(res)) {
-              p['异常DC'] = Math.max(0, res);
-              handledByDcHook = true;
-            }
-          } catch (err) {
-            console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.computeDC 异常，回退内置逻辑:', err);
-          }
-        }
-        if (!handledByDcHook && isPlainObj(data['属性'])) {
-          const a = data['属性'];
-          const resolvePb = (protagObj, matchObj) => {
-            if ('熟练加值' in protagObj) {
-              const rawPb = Number(protagObj['熟练加值']);
-              if (Number.isFinite(rawPb)) return Math.max(0, rawPb);
-            }
-            if (matchObj) {
-              const mPb = Number(matchObj[1]);
-              if (Number.isFinite(mPb)) return Math.max(0, mPb);
-            }
-            return 0;
-          };
-          const pb = resolvePb(p, pbMatch);
-          const wis = readAttrNum(a, '感知WIS', '感知', 10);
-          const con = readAttrNum(a, '体质CON', '体质', 10);
-          const newDC = 8 + pb + Math.max(Math.floor((wis - 10) / 2), Math.floor((con - 10) / 2));
-          let shouldRecalcDC = !prevData || touched.has('主角.异常DC') || typeof p['异常DC'] !== 'number' || Number.isNaN(p['异常DC']);
-          if (!shouldRecalcDC) {
-            const prevP = isPlainObj(prevData['主角']) ? prevData['主角'] : {};
-            const prevA = isPlainObj(prevData['属性']) ? prevData['属性'] : {};
-            const prevRoleKey = findRoleLevelKey(prevP);
-            const prevPbM = String((prevRoleKey ? prevP[prevRoleKey] : '') || '').match(RE_PB);
-            const prevPb = resolvePb(prevP, prevPbM);
-            const prevWis = readAttrNum(prevA, '感知WIS', '感知', 10);
-            const prevCon = readAttrNum(prevA, '体质CON', '体质', 10);
-            const prevDC = 8 + prevPb + Math.max(Math.floor((prevWis - 10) / 2), Math.floor((prevCon - 10) / 2));
-            if (newDC !== prevDC) shouldRecalcDC = true;
-          }
-          if (shouldRecalcDC) p['异常DC'] = newDC;
-        }
-      }
-    }
-
-    // 5. 脱战总闭环
-    const nowInWar = isPlainObj(data['战斗']) && Object.keys(data['战斗']).length > 0;
-    if (CONFIG.autoCombatClose && (wasInWar || touchedCombat) && !nowInWar) {
-      if (isPlainObj(data['状态Buff'])) {
-        for (const [bk, bv] of Object.entries(data['状态Buff'])) {
-          if (isWarClearBuff(bk, bv)) delete data['状态Buff'][bk];
-        }
-      }
-      if (lastAllySnapshot && isPlainObj(data['角色'])) {
-        const prevRoles = isPlainObj(prevData?.['角色']) ? prevData['角色'] : {};
-        for (const [allyName, allyVal] of Object.entries(lastAllySnapshot)) {
-          const roleKey = resolveFuzzyKey(data['角色'], allyName);
-          if (!roleKey || (restoredAllies instanceof Set && restoredAllies.has(roleKey))) continue;
-          const roleEntry = data['角色'][roleKey];
-          if (typeof roleEntry !== 'string' || !RE_HP_PAIR.test(roleEntry)) continue;
-          const prevEntry = typeof prevRoles[roleKey] === 'string' ? prevRoles[roleKey] : '';
-          const prevHm = prevEntry.match(RE_HP_PAIR);
-          const curRoleHm = roleEntry.match(RE_HP_PAIR);
-          const hpManuallyChanged = touched.has(`角色.${roleKey}`) && prevHm && curRoleHm
-            && (Number(prevHm[1]) !== Number(curRoleHm[1]) || Number(prevHm[2]) !== Number(curRoleHm[2]));
-          if (hpManuallyChanged) continue;
-          const hm = String(allyVal || '').match(RE_HP_PAIR);
-          if (!hm) continue;
-          const curHp = Math.max(0, Number(hm[1])), maxHp = Number(hm[2]);
-          let nextRoleEntry = roleEntry.replace(RE_HP_PAIR, `HP:${curHp}/${maxHp}`);
-          if (curHp <= 0 && !/倒地|濒死/.test(nextRoleEntry)) {
-            nextRoleEntry = RE_ROLE_STATUS.test(nextRoleEntry)
-              ? nextRoleEntry.replace(RE_ROLE_STATUS, '状态:倒地濒死')
-              : `${nextRoleEntry} | 状态:倒地濒死`;
-          } else if (curHp > 0 && RE_ROLE_STATUS_DOWN.test(nextRoleEntry)) {
-            nextRoleEntry = nextRoleEntry.replace(RE_ROLE_STATUS, '状态:战后负伤');
-          }
-          data['角色'][roleKey] = nextRoleEntry;
-        }
-      }
-    }
-
-    // 5.5 护甲 AC 联动重算（纯函数前后值比对：换穿无 AC 数值衣物回退无甲基准，同时保留非标初始卡自定 AC 基底）
-    const acKey = isPlainObj(data['主角']) ? ('护甲等级AC' in data['主角'] ? '护甲等级AC' : ('AC' in data['主角'] ? 'AC' : null)) : null;
-    const acHook = getActiveRulePackHook('computeAC');
-    if (CONFIG.autoCalcAC && acKey && ('当前防具' in data['主角'] || typeof acHook === 'function') && !(isManualSave && touched.has(`主角.${acKey}`))) {
-      const curAttrs = isPlainObj(data['属性']) ? data['属性'] : {};
-      const curEnemyCores = extractEnemyCores(data, prevData);
-      let handledByAcHook = false;
-      if (typeof acHook === 'function') {
-        try {
-          const res = acHook({
-            stat: data,
-            protagonist: data['主角'],
-            armor: data['主角']['当前防具'],
-            attrs: curAttrs,
-            buffs: isPlainObj(data['状态Buff']) ? data['状态Buff'] : {},
-            enemyCores: curEnemyCores,
-            acKey,
-            prevData,
-            touchedPaths: touched,
-            config: { ...CONFIG },
-            isManualSave
-          });
-          if (typeof res === 'number' && Number.isFinite(res)) {
-            data['主角'][acKey] = Math.max(0, res);
-            handledByAcHook = true;
-          }
-        } catch (err) {
-          console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.computeAC 异常，回退内置逻辑:', err);
-        }
-      }
-      if (!handledByAcHook && '当前防具' in data['主角']) {
-        const prevEnemyCores = extractEnemyCores(prevData);
-        const explicitAC = computeArmorAC(data['主角']['当前防具'], curAttrs, data['状态Buff'], curEnemyCores);
-        const calcFallbackAC = (attrsObj, buffsObj, eCores) => computeArmorAC(CONFIG.defaultArmor, attrsObj, buffsObj, eCores)
-          ?? computeArmorAC('无(基础AC10+敏调)', attrsObj, buffsObj, eCores);
-        const hasPrevArmor = Boolean(prevData && isPlainObj(prevData['主角']) && '当前防具' in prevData['主角']);
-        const prevAttrs = hasPrevArmor && isPlainObj(prevData['属性']) ? prevData['属性'] : {};
-        const prevExplicitAC = hasPrevArmor
-          ? computeArmorAC(prevData['主角']['当前防具'], prevAttrs, prevData['状态Buff'], prevEnemyCores)
-          : null;
-        if (explicitAC !== null) {
-          const prevComparableAC = prevExplicitAC !== null
-            ? prevExplicitAC
-            : (hasPrevArmor ? calcFallbackAC(prevAttrs, prevData['状态Buff'], prevEnemyCores) : null);
-          const shouldRecalcAC = !prevData
-            || touched.has(`主角.${acKey}`)
-            || typeof data['主角'][acKey] !== 'number'
-            || Number.isNaN(data['主角'][acKey])
-            || prevExplicitAC === null
-            || explicitAC !== prevComparableAC;
-          if (shouldRecalcAC) data['主角'][acKey] = explicitAC;
-        } else {
-          const fallbackAC = calcFallbackAC(curAttrs, data['状态Buff'], curEnemyCores);
-          if (fallbackAC !== null) {
-            if (typeof data['主角'][acKey] !== 'number' || Number.isNaN(data['主角'][acKey])) {
-              data['主角'][acKey] = fallbackAC;
-            } else if (hasPrevArmor && prevExplicitAC !== null) {
-              data['主角'][acKey] = fallbackAC;
-            } else if (hasPrevArmor && prevExplicitAC === null) {
-              const prevFallbackAC = calcFallbackAC(prevAttrs, prevData['状态Buff'], prevEnemyCores);
-              if (prevFallbackAC !== null && fallbackAC !== prevFallbackAC) {
-                const prevBaseAC = typeof prevData['主角'][acKey] === 'number' && !Number.isNaN(prevData['主角'][acKey])
-                  ? prevData['主角'][acKey]
-                  : data['主角'][acKey];
-                data['主角'][acKey] = Math.max(0, prevBaseAC + (fallbackAC - prevFallbackAC));
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // 5.8 规则包与自定义清洗钩子
-    const packSanitizeHook = getActiveRulePackHook('onSanitize');
-    if (typeof packSanitizeHook === 'function' || customSanitizers.size > 0) {
-      const hookCtx = { touchedPaths: touched, prevData, outMeta, config: { ...CONFIG }, notify };
-      if (typeof packSanitizeHook === 'function') {
-        try {
-          packSanitizeHook(data, hookCtx);
-        } catch (err) {
-          console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.onSanitize 异常:', err);
-        }
-      }
+    stripForbiddenKeys(data);
+    if (customSanitizers.size > 0) {
+      const hookCtx = {
+        touchedPaths: touchedPaths || new Set(),
+        prevData,
+        outMeta,
+        config: { ...CONFIG },
+        isManualSave: Boolean(isManualSave),
+        notify
+      };
       for (const [sid, sfn] of customSanitizers.entries()) {
         try { sfn(data, hookCtx); } catch (err) { console.warn('[SimpleMVU7.8.44-Core] 自定义 Sanitizer 异常:', sid, err); }
       }
-    }
-
-    // 6. 全树数值上下限钳制
-    function walkClamp(node) {
-      if (!isPlainObj(node)) return;
-      for (const [k, val] of Object.entries(node)) {
-        if (isPlainObj(val)) walkClamp(val);
-        else if (typeof val === 'number' && !Number.isNaN(val)) {
-          const baseK = k.replace(RE_TAG_BASELINE, '').trim();
-          const maxCandidates = [
-            `最大${k}`, `${k}上限`, `Max${k}`, `max${k}`, `max_${k}`,
-            ...(baseK !== k ? [`最大${baseK}`, `${baseK}上限`, `Max${baseK}`, `max${baseK}`, `max_${baseK}`] : [])
-          ];
-          let clamped = val, matchedMax = false;
-          for (const mk of maxCandidates) {
-            if (typeof node[mk] === 'number' && !Number.isNaN(node[mk])) {
-              clamped = Math.max(0, Math.min(clamped, node[mk]));
-              matchedMax = true;
-              break;
-            }
-          }
-          if (!matchedMax) {
-            if (RE_MAX_KEY.test(k)) clamped = Math.max(1, clamped);
-            else if (NON_NEG_SET.has(k)) clamped = Math.max(0, clamped);
-          }
-          node[k] = clamped;
-        }
-      }
-    }
-    walkClamp(data);
-
-    // 7. 兜底锁血（若开启）
-    if (CONFIG.protagonistMinHP > 0 && isPlainObj(data['主角']) && '最大生命值' in data['主角']) {
-      const p = data['主角'];
-      const maxHp = Number(p['最大生命值']);
-      if (typeof p['生命值'] === 'number' && !Number.isNaN(p['生命值']) && p['生命值'] < CONFIG.protagonistMinHP) {
-        if (Number.isNaN(maxHp) || maxHp >= CONFIG.protagonistMinHP) p['生命值'] = CONFIG.protagonistMinHP;
-      }
+      stripForbiddenKeys(data);
     }
     return data;
   }
@@ -2814,158 +1577,74 @@
     return `${shortHash(payload)}_${payload.length}`;
   }
 
-  function computeTurnDelta(baseData, nextData, levelUpInfo = null) {
+  function computeTurnDelta(baseData, nextData) {
     if (!isPlainObj(baseData) || !isPlainObj(nextData)) return null;
-    const bp = isPlainObj(baseData['主角']) ? baseData['主角'] : {};
-    const np = isPlainObj(nextData['主角']) ? nextData['主角'] : {};
-    const expDelta = (typeof bp['经验值'] === 'number' && typeof np['经验值'] === 'number') ? (np['经验值'] - bp['经验值']) : 0;
-    const goldDelta = (typeof bp['金钱'] === 'number' && typeof np['金钱'] === 'number') ? (np['金钱'] - bp['金钱']) : 0;
-    const getItemQty = (val) => (typeof val === 'number' && !Number.isNaN(val)) ? val : 0;
-    const itemsGained = [], itemsLost = [];
-    const oldBag = isPlainObj(baseData['道具']) ? baseData['道具'] : {};
-    const newBag = isPlainObj(nextData['道具']) ? nextData['道具'] : {};
-    for (const ik of new Set([...Object.keys(oldBag), ...Object.keys(newBag)])) {
-      const d = getItemQty(newBag[ik]) - getItemQty(oldBag[ik]);
-      if (d > 0) itemsGained.push({ name: ik, delta: d });
-      else if (d < 0) itemsLost.push({ name: ik, delta: Math.abs(d) });
-    }
-    let mode = 'none', title = '';
-    if (levelUpInfo) { mode = 'lvup'; title = '升级晋升'; }
-    else if (expDelta > 0 || goldDelta > 0 || itemsGained.length > 0) { mode = 'loot'; title = '收益结算'; }
-    if (mode === 'none') return null;
-    const npRoleKey = findRoleLevelKey(np);
-    return {
-      mode, title, expDelta, goldDelta, itemsGained, itemsLost,
-      levelUp: levelUpInfo || null,
-      curExp: typeof np['经验值'] === 'number' ? np['经验值'] : null,
-      curGold: typeof np['金钱'] === 'number' ? np['金钱'] : null,
-      lvl: getLevelFromRole(npRoleKey ? np[npRoleKey] : '')
+    const numericDeltas = [];
+    const added = [];
+    const removed = [];
+    const changed = [];
+
+    const walk = (prevNode, nextNode, prefix) => {
+      const keys = new Set([...Object.keys(prevNode || {}), ...Object.keys(nextNode || {})]);
+      for (const k of keys) {
+        if (FORBIDDEN_KEYS.has(k)) continue;
+        const p = prefix ? `${prefix}.${k}` : k;
+        const hasP = isPlainObj(prevNode) && Object.prototype.hasOwnProperty.call(prevNode, k);
+        const hasN = isPlainObj(nextNode) && Object.prototype.hasOwnProperty.call(nextNode, k);
+        const pv = hasP ? prevNode[k] : undefined;
+        const nv = hasN ? nextNode[k] : undefined;
+        if (isPlainObj(pv) && isPlainObj(nv)) {
+          walk(pv, nv, p);
+          continue;
+        }
+        if (!hasP && hasN) {
+          added.push(p);
+          if (typeof nv === 'number' && Number.isFinite(nv)) {
+            numericDeltas.push({ path: p, from: 0, to: nv, delta: nv });
+          }
+          continue;
+        }
+        if (hasP && !hasN) {
+          removed.push(p);
+          if (typeof pv === 'number' && Number.isFinite(pv)) {
+            numericDeltas.push({ path: p, from: pv, to: 0, delta: -pv });
+          }
+          continue;
+        }
+        if (typeof pv === 'number' && typeof nv === 'number' && Number.isFinite(pv) && Number.isFinite(nv)) {
+          if (nv !== pv) numericDeltas.push({ path: p, from: pv, to: nv, delta: nv - pv });
+          continue;
+        }
+        if (JSON.stringify(pv) !== JSON.stringify(nv)) {
+          changed.push({ path: p, from: pv, to: nv });
+        }
+      }
     };
+    walk(baseData, nextData, '');
+
+    const changeCount = numericDeltas.length + added.length + removed.length + changed.length;
+    if (changeCount === 0) return null;
+    return { mode: 'delta', numericDeltas, added, removed, changed, changeCount };
   }
 
-  function applyRestToStat(statObj, mode = 'short', explicitRoll = null, seedKey = '', touchedPaths = null, restoredAllies = null) {
-    if (!CONFIG.autoRestFormula) return null;
-    if (!isPlainObj(statObj) || !isPlainObj(statObj['主角'])) return null;
-    const p = statObj['主角'];
-    const a = isPlainObj(statObj['属性']) ? statObj['属性'] : {};
-    const restHook = getActiveRulePackHook('applyRest');
-    if (typeof restHook === 'function') {
-      try {
-        const hookRes = restHook({
-          stat: statObj,
-          protagonist: p,
-          attrs: a,
-          mode,
-          explicitRoll,
-          seedKey,
-          touchedPaths,
-          restoredAllies,
-          config: { ...CONFIG },
-          notify
-        });
-        if (hookRes !== undefined) return hookRes;
-      } catch (err) {
-        console.warn('[SimpleMVU7.8.44-Core] RulePack.hooks.applyRest 异常，回退内置逻辑:', err);
-      }
-    }
-    const useConMod = Boolean(CONFIG.autoCalcConHp) && ('体质CON' in a || '体质' in a);
-    const rawCon = a['体质CON'] ?? a['体质'];
-    const conNum = (rawCon !== undefined && rawCon !== null && rawCon !== '' && Number.isFinite(Number(rawCon))) ? Number(rawCon) : 10;
-    const conMod = useConMod ? Math.floor((conNum - 10) / 2) : 0;
-    if (String(mode).toLowerCase() === 'long' || mode === '长休') {
-      if (typeof p['最大生命值'] === 'number') p['生命值'] = p['最大生命值'];
-      if (typeof p['最大精力或法力'] === 'number') p['精力或法力'] = p['最大精力或法力'];
-      let cleared = 0;
-      if (isPlainObj(statObj['状态Buff'])) {
-        for (const [bk, bv] of Object.entries(statObj['状态Buff'])) {
-          if (isLongRestClearBuff(bk, bv)) { delete statObj['状态Buff'][bk]; cleared++; }
-        }
-      }
-      let healedAllies = 0;
-      if (isPlainObj(statObj['角色'])) {
-        for (const [rk, rv] of Object.entries(statObj['角色'])) {
-          if (!isAllyCamp(rv) || typeof rv !== 'string' || !RE_HP_PAIR.test(rv)) continue;
-          let healedEntry = rv.replace(RE_HP_PAIR, 'HP:$2/$2');
-          if (RE_ROLE_STATUS_RECOVERABLE.test(healedEntry)) healedEntry = healedEntry.replace(RE_ROLE_STATUS, '状态:休整完毕');
-          statObj['角色'][rk] = healedEntry;
-          if (touchedPaths instanceof Set) touchedPaths.add(`角色.${rk}`);
-          if (restoredAllies instanceof Set) restoredAllies.add(rk);
-          healedAllies++;
-        }
-      }
-      return { mode: 'long', cleared, healedAllies };
-    }
-    const hasValidExplicitRoll = explicitRoll !== null && explicitRoll !== undefined
-      && typeof explicitRoll !== 'boolean'
-      && String(explicitRoll).trim() !== ''
-      && Number.isFinite(Number(explicitRoll))
-      && Number(explicitRoll) > 0;
-    const parsedRoll = hasValidExplicitRoll
-      ? Number(explicitRoll)
-      : deterministicD6(`${seedKey}_${p['经验值']}_${p['生命值']}`);
-    const hpHeal = Math.max(1, parsedRoll + conMod);
-    let mpHeal = 0;
-    if (typeof p['生命值'] === 'number') {
-      const maxHp = typeof p['最大生命值'] === 'number' ? p['最大生命值'] : Infinity;
-      p['生命值'] = Math.min(maxHp, p['生命值'] + hpHeal);
-    }
-    if (typeof p['精力或法力'] === 'number' && typeof p['最大精力或法力'] === 'number') {
-      mpHeal = Math.max(1, Math.floor(p['最大精力或法力'] * 0.5));
-      p['精力或法力'] = Math.min(p['最大精力或法力'], p['精力或法力'] + mpHeal);
-    }
-    return { mode: 'short', roll: parsedRoll, conMod, hpHeal, mpHeal };
-  }
-
-  function applyUpdateScript(baseData, scriptText, seedKey = '', outMeta = null, timeSync = null) {
-    const clone = deepClone(baseData);
-    const rootWhitelist = new Set(Object.keys(clone));
-    const fixedContainerKeys = new Map();
-    for (const root of FIXED_STRUCT_ROOTS) {
-      if (isPlainObj(clone[root])) fixedContainerKeys.set(root, new Set(Object.keys(clone[root])));
-    }
+  function applyUpdateScript(baseData, scriptText, _seedKey = '', outMeta = null, timeSync = null) {
+    const clone = deepClone(isPlainObj(baseData) ? baseData : {});
     const touchedPaths = new Set();
-    const positiveItemCores = new Set();
     const loreEvents = [];
-    const brokenVehicles = [];
-    const restoredAllies = new Set();
-    let preClearAllies = null;
-    const hasActiveAbsorption = () => isPlainObj(clone['状态Buff']) && Object.entries(clone['状态Buff']).some(([bk, bv]) => isOuterShieldBuff(bk, bv) || isVehicleBuff(bk, bv));
 
-    if (timeSync && isPlainObj(clone['环境'])) {
-      if (timeSync.time && '时间' in clone['环境']) { clone['环境']['时间'] = timeSync.time; touchedPaths.add('环境.时间'); }
-      if (timeSync.loc && '地点' in clone['环境']) { clone['环境']['地点'] = timeSync.loc; touchedPaths.add('环境.地点'); }
+    if (timeSync) {
+      const envRoot = isPlainObj(clone['环境']) ? '环境' : (isPlainObj(clone['世界']) ? '世界' : null);
+      if (envRoot) {
+        if (timeSync.time && '时间' in clone[envRoot]) {
+          clone[envRoot]['时间'] = timeSync.time;
+          touchedPaths.add(`${envRoot}.时间`);
+        }
+        if (timeSync.loc && '地点' in clone[envRoot]) {
+          clone[envRoot]['地点'] = timeSync.loc;
+          touchedPaths.add(`${envRoot}.地点`);
+        }
+      }
     }
-
-    const capturePreClearAllies = () => {
-      if (isPlainObj(clone['战斗']?.['友方']) && Object.keys(clone['战斗']['友方']).length > 0) {
-        preClearAllies = deepClone(clone['战斗']['友方']);
-      }
-    };
-
-    const resolveBaselineAlias = (allowedSet, targetKey) => {
-      if (!allowedSet || !targetKey) return null;
-      if (allowedSet.has(targetKey)) return targetKey;
-      const reqBase = String(targetKey).replace(RE_TAG_BASELINE, '').trim();
-      if (!reqBase) return null;
-      const matches = [...allowedSet].filter(k => RE_TAG_BASELINE.test(k) && k.replace(RE_TAG_BASELINE, '').trim() === reqBase);
-      return matches.length === 1 ? matches[0] : null;
-    };
-
-    const getParentAndKey = (obj, keys, allowFuzzy = false, strictNote = false) => {
-      if (!keys.length || keys.some(k => FORBIDDEN_KEYS.has(k))) return null;
-      let cur = obj;
-      for (let i = 0; i < keys.length - 1; i++) {
-        if (cur == null || typeof cur !== 'object') return null;
-        cur = cur[keys[i]];
-      }
-      if (!isPlainObj(cur)) return null;
-      let leafKey = keys[keys.length - 1];
-      if (allowFuzzy && !Object.prototype.hasOwnProperty.call(cur, leafKey)) {
-        const fuzzy = resolveFuzzyKey(cur, leafKey, { strictNote });
-        if (fuzzy) leafKey = fuzzy;
-      }
-      return { parent: cur, key: leafKey, resolvedKeys: [...keys.slice(0, -1), leafKey] };
-    };
 
     const getByPath = (obj, keys) => {
       let cur = obj;
@@ -2977,168 +1656,65 @@
     };
 
     const setByPath = (obj, keys, val) => {
-      if (!keys.length || keys.some(k => FORBIDDEN_KEYS.has(k))) return;
-      if (CONFIG.strictRootKeys && rootWhitelist.size > 0 && !rootWhitelist.has(keys[0])) {
-        notify('warn', `拦截未定义的顶层分类: ${keys.join('.')}`);
-        return;
-      }
-
-      if (CONFIG.strictRootKeys && FIXED_STRUCT_ROOTS.has(keys[0])) {
-        const allowed = fixedContainerKeys.get(keys[0]);
-        if (keys.length === 1) {
-          if (!isPlainObj(val)) { notify('warn', `拦截覆盖固定容器的非法操作: ${keys[0]}`); return; }
-          if (allowed) {
-            const merged = isPlainObj(obj[keys[0]]) ? { ...obj[keys[0]] } : {};
-            for (const [pk, pv] of Object.entries(val)) {
-              const mappedKey = keys[0] === '主角' ? (resolveBaselineAlias(allowed, pk) || pk) : pk;
-              if (!allowed.has(mappedKey)) { notify('warn', `拦截固定容器未启用字段: ${keys[0]}.${pk}`); continue; }
-              if (pv === null || pv === undefined) continue;
-              let nextPv = pv;
-              if (typeof merged[mappedKey] === 'number') {
-                if (typeof nextPv === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(nextPv.trim())) nextPv = Number(nextPv.trim());
-                if (typeof nextPv !== 'number' || Number.isNaN(nextPv) || !Number.isFinite(nextPv)) {
-                  notify('warn', `拦截固定容器类型冲突（须为数字）: ${keys[0]}.${mappedKey}`); continue;
-                }
-              } else if (typeof merged[mappedKey] === 'string' && typeof nextPv === 'object') {
-                notify('warn', `拦截固定容器类型冲突（须为文本）: ${keys[0]}.${mappedKey}`); continue;
-              }
-              if (JSON.stringify(merged[mappedKey]) !== JSON.stringify(nextPv)) {
-                merged[mappedKey] = nextPv;
-                touchedPaths.add(`${keys[0]}.${mappedKey}`);
-              }
-            }
-            val = merged;
-          }
-        } else if (allowed) {
-          let subKey = keys[1];
-          if (keys[0] === '主角' && !allowed.has(subKey)) {
-            const mapped = resolveBaselineAlias(allowed, subKey);
-            if (mapped) { subKey = mapped; keys = [keys[0], subKey, ...keys.slice(2)]; }
-          }
-          if (!allowed.has(subKey)) { notify('warn', `拦截固定容器未启用字段: ${keys[0]}.${keys[1]}`); return; }
-          if (keys.length === 2 && (val === null || val === undefined)) { notify('warn', `拦截清空固定容器字段: ${keys.join('.')}`); return; }
-        }
-      }
-
-      if (keys.length === 1 && keys[0] === '战斗' && isPlainObj(val) && Object.keys(val).length === 0) capturePreClearAllies();
+      if (!keys.length || keys.length > 3 || keys.some(k => !k || FORBIDDEN_KEYS.has(k))) return;
       let cur = obj;
       for (let i = 0; i < keys.length - 1; i++) {
         const k = keys[i];
         if (cur[k] === undefined || cur[k] === null) cur[k] = {};
-        else if (typeof cur[k] !== 'object') return;
+        else if (!isPlainObj(cur[k])) return;
         cur = cur[k];
       }
-      let lastKey = keys[keys.length - 1];
-      const canFuzzySet = (keys.length === 2 && isOpenFlatRoot(keys[0])) ||
-        (keys.length === 3 && keys[0] === '战斗' && (keys[1] === '敌方' || keys[1] === '友方'));
-      if (canFuzzySet && !Object.prototype.hasOwnProperty.call(cur, lastKey)) {
-        // C-D: 新增/覆写时双括号备注不同严禁模糊合并，防药水(回蓝)误吞进药水(回血)或新敌人覆盖旧敌人
-        const fuzzy = resolveFuzzyKey(cur, lastKey, { strictNote: val !== null && val !== undefined });
-        if (fuzzy) lastKey = fuzzy;
-      }
-      const resolvedPath = [...keys.slice(0, -1), lastKey].join('.');
+      const lastKey = keys[keys.length - 1];
       const target = cur[lastKey];
-
-      if (keys.length === 2 && CONFIG.inventoryKeys.includes(keys[0])) {
-        if (val === null || val === undefined) { touchedPaths.add(resolvedPath); delete cur[lastKey]; return; }
-        if (typeof val === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(val.trim())) val = Number(val.trim());
-        if (typeof val !== 'number' || Number.isNaN(val) || !Number.isFinite(val)) {
-          notify('warn', `拦截道具非法值（数量须为有效数字）: ${resolvedPath}`); return;
-        }
+      if (typeof val === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(val.trim()) && typeof target === 'number') {
+        val = Number(val.trim());
       }
-      if (keys.length === 2 && keys[0] === '角色') {
-        if (val === null || val === undefined) { touchedPaths.add(resolvedPath); delete cur[lastKey]; return; }
-        if (typeof val !== 'string') { notify('warn', `拦截角色非法值（须为单行管道文本）: ${resolvedPath}`); return; }
-      }
-      if (keys.length === 3 && keys[0] === '战斗' && (keys[1] === '敌方' || keys[1] === '友方')) {
-        if (val === null || val === undefined) { touchedPaths.add(resolvedPath); delete cur[lastKey]; return; }
-        if (typeof val !== 'string') { notify('warn', `拦截战斗单位非法值（须为单行管道文本）: ${resolvedPath}`); return; }
-      }
-      if (keys.length === 1 && keys[0] === '战斗' && isPlainObj(val)) {
-        const cleanCombat = { ...val };
-        for (const side of ['敌方', '友方']) {
-          if (!isPlainObj(cleanCombat[side])) continue;
-          const cleanSide = {};
-          for (const [uk, uv] of Object.entries(cleanCombat[side])) {
-            if (typeof uv === 'string') cleanSide[uk] = uv;
-            else notify('warn', `拦截战斗单位非法值（须为单行管道文本）: 战斗.${side}.${uk}`);
-          }
-          cleanCombat[side] = cleanSide;
-        }
-        val = cleanCombat;
-      } else if (keys.length === 2 && keys[0] === '战斗' && (keys[1] === '敌方' || keys[1] === '友方') && isPlainObj(val)) {
-        const cleanSide = {};
-        for (const [uk, uv] of Object.entries(val)) {
-          if (typeof uv === 'string') cleanSide[uk] = uv;
-          else notify('warn', `拦截战斗单位非法值（须为单行管道文本）: 战斗.${keys[1]}.${uk}`);
-        }
-        val = cleanSide;
-      }
-
-      if (typeof val === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(val.trim()) && typeof target === 'number') val = Number(val.trim());
-      if (CONFIG.strictRootKeys && FIXED_STRUCT_ROOTS.has(keys[0]) && keys.length === 2) {
-        if (typeof target === 'number' && (typeof val !== 'number' || Number.isNaN(val) || !Number.isFinite(val))) {
-          notify('warn', `拦截固定容器类型冲突（须为数字）: ${resolvedPath}`); return;
-        }
-        if (typeof target === 'string' && val !== null && typeof val === 'object') {
-          notify('warn', `拦截固定容器类型冲突（须为文本）: ${resolvedPath}`); return;
-        }
-      }
-
-      touchedPaths.add(resolvedPath);
       if (isPlainObj(target) && !isPlainObj(val)) {
-        if (keys.length >= 2 && (val === null || val === undefined)) { delete cur[lastKey]; return; }
+        if (keys.length >= 2 && (val === null || val === undefined)) {
+          touchedPaths.add(keys.join('.'));
+          delete cur[lastKey];
+          return;
+        }
         notify('warn', `拦截覆盖对象结构的危险操作: ${keys.join('.')}`);
         return;
       }
-      if (keys.length === 2 && keys[0] === '主角' && lastKey === '生命值' && typeof target === 'number' && typeof val === 'number' && val < target && hasActiveAbsorption()) {
-        const dmgAmt = target - val;
-        notify('warn', `检测到直接下调主角生命值(-${dmgAmt})，已自动转路由至 _.dmg(${dmgAmt})`);
-        api.dmg(dmgAmt, false);
-        return;
-      }
-      if (keys.length === 2 && CONFIG.inventoryKeys.includes(keys[0]) && typeof val === 'number') {
-        if (val > (Number(target) || 0)) positiveItemCores.add(parseKeyMeta(lastKey).core);
-      }
+      touchedPaths.add(keys.join('.'));
       cur[lastKey] = val;
     };
 
     const unsetByPath = (obj, keys) => {
-      if (!keys.length || keys.some(k => FORBIDDEN_KEYS.has(k))) return;
-      if (CONFIG.strictRootKeys && FIXED_STRUCT_ROOTS.has(keys[0])) { notify('warn', `拦截删除固定容器或其字段: ${keys.join('.')}`); return; }
-      if (keys.length === 1 && keys[0] === '战斗') capturePreClearAllies();
-      if (keys.length === 1 && rootWhitelist.has(keys[0])) {
-        touchedPaths.add(keys[0]);
-        if (isPlainObj(obj[keys[0]])) obj[keys[0]] = {};
-        else if (Array.isArray(obj[keys[0]])) obj[keys[0]] = [];
+      if (!keys.length || keys.length > 3 || keys.some(k => !k || FORBIDDEN_KEYS.has(k))) return;
+      if (keys.length === 1) {
+        if (Object.prototype.hasOwnProperty.call(obj, keys[0])) {
+          touchedPaths.add(keys[0]);
+          delete obj[keys[0]];
+        }
         return;
       }
-      const resolved = getParentAndKey(obj, keys, true);
-      if (!resolved) return;
-      touchedPaths.add(resolved.resolvedKeys.join('.'));
-      delete resolved.parent[resolved.key];
+      let cur = obj;
+      for (let i = 0; i < keys.length - 1; i++) {
+        if (!isPlainObj(cur)) return;
+        cur = cur[keys[i]];
+      }
+      if (!isPlainObj(cur)) return;
+      const leafKey = keys[keys.length - 1];
+      if (Object.prototype.hasOwnProperty.call(cur, leafKey)) {
+        touchedPaths.add(keys.join('.'));
+        delete cur[leafKey];
+      }
     };
 
     const adjustNumber = (path, delta, sign) => {
       const keys = parsePath(path);
       const numDelta = Number(delta);
-      if (!keys.length || Number.isNaN(numDelta)) return;
-      const signedDelta = sign * numDelta;
-      const resolved = getParentAndKey(clone, keys, true, signedDelta > 0);
-      const effectiveKeys = resolved ? resolved.resolvedKeys : keys;
-      const curVal = getByPath(clone, effectiveKeys);
-      if (isPlainObj(curVal)) { notify('warn', `拦截对对象执行数值增减: ${effectiveKeys.join('.')}`); return; }
-      if (effectiveKeys.length === 2 && CONFIG.inventoryKeys.includes(effectiveKeys[0]) && (signedDelta < 0) && curVal === undefined) {
-        notify('warn', `拦截扣减未命中唯一道具: ${effectiveKeys.join('.')}`); return;
-      }
-      if (curVal !== undefined && curVal !== null && Number.isNaN(Number(curVal))) return;
-      if (effectiveKeys.length === 2 && effectiveKeys[0] === '主角' && effectiveKeys[1] === '生命值' && signedDelta < 0 && hasActiveAbsorption()) {
-        const dmgAmt = Math.abs(signedDelta);
-        notify('warn', `检测到 _.add/sub 直扣主角生命值(-${dmgAmt})，已自动转路由至 _.dmg(${dmgAmt})`);
-        api.dmg(dmgAmt, false);
+      if (!keys.length || keys.length > 3 || !Number.isFinite(numDelta)) return;
+      const curVal = getByPath(clone, keys);
+      if (isPlainObj(curVal)) {
+        notify('warn', `拦截对对象执行数值增减: ${keys.join('.')}`);
         return;
       }
-      setByPath(clone, effectiveKeys, (Number(curVal) || 0) + signedDelta);
+      if (curVal !== undefined && curVal !== null && Number.isNaN(Number(curVal))) return;
+      setByPath(clone, keys, (Number(curVal) || 0) + sign * numDelta);
     };
 
     const api = {
@@ -3152,53 +1728,10 @@
       clear: (path) => {
         const keys = parsePath(path);
         if (!keys.length) return;
-        if (CONFIG.strictRootKeys && FIXED_STRUCT_ROOTS.has(keys[0])) { notify('warn', `拦截清空固定容器: ${keys.join('.')}`); return; }
-        if (keys.length === 1 && keys[0] === '战斗') capturePreClearAllies();
         const curVal = getByPath(clone, keys);
         if (Array.isArray(curVal)) setByPath(clone, keys, []);
         else if (isPlainObj(curVal)) setByPath(clone, keys, {});
       },
-      dmg: (amount, bypassShield = false) => {
-        let remain = Math.max(0, Number(amount) || 0);
-        if (remain <= 0 || !isPlainObj(clone['主角'])) return;
-        const skipShield = bypassShield === true || bypassShield === 'true' || bypassShield === '真伤';
-        if (!skipShield && isPlainObj(clone['状态Buff'])) {
-          const consumeLayer = (matcherFn, isVehicle = false) => {
-            for (const [bk, bv] of Object.entries(clone['状态Buff'])) {
-              if (remain <= 0) break;
-              if (!matcherFn(bk, bv)) continue;
-              if (typeof bv === 'number') {
-                if (bv > remain) { clone['状态Buff'][bk] = bv - remain; remain = 0; }
-                else { remain -= bv; delete clone['状态Buff'][bk]; if (isVehicle) brokenVehicles.push(bk); }
-              } else {
-                const s = String(bv);
-                const parsedSh = parseShieldPoints(s);
-                const sh = parsedSh ? parsedSh.value : NaN;
-                if (!Number.isNaN(sh) && sh > 0) {
-                  if (sh > remain) { clone['状态Buff'][bk] = replaceShieldPoints(s, parsedSh, sh - remain); remain = 0; }
-                  else { remain -= sh; delete clone['状态Buff'][bk]; if (isVehicle) brokenVehicles.push(bk); }
-                }
-              }
-            }
-          };
-          consumeLayer(isOuterShieldBuff, false);
-          if (remain > 0) consumeLayer(isVehicleBuff, true);
-        }
-        if (remain > 0 && typeof clone['主角']['生命值'] === 'number') {
-          touchedPaths.add('主角.生命值');
-          clone['主角']['生命值'] = Math.max(0, clone['主角']['生命值'] - remain);
-        }
-      },
-      heal: (amount) => {
-        const amt = Math.max(0, Number(amount) || 0);
-        if (amt <= 0 || !isPlainObj(clone['主角']) || typeof clone['主角']['生命值'] !== 'number') return;
-        touchedPaths.add('主角.生命值');
-        const maxHp = clone['主角']['最大生命值'];
-        clone['主角']['生命值'] = (typeof maxHp === 'number' && Number.isFinite(maxHp))
-          ? Math.min(maxHp, clone['主角']['生命值'] + amt)
-          : (clone['主角']['生命值'] + amt);
-      },
-      rest: (mode = 'short', explicitRoll = null) => applyRestToStat(clone, mode, explicitRoll, seedKey, touchedPaths, restoredAllies),
       lore: (charName, eventText) => {
         const cn = String(charName || '').trim(), et = String(eventText || '').trim();
         if (cn && et) loreEvents.push({ name: cn, text: et });
@@ -3223,13 +1756,7 @@
     }
     if (skippedCount > 0) notify('warn', `有 ${skippedCount} 条变量指令格式异常或非白名单语句已安全跳过`);
     if (outMeta && typeof outMeta === 'object') outMeta.loreEvents = loreEvents;
-    if (brokenVehicles.length > 0 && isPlainObj(clone['主角'])) {
-      const hasEquipSlot = '当前武器' in clone['主角'] || '当前防具' in clone['主角'];
-      if (hasEquipSlot && !touchedPaths.has('主角.当前武器') && !touchedPaths.has('主角.当前防具')) {
-        notify('warn', `载具/形态「${brokenVehicles.join('、')}」已爆毁，请确认是否需换回肉身装备`);
-      }
-    }
-    return sanitizeData(clone, touchedPaths, baseData, positiveItemCores, preClearAllies, outMeta, restoredAllies);
+    return sanitizeData(clone, touchedPaths, baseData, outMeta);
   }
 
 /* ===== MODULE: 05-floor-pipeline.js ===== */
@@ -3275,7 +1802,7 @@
         const extracted0 = extractUpdateScript(msgs0[0].message);
         const time0 = extractTimeTag(msgs0[0].message);
         const charCards0 = extractCharCards(msgs0[0].message);
-        const meta0 = { loreEvents: [], levelUp: null };
+        const meta0 = { loreEvents: [] };
         const final0 = (extracted0 !== null || time0 !== null)
           ? applyUpdateScript(initData, extracted0?.script || '', 'L0', meta0, time0)
           : sanitizeData(deepClone(initData));
@@ -3312,7 +1839,7 @@
           await dispatchSaveCharCards(charCards0, 0, true);
         }
         if (hasLore0 && isSessionAlive(expectedToken)) {
-          const curTime0 = String(final0?.['环境']?.['时间'] || '').trim();
+          const curTime0 = String(final0?.['环境']?.['时间'] ?? final0?.['世界']?.['时间'] ?? '').trim();
           dispatchLoreEvents(meta0.loreEvents, curTime0, 0);
         }
         if ((hasChar0 || hasLore0) && !batchMode && CONFIG.autoWorldbookSync && isL0Frontier && isSessionAlive(expectedToken)) {
@@ -3471,7 +1998,7 @@
       if (!baseData) {
         if (extracted !== null && !batchMode && !warnedTagWithoutInit && !(await isChatPurgedAsync())) {
           warnedTagWithoutInit = true;
-          notify('info', '检测到变量指令但尚未启用状态账本，请点边缘「◈ 菜单」选择冒险/剧情模式');
+          notify('info', '检测到变量指令但尚未启用状态账本，请点边缘「◈ 菜单」初始化或绑定 [InitVar]');
         }
         return false;
       }
@@ -3479,12 +2006,12 @@
       const timeSync = extractTimeTag(msgObj.message);
       const charCards = extractCharCards(msgObj.message);
       if (extracted?.truncated) notify('warn', `第 ${msgId} 层 <UpdateVariable> 未闭合，已启用截断抢救模式`);
-      const updateMeta = { loreEvents: [], levelUp: null };
+      const updateMeta = { loreEvents: [] };
       const nextData = (extracted !== null || timeSync !== null)
         ? applyUpdateScript(baseData, extracted?.script || '', `L${msgId}_${msgObj.message.length}`, updateMeta, timeSync)
         : deepClone(baseData);
 
-      const turnDelta = computeTurnDelta(baseData, nextData, updateMeta.levelUp);
+      const turnDelta = computeTurnDelta(baseData, nextData);
       const curVars = (await getVariables({ type: 'message', message_id: msgId })) || {};
       if (!isSessionAlive(expectedToken)) return false;
       const nextVars = {
@@ -3519,14 +2046,14 @@
         if (!isSessionAlive(expectedToken)) return false;
         if (pruneSameFloor) dispatchPruneGhost(msgId, true);
       }
-      const prevFloorLoc = String(baseData?.['环境']?.['地点'] || '').trim() || null;
+      const prevFloorLoc = String(baseData?.['环境']?.['地点'] ?? baseData?.['世界']?.['地点'] ?? '').trim() || null;
       dispatchRecordStat(nextData, msgId, isFrontier, prevFloorLoc, batchMode);
 
       // 自动解析并归档本层 <character> 卡片（传入 floorId 防删楼幽灵，先入库再追加 _.lore 经历）
       const hasNewCharArchived = await dispatchSaveCharCards(charCards, msgId, true);
       if (!isSessionAlive(expectedToken)) return false;
       if (updateMeta.loreEvents.length > 0) {
-        const curTime = String(nextData?.['环境']?.['时间'] || '').trim();
+        const curTime = String(nextData?.['环境']?.['时间'] ?? nextData?.['世界']?.['时间'] ?? '').trim();
         dispatchLoreEvents(updateMeta.loreEvents, curTime, msgId);
       }
       if (outResult && typeof outResult === 'object') outResult.statData = nextData;
@@ -3610,8 +2137,7 @@
     floorList: [],
     originalData: null,
     draftData: null,
-    activeTab: '主角',
-    autoSanitizeOnSave: true,
+    activeTab: '',
     pendingFloorSwitch: null,
     _lastRenderKey: ''
   };
@@ -3916,16 +2442,12 @@
     const myToken = chatSessionToken;
     const draftSnap = deepClone(uiState.draftData);
     const origSnap = deepClone(uiState.originalData || {});
-    const autoSan = Boolean(uiState.autoSanitizeOnSave);
 
     return enqueueEngineTask(async () => {
       if (!isSessionAlive(myToken)) return;
       const diffs = computeDiffs(origSnap, draftSnap);
       const touched = new Set(diffs.map(d => d.path.join('.')));
-      const manualMeta = { levelUp: null };
-      const nextStat = autoSan
-        ? sanitizeData(deepClone(draftSnap), touched, origSnap, null, null, manualMeta, null, true)
-        : deepClone(draftSnap);
+      const nextStat = sanitizeData(deepClone(draftSnap), touched, origSnap, null, true);
       const curVars = (await getVariables({ type: 'message', message_id: floorId })) || {};
       if (!isSessionAlive(myToken)) return;
 
@@ -3935,21 +2457,11 @@
         const prevFast = await findLatestStatFast(floorId - 1);
         if (!isSessionAlive(myToken)) return;
         prevFloorStat = isPlainObj(prevFast?.statData) ? prevFast.statData : null;
-        prevFloorLoc = String(prevFloorStat?.['环境']?.['地点'] || '').trim() || null;
+        prevFloorLoc = String(prevFloorStat?.['环境']?.['地点'] ?? prevFloorStat?.['世界']?.['地点'] ?? '').trim() || null;
       }
 
-      let effectiveLevelUp = manualMeta.levelUp;
-      if (!effectiveLevelUp && prevFloorStat && isPlainObj(curVars.__mvu_turn_delta?.levelUp)) {
-        const prevRoleKey = findRoleLevelKey(prevFloorStat['主角']);
-        const nextRoleKey = findRoleLevelKey(nextStat['主角']);
-        const prevLvl = getLevelFromRole(prevRoleKey ? prevFloorStat['主角'][prevRoleKey] : '');
-        const nextLvl = getLevelFromRole(nextRoleKey ? nextStat['主角'][nextRoleKey] : '');
-        if (nextLvl > prevLvl && curVars.__mvu_turn_delta.levelUp.toLvl === nextLvl) {
-          effectiveLevelUp = curVars.__mvu_turn_delta.levelUp;
-        }
-      }
       const nextTurnDelta = (floorId > 0 && prevFloorStat)
-        ? computeTurnDelta(prevFloorStat, nextStat, effectiveLevelUp)
+        ? computeTurnDelta(prevFloorStat, nextStat)
         : null;
 
       const nextVars = { ...curVars, stat_data: nextStat, __mvu_floor_id: floorId };
@@ -4189,49 +2701,31 @@
   }
 
   function appendAddFieldCard(container, tabName, sectionObj) {
-    if (!isPlainObj(sectionObj) || FIXED_STRUCT_ROOTS.has(tabName)) return;
+    if (!isPlainObj(sectionObj)) return;
     const box = hostDoc.createElement('div');
     box.className = 'card addbox';
     const title = hostDoc.createElement('b');
     title.style.color = 'var(--gold-hi)';
-    title.textContent = tabName === '战斗' ? '＋ 新增参战单位' : `＋ 新增「${tabName}」条目`;
+    title.textContent = `＋ 新增「${tabName}」条目`;
     box.appendChild(title);
 
     const row1 = hostDoc.createElement('div');
     row1.className = 'row';
 
-    let sideSel = null;
-    if (tabName === '战斗') {
-      sideSel = hostDoc.createElement('select');
-      sideSel.className = 'sel compact';
-      ['敌方', '友方'].forEach(s => {
-        const o = hostDoc.createElement('option');
-        o.value = s; o.textContent = s;
-        sideSel.appendChild(o);
-      });
-      row1.appendChild(sideSel);
-    }
-
     const keyInp = hostDoc.createElement('input');
     keyInp.className = 'inp';
     keyInp.style.flex = '1';
-    keyInp.placeholder = tabName === '道具'
-      ? '道具名(简述≤12字)'
-      : (tabName === '战斗' ? '单位名称' : '条目名称（勿含英文 . [ ] 引号）');
+    keyInp.placeholder = '条目名称（勿含英文 . [ ] 引号）';
     row1.appendChild(keyInp);
 
-    const isInv = CONFIG.inventoryKeys.includes(tabName);
-    let typeSel = null;
-    if (!isInv && tabName !== '战斗') {
-      typeSel = hostDoc.createElement('select');
-      typeSel.className = 'sel compact';
-      [['str', '文本'], ['num', '数字']].forEach(([v, lbl]) => {
-        const o = hostDoc.createElement('option');
-        o.value = v; o.textContent = lbl;
-        typeSel.appendChild(o);
-      });
-      row1.appendChild(typeSel);
-    }
+    const typeSel = hostDoc.createElement('select');
+    typeSel.className = 'sel compact';
+    [['str', '文本'], ['num', '数字']].forEach(([v, lbl]) => {
+      const o = hostDoc.createElement('option');
+      o.value = v; o.textContent = lbl;
+      typeSel.appendChild(o);
+    });
+    row1.appendChild(typeSel);
     box.appendChild(row1);
 
     const row2 = hostDoc.createElement('div');
@@ -4239,25 +2733,11 @@
     const valInp = hostDoc.createElement('input');
     valInp.className = 'inp';
     valInp.style.flex = '1';
-    if (isInv) {
-      valInp.type = 'number';
-      valInp.value = '1';
-      valInp.placeholder = '数量';
-    } else if (tabName === '战斗') {
-      valInp.placeholder = 'HP:20/20 | AC:12 | 动作:攻击(命中+3|1d6+1|vsAC) | 状态:戒备';
-    } else if (tabName === '角色') {
-      valInp.placeholder = '友方 | 平民 | 好感:0 | 状态:在场';
-    } else if (tabName === '状态Buff') {
-      valInp.placeholder = '效果说明 + 标签，如 (负面)/(永久)/(护盾)';
-    } else {
-      valInp.placeholder = '条目内容';
-    }
-    if (typeSel) {
-      typeSel.addEventListener('change', () => {
-        valInp.type = typeSel.value === 'num' ? 'number' : 'text';
-        if (typeSel.value === 'num' && !valInp.value) valInp.value = '0';
-      });
-    }
+    valInp.placeholder = '条目内容';
+    typeSel.addEventListener('change', () => {
+      valInp.type = typeSel.value === 'num' ? 'number' : 'text';
+      if (typeSel.value === 'num' && !valInp.value) valInp.value = '0';
+    });
 
     const addBtn = hostDoc.createElement('button');
     addBtn.className = 'btn gold';
@@ -4269,15 +2749,7 @@
         notify('warn', '名称不能为空，且不可包含英文 . [ ] 引号或反斜杠');
         return;
       }
-      if (tabName === '战斗') {
-        const side = sideSel.value;
-        if (!isPlainObj(sectionObj[side])) sectionObj[side] = {};
-        sectionObj[side][k] = valInp.value.trim() || 'HP:10/10 | AC:10 | 状态:戒备';
-      } else if (isInv) {
-        const n = Number(valInp.value);
-        if (Number.isNaN(n) || n <= 0) { notify('warn', '道具数量须为大于 0 的数字'); return; }
-        sectionObj[k] = n;
-      } else if (typeSel && typeSel.value === 'num') {
+      if (typeSel.value === 'num') {
         const n = Number(valInp.value);
         if (Number.isNaN(n)) { notify('warn', '请输入有效数字'); return; }
         sectionObj[k] = n;
@@ -4355,8 +2827,8 @@
                   ? 'DSL 已关灯但未启用副API脚本，请启用副API或恢复单模'
                   : '请将 MVU 规则世界书绑定至当前角色卡')))));
       mkStep('①', '绑定规则世界书', wbStepOk, wbDesc);
-      mkStep('②', '启用状态账本', hasActiveState, hasActiveState ? '状态账本运行中' : '在下方点「⚔️ 冒险模式」或「📖 剧情模式」一键开局');
-      mkStep('③', '可选双模/外观', hasRender, hasRender ? (hasSubApi ? '渲染与副API已就绪，按需在「⚡ 副API」切双模' : '像素渲染已就绪，直接发消息即可开玩') : '未装像素渲染脚本（纯算术仍可正常运行）');
+      mkStep('②', '启用状态账本', hasActiveState, hasActiveState ? '状态账本运行中' : '在下方点「📦 初始化空账本」或在世界书配置 [InitVar]');
+      mkStep('③', '可选双模/外观', hasRender, hasRender ? (hasSubApi ? '渲染与副API已就绪，按需在「⚡ 副API」切双模' : '像素渲染已就绪，直接发消息即可使用') : '未装像素渲染脚本（核心状态引擎仍可正常运行）');
       qCard.append(qTitle, qList);
       body.appendChild(qCard);
     }
@@ -4378,7 +2850,7 @@
       it.innerHTML = `<div class="diag-top"><span>${escapeHtml(name)}</span><span class="${ok ? 'diag-ok' : 'diag-warn'}">${escapeHtml(ok ? okTxt : warnTxt)}</span></div><div class="sub-note">${escapeHtml(subTxt)}</div>`;
       diagGrid.appendChild(it);
     };
-    addDiag('实时状态账本', hasActiveState, '● 运行中', '○ 待启用', hasActiveState ? (lastInitVarSource ? `来源：${lastInitVarSource}` : '已读取当前对话状态') : '选择下方模式模板即可启用');
+    addDiag('实时状态账本', hasActiveState, '● 运行中', '○ 待启用', hasActiveState ? (lastInitVarSource ? `来源：${lastInitVarSource}` : '已读取当前对话状态') : '请绑定 [InitVar] 或点击下方初始化');
     if (!rs) {
       addDiag('规则世界书', false, '● 就绪', '○ 检测中', '正在只读检测当前对话绑定的 MVU 规则世界书…');
     } else if (rs.mode === 'no_api') {
@@ -4398,7 +2870,7 @@
     } else {
       addDiag('规则世界书', false, '● 就绪', '⚠ 开关不齐', `《${rs.sourceBook}》DSL 与单模尾锚开关不一致，请核对单/双模配置`);
     }
-    addDiag('像素渲染引擎', hasRender, '● 已连接', '○ 未启用', hasRender ? 'HD-2D 皮肤、剧场与状态栏就绪' : '纯视觉层，未启用不影响算术');
+    addDiag('像素渲染引擎', hasRender, '● 已连接', '○ 未启用', hasRender ? 'HD-2D 皮肤、剧场与状态栏就绪' : '纯视觉层，未启用不影响状态引擎');
     addDiag('地图与角色志', hasAtlas, '● 已连接', '○ 未启用', hasAtlas ? '探索地图与世界书归档就绪' : '启用后自动绘地图与归档人物');
     addDiag('酒馆助手接口', hasWbApi, '● 正常', '○ 受限', hasWbApi ? '支持读写对话专属世界书' : '未检测到世界书读写接口');
     statusCard.appendChild(diagGrid);
@@ -4429,7 +2901,7 @@
             await loadFloorIntoEditor(id, { silentInConsole: true });
             if (isSessionAlive(myToken)) notify('success', `已刷新第 ${id} 楼状态`);
           } else if (initVarMissingForChat && !lastInitVarSource) {
-            notify('warn', '本对话尚未启用状态账本，请先在下方点击「⚔️ 冒险模式」或「📖 剧情模式」启用');
+            notify('warn', '本对话尚未启用状态账本，请先在下方初始化空账本或绑定 [InitVar]');
           }
         } else {
           notify('warn', '当前对话暂无可刷新的楼层');
@@ -4508,52 +2980,28 @@
     modeZone.className = 'act-zone mode-zone';
     const modeLbl = hostDoc.createElement('div');
     modeLbl.className = 'act-zone-lbl';
-    modeLbl.textContent = hasActiveState ? '📦 开局档案切换（低频 · 覆写需二次确认）' : '📦 选择模式一键初始化状态账本';
+    modeLbl.textContent = hasActiveState ? '📦 初始档案重置（低频 · 覆写需二次确认）' : '📦 初始化空白状态账本';
     const actNote = hostDoc.createElement('div');
     actNote.className = 'sub-note';
     actNote.textContent = hasActiveState
-      ? '切换模式将覆写本对话初始档案并重算后续楼层（需二次确认）。切至剧情模式后，建议同步在世界书关闭战斗三件组（GM/DSL/伤害骰池）；旧楼正文战报卡片属历史记录不会被抹除。'
-      : '本对话尚未启用状态账本，选择「冒险模式」或「剧情模式」即可一键初始化。';
+      ? '写入空白 [InitVar] 将覆写本对话初始档案并重算后续楼层（需二次确认）。'
+      : '本对话尚未启用状态账本，可写入空白 [InitVar] 启用通用状态记录，或由角色卡世界书提供自定义 [InitVar]。';
     const modeRow = hostDoc.createElement('div');
     modeRow.className = 'row';
 
-    const bInitStd = hostDoc.createElement('button');
-    bInitStd.className = 'btn';
-    bInitStd.type = 'button';
-    bInitStd.textContent = '⚔️ 冒险模式';
-    bindTwoStepAction(bInitStd, '⚔️ 冒险模式', '⚠ 确认覆写冒险模式？', () => runModeInstall(bInitStd, STANDARD_INIT_TEMPLATE, '冒险模式'), () => hasActiveState);
-
-    const bInitLight = hostDoc.createElement('button');
-    bInitLight.className = 'btn';
-    bInitLight.type = 'button';
-    bInitLight.textContent = '📖 剧情模式';
-    bindTwoStepAction(bInitLight, '📖 剧情模式', '⚠ 确认覆写剧情模式？', () => runModeInstall(bInitLight, LIGHT_INIT_TEMPLATE, '剧情模式'), () => hasActiveState);
-    modeRow.append(bInitStd, bInitLight);
-
-    for (const [, tpl] of customInitTemplates.entries()) {
-      const bc = hostDoc.createElement('button');
-      bc.className = 'btn';
-      bc.type = 'button';
-      bc.textContent = `📦 ${tpl.label}`;
-      bindTwoStepAction(bc, `📦 ${tpl.label}`, `⚠ 确认覆写「${tpl.label}」？`, () => runModeInstall(bc, tpl.template, tpl.label), () => hasActiveState);
-      modeRow.appendChild(bc);
-    }
+    const bInitEmpty = hostDoc.createElement('button');
+    bInitEmpty.className = 'btn';
+    bInitEmpty.type = 'button';
+    bInitEmpty.textContent = '📦 初始化空账本';
+    bindTwoStepAction(bInitEmpty, '📦 初始化空账本', '⚠ 确认覆写为空账本？', () => runModeInstall(bInitEmpty, {}, '空状态账本'), () => hasActiveState);
+    modeRow.appendChild(bInitEmpty);
     modeZone.append(modeLbl, actNote, modeRow);
     statusCard.appendChild(modeZone);
 
-    const chatPackLocked = isChatRulePackLocked();
-    if (activeChatOverrideKeys.size > 0 || chatPackLocked) {
+    if (activeChatOverrideKeys.size > 0) {
       const ovNote = hostDoc.createElement('div');
       ovNote.style.cssText = 'font-size:11px;color:var(--cyan);';
-      if (chatPackLocked && activeChatOverrideKeys.size > 0) {
-        const rpDiagTop = getRulePackDiagnostics();
-        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定规则包「${rpDiagTop.activeLabel || rpDiagTop.activeId}」及 ${activeChatOverrideKeys.size} 项专属规则（仅本对话生效）`;
-      } else if (chatPackLocked) {
-        const rpDiagTop = getRulePackDiagnostics();
-        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定规则包「${rpDiagTop.activeLabel || rpDiagTop.activeId}」（仅本对话生效）`;
-      } else {
-        ovNote.textContent = `🔒 当前角色卡已通过 [InitVar] 锁定 ${activeChatOverrideKeys.size} 项专属规则（仅本对话生效）`;
-      }
+      ovNote.textContent = `🔒 当前对话已通过 [InitVar] 锁定 ${activeChatOverrideKeys.size} 项专属配置（仅本对话生效）`;
       statusCard.appendChild(ovNote);
     }
     const ctxLenCheck = getSTContext();
@@ -4624,7 +3072,7 @@
         onClick: () => { uiState.mainMode = 'editor'; renderModal(); }
       },
       {
-        k: '⚙️ 总控（当前）', v: '部件自检、开局模板、算术托管与机制百科',
+        k: '⚙️ 总控（当前）', v: '部件自检、通用配置与机制百科',
         here: true
       }
     ];
@@ -4654,7 +3102,7 @@
       tb.textContent = CONFIG[key] ? '● 开启' : '○ 关闭';
       if (locked) {
         tb.disabled = true;
-        tb.title = '由当前角色卡专属设定锁定';
+        tb.title = '由当前对话专属设定锁定';
       } else {
         tb.addEventListener('click', () => {
           const nextVal = !CONFIG[key];
@@ -4684,7 +3132,7 @@
       if (locked) {
         inp.disabled = true;
         inp.style.opacity = '0.58';
-        inp.title = '由当前角色卡专属设定锁定';
+        inp.title = '由当前对话专属设定锁定';
       } else {
         inp.addEventListener('change', () => {
           let v = Math.max(minVal, Math.min(maxVal, Math.floor(Number(inp.value) || 0)));
@@ -4698,26 +3146,6 @@
       }
       row.append(info, inp);
       box.appendChild(row);
-    };
-
-    const appendCoreText = (box, key, lbl, placeholder) => {
-      const locked = activeChatOverrideKeys.has(key);
-      const wrap = hostDoc.createElement('div'); wrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;padding:4px 0;';
-      const sp = hostDoc.createElement('span'); sp.className = 'opt-lbl'; sp.style.fontSize = '11px';
-      sp.textContent = locked ? `${lbl} 🔒本卡锁定` : lbl;
-      const inp = hostDoc.createElement('input'); inp.className = 'inp'; inp.placeholder = placeholder;
-      inp.value = String(CONFIG[key] || '');
-      if (locked) {
-        inp.disabled = true;
-        inp.style.opacity = '0.58';
-        inp.title = '由当前角色卡专属设定锁定';
-      } else {
-        inp.addEventListener('change', () => {
-          if (setUserPref(key, inp.value.trim())) notify('success', '已保存升级奖励配置');
-        });
-      }
-      wrap.append(sp, inp);
-      box.appendChild(wrap);
     };
 
     const appendHubModule = ({ title, pillsBuilder, guideSummary, guideHtml, guideOpen = false, ctrlSummary, ctrlOpen = false, buildCtrl }) => {
@@ -4771,25 +3199,24 @@
       body.appendChild(mod);
     };
 
-    /* ---- 模块 01：剧场底座、缓存机制与真随机骰池 ---- */
+    /* ---- 模块 01：通用状态底座与缓存机制 ---- */
     appendHubModule({
-      title: '01 · 运行架构、缓存提速与真随机骰池',
+      title: '01 · 运行架构与通用账本机制',
       pillsBuilder: () => [
         { text: CONFIG.silentOnNonMvu ? '静默待机:开' : '静默待机:关', cls: CONFIG.silentOnNonMvu ? 'ok' : '' },
         { text: CONFIG.debugToast ? '纠错提示:开' : '纠错提示:静默', cls: CONFIG.debugToast ? 'warn' : '' }
       ],
-      guideSummary: '📖 机制说明 · 记账分离、五组件分工、前缀缓存与「存在即启用」',
+      guideSummary: '📖 机制说明 · 记账分离、组件分工与前缀缓存',
       guideHtml: `
-        <p class="guide-p"><b>① 上下文边界与记账分离</b><br>大模型每次响应仅能读取有限字数的<span class="guide-hl">上下文（Token）</span>。长篇对话后，早期数值与背包易滑出视野。MVU 将叙事与记账彻底解耦：AI 在文末输出极简变量指令，由核心引擎通过真实算术落盘，并在下轮请求前将最新账本直接锚定至模型视野最前沿。</p>
+        <p class="guide-p"><b>① 上下文边界与记账分离</b><br>大模型每次响应仅能读取有限字数的<span class="guide-hl">上下文（Token）</span>。长篇对话后，早期状态易滑出视野。MVU 将叙事与记账解耦：AI 在文末输出极简变量指令，由核心引擎落盘，并在下轮请求前将最新状态 JSON 锚定至模型视野最前沿。</p>
         <div class="guide-kv">
-          <span class="guide-k">预设 Preset</span><span class="guide-v">定义导演视角、分镜语法与叙事审美观（默认配套 Dramatron）。</span>
+          <span class="guide-k">预设 Preset</span><span class="guide-v">定义导演视角、分镜语法与叙事审美观。</span>
           <span class="guide-k">角色卡 Card</span><span class="guide-v">承载舞台背景、核心人设与开场切入点。</span>
           <span class="guide-k">世界书 Lore</span><span class="guide-v">规则法典与按需召回的辞典；静态规则前置，动态档案按词触发。</span>
           <span class="guide-k">正则 Regex</span><span class="guide-v">兼顾前端槽位美化与上下文去噪，屏蔽历史冗余代码。</span>
-          <span class="guide-k">四件脚本</span><span class="guide-v"><b>核心引擎</b>司职算术与存档，<b>像素渲染</b>司职只读视觉，<b>地图角色志</b>司职地标与人物归档，可选 <b>副 API 编译</b> 实现双模后台记账。</span>
+          <span class="guide-k">四件脚本</span><span class="guide-v"><b>核心引擎</b>司职通用状态存档与时间线回溯，<b>像素渲染</b>司职只读视觉，<b>地图角色志</b>司职地标与人物归档，可选 <b>副 API 编译</b> 实现双模后台记账。</span>
         </div>
-        <div class="guide-box"><b>② 两个核心工程设计：</b><br>• <b>提示词缓存（Prompt Cache）</b>：前半段完全不变的静态规则可命中大模型前缀缓存，显著降低费用并缩短首字延迟；每轮必变的实时账本与骰池仅锚定在最末尾（深度 0），避免破坏缓存命中。<br>• <b>前置真随机骰池</b>：大模型天然倾向生成“顺眼数字”。由酒馆在发送请求前预先掷出真随机骰池，AI 严格按序号领用，确保检定客观公正。</div>
-        <div class="guide-box"><b>③ 万用适配原则——「存在即启用」</b><br>无需改动脚本即可适配奇幻、克苏鲁、修仙、末世或都市题材：账本中存在哪些字段，界面与规则即自动启用对应机制。例如在「主角」下成对写入 <b>理智值(底线)</b> 与 <b>最大理智值</b>，归零即自动触发崩溃失控；在状态源码中新增开放顶层分类（如「势力声望」），状态栏将自动生成对应页签。</div>
+        <div class="guide-box"><b>② 提示词缓存与通用账本：</b><br>核心引擎不绑定任何特定题材字段，支持任意 1~2 层键值结构（<code>组.键</code> / <code>组.项.字段</code>）读写与扩展命令注册。</div>
       `,
       ctrlSummary: '🎛️ 快捷调节 · 非状态卡隐身待机与调试提示',
       buildCtrl(box, refreshPills) {
@@ -4800,83 +3227,6 @@
         bEd.addEventListener('click', () => { uiState.mainMode = 'editor'; renderModal(); });
         row.appendChild(bEd);
         box.appendChild(row);
-      }
-    });
-
-    /* ---- 模块 02：算术夺权、规则托管与成长结算 ---- */
-    const ARITH_KEYS = ['autoLevelUp', 'autoCombatClose', 'autoSwarmState', 'autoCalcAC', 'autoCalcDC', 'autoCalcConHp'];
-    appendHubModule({
-      title: '02 · 数值托管、战斗裁判与升级成长',
-      pillsBuilder: () => {
-        const onCnt = ARITH_KEYS.filter(k => Boolean(CONFIG[k])).length;
-        return [
-          { text: `托管 ${onCnt}/${ARITH_KEYS.length}`, cls: onCnt === ARITH_KEYS.length ? 'ok' : 'warn' },
-          { text: CONFIG.protagonistMinHP > 0 ? `保底HP:${CONFIG.protagonistMinHP}` : '允许重伤归零', cls: CONFIG.protagonistMinHP > 0 ? 'cyan' : '' }
-        ];
-      },
-      guideSummary: '📖 机制说明 · 算术夺权原理、常见缩写 (HP/AC/DC/PB) 与六类尾标',
-      guideHtml: `
-        <p class="guide-p"><b>① 算术夺权原则</b><br>让模型专注剧情演绎与极简意图声明，将全部易出错的衍生计算收归程序托管：受击自动按 <span class="guide-hl">(护盾) → (载具) → 生命值</span> 逐层结算；穿脱防具与护甲 Buff 自动重算 AC；体质与等级变动自动联动生命上限与抵抗 DC；敌方全灭自动清盘并回写友方血量。</p>
-        <div class="guide-kv">
-          <span class="guide-k">HP / MP</span><span class="guide-v">生命值与精力/法力。下方可设保底生命值：<b>0</b> 允许归零重伤脱战，<b>1</b> 即开启锁血保底。</span>
-          <span class="guide-k">AC / DC</span><span class="guide-v"><b>AC</b> 为受击防御阈值；<b>DC</b> 为异常与控制抵抗难度（公式 <code>8 + PB + max(感调, 体调)</code>）。</span>
-          <span class="guide-k">PB / 优劣势</span><span class="guide-v"><b>PB</b> 为随等级成长的熟练加值；<b>优劣势</b>恒定 ±3、同存抵消，自然 20 大成功、自然 1 大失败。</span>
-          <span class="guide-k">六类尾标</span><span class="guide-v"><b>(护盾)</b> 外层吸伤 · <b>(载具)</b> 外甲耐久 · <b>(战时)</b> 脱战即清 · <b>(负面)</b> 长休可清 · <b>(永久)</b> 常驻不消 · <b>(底线)</b> 归零强制失控退场。</span>
-        </div>
-      `,
-      ctrlSummary: '🎛️ 快捷调节 · 题材规则包、6 项自动结算开关、锁血保底与升级奖励',
-      buildCtrl(box, refreshPills) {
-        const rpDiag = getRulePackDiagnostics();
-        const rpRow = hostDoc.createElement('div'); rpRow.className = 'opt-row';
-        const rpInfo = hostDoc.createElement('div'); rpInfo.className = 'opt-info';
-        const rpLbl = hostDoc.createElement('span'); rpLbl.className = 'opt-lbl';
-        rpLbl.textContent = rpDiag.chatLocked ? '题材规则包 🔒本卡锁定' : '题材规则包';
-        const rpSub = hostDoc.createElement('span'); rpSub.className = 'opt-sub';
-        let rpSubText = `当前：${rpDiag.activeLabel || rpDiag.activeId} (${rpDiag.activeId}${rpDiag.activeVersion ? ' · v' + rpDiag.activeVersion : ''})`;
-        if (rpDiag.chatRequestedId && !rpDiag.chatLocked) {
-          rpSubText += ` · 本卡请求「${rpDiag.chatRequestedId}」未注册，已回退`;
-        }
-        rpSub.textContent = rpSubText;
-        rpInfo.append(rpLbl, rpSub);
-        const rpSel = hostDoc.createElement('select');
-        rpSel.className = 'inp';
-        rpSel.setAttribute('data-mvu-role', 'rulepack-select');
-        rpSel.style.cssText = 'width:auto;max-width:190px;flex-shrink:0;';
-        for (const p of listRulePacks()) {
-          const opt = hostDoc.createElement('option');
-          opt.value = p.id;
-          opt.textContent = `${p.label || p.id} (${p.id})`;
-          if (p.id === rpDiag.activeId) opt.selected = true;
-          rpSel.appendChild(opt);
-        }
-        rpSel.value = rpDiag.activeId;
-        if (rpDiag.chatLocked) {
-          rpSel.disabled = true;
-          rpSel.title = '由当前角色卡专属设定锁定';
-        } else {
-          rpSel.addEventListener('change', () => {
-            const nextId = rpSel.value;
-            if (setActiveRulePack(nextId)) {
-              const cur = getActiveRulePack();
-              notify('success', `已切换题材规则包：${cur?.label || nextId}`);
-              updateFabBadge();
-              renderModal();
-            } else {
-              rpSel.value = getRulePackDiagnostics().activeId;
-            }
-          });
-        }
-        rpRow.append(rpInfo, rpSel);
-        box.appendChild(rpRow);
-        appendCoreToggle(box, 'autoLevelUp', '经验达标自动升级', '经验满自动升级、增长血蓝上限并按下方配置发放成长道具', refreshPills);
-        appendCoreToggle(box, 'autoCombatClose', '敌方清零自动结束战斗', '所有敌方 HP 归零后自动清空战场、清除战时 Buff 并回写友方血量', refreshPills);
-        appendCoreToggle(box, 'autoSwarmState', '敌群半血自动切换「崩溃」', '集群敌人生命值降至 50% 及以下时自动解除围攻加成', refreshPills);
-        appendCoreToggle(box, 'autoCalcAC', '装备与 Buff 自动重算护甲 (AC)', '穿脱防具或增减自身 AC 词条时自动接管护甲计算', refreshPills);
-        appendCoreToggle(box, 'autoCalcDC', '属性变动自动重算抵抗 (DC)', '感知、体质或熟练加值变化时自动更新异常抵抗难度', refreshPills);
-        appendCoreToggle(box, 'autoCalcConHp', '体质变动自动联动生命上限', '体质调整值升降时按当前等级自动增减最大生命值', refreshPills);
-        appendCoreNum(box, 'protagonistMinHP', '主角保底生命值（锁血保护）', '默认 0（允许归零触发重伤/退场）；设为 1 则开启不死保底', 0, 999, refreshPills);
-        appendCoreText(box, 'levelUpSkillItem', '每次升级发放道具（留空=不发放）', '例：【精良】技能领悟卷轴(领悟或强化1技能)');
-        appendCoreText(box, 'levelUpStatItem', '每升 2 级发放道具（留空=不发放）', '例：【稀有】属性潜能结晶(任意属性+1)');
       }
     });
 
@@ -5107,9 +3457,8 @@
         <div class="guide-box warn"><b>② 「清理历史变量」的意义与代价：</b>引擎默认在每一楼保存完整状态快照以支持任意回档。仅当超长剧目（超过 200 楼）导致移动端加载迟滞时，再考虑将保留楼数设为 <b>30～50</b> 释放存档体积。代价是已被清理的早期楼层<b>不可再编辑重算或回档退回</b>（当前最新状态、地图与世界书均不受影响）。日常建议保持 <b>0（全部保留）</b>。</div>
         <p class="guide-p"><b>③ 常见排障速查</b></p>
         <ul class="guide-list">
-          <li><b>新对话未显示状态栏</b>：于顶部即时操作区选择「⚔️ 冒险模式」或「📖 剧情模式」一键初始化。</li>
+          <li><b>新对话未显示状态栏</b>：于顶部即时操作区点击「📦 初始化空账本」或绑定带 <code>[InitVar]</code> 的世界书。</li>
           <li><b>卡片未更新或停留在“更新中”</b>：点击下方「🔄 刷新最新楼层状态」；若仅视觉未刷新，点击「↻ 刷新页面渲染」。</li>
-          <li><b>纯日常 / 恋爱 / 悬疑题材不希望触发战斗</b>：启用「📖 剧情模式」，并在世界书中关闭带 <b>「战斗」</b> 字样的三件组条目（UID 2/5/8，即 GM/DSL/伤害骰池）以节省 Token。</li>
         </ul>
       `,
       ctrlSummary: '🎛️ 快捷调节 · 历史快照保留楼数与状态急救刷新',
@@ -5137,7 +3486,7 @@
                 await loadFloorIntoEditor(id, { silentInConsole: true });
                 if (isSessionAlive(myToken)) notify('success', `已刷新第 ${id} 楼状态`);
               } else if (initVarMissingForChat && !lastInitVarSource) {
-                notify('warn', '本对话尚未启用状态账本，请先于顶部点击「⚔️ 冒险模式」或「📖 剧情模式」启用');
+                notify('warn', '本对话尚未启用状态账本，请先于顶部初始化空账本或绑定 [InitVar]');
               }
             } else {
               notify('warn', '当前对话暂无可刷新的楼层');
@@ -5233,7 +3582,7 @@
     const hdr = hostDoc.createElement('div'); hdr.className = 'hdr';
     const hdrLeft = hostDoc.createElement('div'); hdrLeft.className = 'row';
     const titleSpan = hostDoc.createElement('span');
-    titleSpan.textContent = '◈ 冒险中枢';
+    titleSpan.textContent = '◈ 状态中枢';
     hdrLeft.appendChild(titleSpan);
 
     // 楼层切换下拉框（仅状态编辑页展示）
@@ -5346,19 +3695,12 @@
     const body = hostDoc.createElement('div'); body.className = 'body';
     const runModeInstall = async (btnEl, tplObj, label) => {
       const prevTxt = btnEl.textContent;
-      const wasInCombat = isPlainObj(uiState.originalData?.['战斗']) && Object.keys(uiState.originalData['战斗']).length > 0;
-      const isNonCombatTpl = isPlainObj(tplObj) && !('战斗' in tplObj);
       btnEl.disabled = true;
       btnEl.textContent = '启用中…';
       try {
         const r = await installInitVarToWorldbook(true, tplObj);
         notify(r.status === 'error' ? 'error' : 'success', r.status === 'error' ? r.message : `已启用「${label}」${r.cascaded > 0 ? `，已同步重算后续 ${r.cascaded} 楼` : '，状态账本已就绪'}`);
         if (r.status !== 'error') {
-          if (isNonCombatTpl) {
-            notify('info', (wasInCombat || r.cascaded > 0)
-              ? '历史楼层已生成的战报卡片会保留；如需彻底停用战斗规则，请同步在世界书关闭战斗三件组（GM/DSL/伤害骰池）'
-              : '纯剧情游玩建议同步在世界书关闭战斗三件组（GM/DSL/伤害骰池），既防误入战斗又省上下文');
-          }
           uiState.mainMode = 'editor';
           const targetFid = (typeof r.finalFloorId === 'number' && r.finalFloorId >= 0)
             ? r.finalFloorId
@@ -5383,21 +3725,10 @@
       emTitle.textContent = '◈ 本对话尚未启用实时状态账本';
       const emTxt = hostDoc.createElement('div');
       emTxt.className = 'guide-hero-sub';
-      emTxt.textContent = '启用后，引擎将在每轮自动维护生命、资源、行囊、任务与人物关系，并在上下文前沿锚定实时档案。选择下方模式即可启程：';
+      emTxt.textContent = '启用后，引擎将在每轮自动维护通用键值状态与楼层快照，并在上下文前沿锚定实时 JSON。';
       const emRow = hostDoc.createElement('div'); emRow.className = 'row'; emRow.style.marginTop = '4px';
-      const qStd = hostDoc.createElement('button'); qStd.className = 'btn gold'; qStd.type = 'button'; qStd.textContent = '⚔️ 启用冒险模式（战斗与成长）';
-      qStd.addEventListener('click', () => runModeInstall(qStd, STANDARD_INIT_TEMPLATE, '冒险模式'));
-      const qLight = hostDoc.createElement('button'); qLight.className = 'btn cyan'; qLight.type = 'button'; qLight.textContent = '📖 启用剧情模式（轻量状态）';
-      qLight.addEventListener('click', () => runModeInstall(qLight, LIGHT_INIT_TEMPLATE, '剧情模式'));
-      emRow.append(qStd, qLight);
-      for (const [, tpl] of customInitTemplates.entries()) {
-        const bc = hostDoc.createElement('button');
-        bc.className = 'btn';
-        bc.type = 'button';
-        bc.textContent = `📦 启用「${tpl.label}」`;
-        bc.addEventListener('click', () => runModeInstall(bc, tpl.template, tpl.label));
-        emRow.appendChild(bc);
-      }
+      const qInit = hostDoc.createElement('button'); qInit.className = 'btn gold'; qInit.type = 'button'; qInit.textContent = '📦 初始化空状态账本';
+      qInit.addEventListener('click', () => runModeInstall(qInit, {}, '空状态账本'));
       const qConsole = hostDoc.createElement('button'); qConsole.className = 'btn'; qConsole.type = 'button'; qConsole.textContent = '⚙️ 进入总控与机制说明';
       qConsole.addEventListener('click', () => {
         uiState.mainMode = 'console';
@@ -5410,7 +3741,7 @@
           }
         }).catch(() => {});
       });
-      emRow.appendChild(qConsole);
+      emRow.append(qInit, qConsole);
       em.append(emTitle, emTxt, emRow);
       body.appendChild(em);
     } else {
@@ -5485,7 +3816,7 @@
         body.append(ta, ap);
       } else {
         const sec = uiState.draftData[uiState.activeTab];
-        const allowDel = !FIXED_STRUCT_ROOTS.has(uiState.activeTab);
+        const allowDel = true;
         if (isPlainObj(sec)) {
           const keys = Object.keys(sec);
           if (!keys.length) {
@@ -5566,18 +3897,7 @@
         if (rc.isConnected) { rc.disabled = false; rc.textContent = '↻ 刷新此楼状态'; }
       }
     });
-    const sanBtn = hostDoc.createElement('button');
-    sanBtn.className = `btn${uiState.autoSanitizeOnSave ? ' cyan' : ''}`;
-    sanBtn.type = 'button';
-    sanBtn.textContent = uiState.autoSanitizeOnSave ? '⚙ 联动护甲/升级:开' : '⚙ 联动护甲/升级:关';
-    sanBtn.title = '开启时保存会自动联动护甲和升级（保留手动改的数值）；关闭时完全按当前输入保存';
-    sanBtn.addEventListener('click', () => {
-      uiState.autoSanitizeOnSave = !uiState.autoSanitizeOnSave;
-      sanBtn.className = `btn${uiState.autoSanitizeOnSave ? ' cyan' : ''}`;
-      sanBtn.textContent = uiState.autoSanitizeOnSave ? '⚙ 联动护甲/升级:开' : '⚙ 联动护甲/升级:关';
-      notify('info', `保存时联动护甲/升级：已${uiState.autoSanitizeOnSave ? '开启' : '关闭'}`);
-    });
-    foot.append(sv, sanBtn, rc); dlg.appendChild(foot);
+    foot.append(sv, rc); dlg.appendChild(foot);
   }
 
   async function openModal(mode = 'editor') {
@@ -5629,8 +3949,8 @@
     }
     while (cleanupListeners.length) { try { cleanupListeners.pop()(); } catch (_) {} }
     try { rootHostEl?.remove(); } catch (_) {}
-    coreListeners.clear(); customCommands.clear(); customSanitizers.clear(); customInitTemplates.clear(); customTerminalActions.clear(); customBackupKeys.clear();
-    customRosterProvider = null; customLevelUpHandler = null; EXP_THRESHOLDS = DEFAULT_EXP_THRESHOLDS.map(r => ({ ...r }));
+    coreListeners.clear(); customCommands.clear(); customSanitizers.clear(); customTerminalActions.clear(); customBackupKeys.clear();
+    customRosterProvider = null;
     lastFabClampW = 0; lastFabClampH = 0;
     rootHostEl = null; shadowRoot = null; fabEl = null; backdropEl = null;
   }
@@ -6203,84 +4523,21 @@
 
   function buildViewModel(statData, turnDelta = null) {
     if (!isPlainObj(statData)) return null;
-    const p = isPlainObj(statData['主角']) ? statData['主角'] : {};
-    const a = isPlainObj(statData['属性']) ? statData['属性'] : {};
-    const env = isPlainObj(statData['环境']) ? statData['环境'] : {};
-    const buff = isPlainObj(statData['状态Buff']) ? statData['状态Buff'] : {};
-    const combat = isPlainObj(statData['战斗']) ? statData['战斗'] : {};
-    const npcs = isPlainObj(statData['角色']) ? statData['角色'] : {};
-    const inWar = Object.keys(combat).length > 0;
-
-    const vmRoleKey = findRoleLevelKey(p);
-    const lvl = getLevelFromRole(vmRoleKey ? p[vmRoleKey] : '');
-    const exp = Number(p['经验值']) || 0;
-    const curRow = EXP_THRESHOLDS.find(r => r.lvl === lvl) || EXP_THRESHOLDS[0];
-    const nextRow = EXP_THRESHOLDS.find(r => r.lvl === lvl + 1);
-    const expPct = !nextRow ? 100 : Math.max(0, Math.min(100, Math.round(((exp - curRow.exp) / Math.max(1, nextRow.exp - curRow.exp)) * 100)));
-    const parseFiniteNum = (raw, fallback) => {
-      if (raw === undefined || raw === null || raw === '') return fallback;
-      const n = Number(raw);
-      return Number.isFinite(n) ? n : fallback;
-    };
-    const vmPbMatch = CONFIG.autoSyncPB ? String((vmRoleKey ? p[vmRoleKey] : '') || '').match(RE_PB) : null;
-    const pb = '熟练加值' in p
-      ? parseFiniteNum(p['熟练加值'], CONFIG.autoSyncPB ? curRow.pb : 0)
-      : (vmPbMatch ? parseFiniteNum(vmPbMatch[1], 0) : 0);
-    const calcM = (v) => Math.floor((parseFiniteNum(v, 10) - 10) / 2);
-    const mods = {
-      STR: calcM(a['力量STR'] ?? a['力量']), DEX: calcM(a['敏捷DEX'] ?? a['敏捷']),
-      CON: calcM(a['体质CON'] ?? a['体质']), INT: calcM(a['智力INT'] ?? a['智力']),
-      WIS: calcM(a['感知WIS'] ?? a['感知']), CHA: calcM(a['魅力CHA'] ?? a['魅力'])
-    };
-    const ac = parseFiniteNum(p['护甲等级AC'] ?? p['AC'], 10);
-    const dc = parseFiniteNum(p['异常DC'], 8 + pb + Math.max(mods.WIS, mods.CON));
-
-    let shieldTotal = 0, hasShieldNum = false, hasShieldAny = false, hasDebuff = false;
-    for (const [k, v] of Object.entries(buff)) {
-      if (isOuterShieldBuff(k, v) || isVehicleBuff(k, v)) {
-        hasShieldAny = true;
-        const parsedSh = parseShieldPoints(String(v || ''));
-        if (parsedSh && !Number.isNaN(parsedSh.value)) { shieldTotal += parsedSh.value; hasShieldNum = true; }
-      }
-      if (isDebuffAlert(k, v)) hasDebuff = true;
-    }
-
-    const STANDARD_ROOTS = new Set(['环境', '主角', '属性', '状态Buff', '战斗', '技能', '道具', '任务', '角色']);
-    const customRoots = Object.keys(statData).filter(k => !STANDARD_ROOTS.has(k) && isPlainObj(statData[k]));
+    const env = isPlainObj(statData['环境']) ? statData['环境'] : (isPlainObj(statData['世界']) ? statData['世界'] : {});
+    const time = String(env['时间'] || '');
+    const loc = String(env['地点'] || '');
+    const locSummary = String(env['地点简记'] || env['场景简记'] || '');
+    const objective = String(env['当前目标'] || '');
+    const roots = Object.keys(statData).filter(k => isPlainObj(statData[k]));
 
     return {
       raw: statData,
-      inWar,
-      atmosphere: detectAtmosphereCore(String(env['时间'] || ''), inWar),
-      lvl, pb, ac, dc, mods, exp,
-      nextExp: nextRow ? nextRow.exp : 'MAX',
-      expPct,
-      shield: hasShieldAny ? (hasShieldNum ? String(shieldTotal) : 'ON') : null,
-      hasDebuff,
-      extraMeters: getExtraVitalMeters(p),
-      alliesCount: Object.values(npcs).filter(v => isAllyCamp(v)).length,
-      time: String(env['时间'] || ''),
-      loc: String(env['地点'] || '未知区域'),
-      locSummary: String(env['地点简记'] || env['场景简记'] || ''),
-      objective: String(env['当前目标'] || ''),
-      customRoots,
-      features: {
-        hasHp: typeof p['生命值'] === 'number' || typeof p['最大生命值'] === 'number',
-        hasMp: typeof p['精力或法力'] === 'number' || typeof p['最大精力或法力'] === 'number',
-        hasAc: '护甲等级AC' in p || 'AC' in p,
-        hasDc: '异常DC' in p,
-        hasExp: typeof p['经验值'] === 'number',
-        hasGold: typeof p['金钱'] === 'number',
-        hasAttrs: isPlainObj(statData['属性']) && Object.keys(statData['属性']).length > 0,
-        hasCombat: '战斗' in statData,
-        hasSkills: '技能' in statData,
-        hasBag: '道具' in statData,
-        hasBuffs: '状态Buff' in statData,
-        hasQuests: '任务' in statData,
-        hasRoles: '角色' in statData,
-        hasEquip: '当前武器' in p || '当前防具' in p,
-        hasCustomRoots: customRoots.length > 0
-      },
+      roots,
+      atmosphere: detectAtmosphereCore(time, false),
+      time,
+      loc,
+      locSummary,
+      objective,
       turnDelta: isPlainObj(turnDelta) ? deepClone(turnDelta) : null
     };
   }
@@ -6445,34 +4702,6 @@
       if (!sid || typeof fn !== 'function') return () => {};
       customSanitizers.set(sid, fn);
       return () => customSanitizers.delete(sid);
-    },
-    registerExpCurve(curveArray) {
-      return setCustomExpCurve(curveArray);
-    },
-    registerRulePack(packDef) {
-      return registerRulePack(packDef);
-    },
-    unregisterRulePack(packId) {
-      return unregisterRulePack(packId);
-    },
-    setActiveRulePack(packId, opts = {}) {
-      return setActiveRulePack(packId, opts);
-    },
-    getActiveRulePack() {
-      return getActiveRulePack();
-    },
-    listRulePacks() {
-      return listRulePacks();
-    },
-    registerInitTemplate(id, label, templateObj) {
-      const tid = String(id || '').trim();
-      if (!tid || !isPlainObj(templateObj)) return () => {};
-      customInitTemplates.set(tid, { label: String(label || tid), template: deepClone(templateObj) });
-      return () => customInitTemplates.delete(tid);
-    },
-    registerLevelUpHandler(fn) {
-      customLevelUpHandler = typeof fn === 'function' ? fn : null;
-      return () => { if (customLevelUpHandler === fn) customLevelUpHandler = null; };
     },
     getAllowedMethods() {
       return [...ALLOWED_METHODS, ...customCommands.keys()];

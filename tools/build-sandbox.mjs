@@ -871,7 +871,7 @@ function buildSandboxShellScript(defaultModules) {
   }
 
   var SANDBOX_WORLDBOOK_NAME = 'MVU_Sandbox_Worldbook';
-  var SANDBOX_INIT_VAR_JSON = '{"环境":{"时间":"第1日 08:00","地点":"灰岩哨站·广场","当前目标":"守卫灰岩哨站北门","地点简记":"边境石墙哨站，晨雾未散"},"主角":{"姓名":"冒险者","职业与等级":"1级 冒险者(PB+2)","熟练加值":2,"生命值":24,"最大生命值":24,"精力或法力":10,"最大精力或法力":10,"护甲等级AC":14,"异常DC":12,"金钱":50,"经验值":0,"当前武器":"铁剑(1d8斩击|力)","当前防具":"皮甲(基础AC12+敏调)"},"属性":{"力量STR":14,"敏捷DEX":12,"体质CON":14,"智力INT":10,"感知WIS":10,"魅力CHA":10},"状态Buff":{},"战斗":{},"技能":{},"道具":{"铁剑":1,"治疗药水":1},"任务":{"守卫北门":"进行中(0/1)"},"角色":{}}';
+  var SANDBOX_INIT_VAR_JSON = '{"世界":{"时间":"第1日 08:00","地点":"灰岩哨站·广场","当前目标":"巡查灰岩哨站北门","地点简记":"边境石墙哨站，晨雾未散"},"账本":{"主控":{"名称":"探险者","体力":24,"最大体力":24,"声望":0},"资源":{"信用点":50,"补给包":1}},"档案":{"任务":{"守卫北门":"进行中(0/1)"},"人物":{}}}';
   var storageFallbackInstalled = false;
 
   function ensureSafeLocalStorage() {
@@ -980,10 +980,10 @@ function buildSandboxShellScript(defaultModules) {
       pushEvent('generateRaw', 'offline fake sub-API hit (payload=' + promptLen + ')');
       return [
         '<UpdateVariable>',
-        '_.dmg(6);',
-        "_.add('主角.经验值', 45);",
-        "_.add('道具.治疗药水', 1);",
-        "_.set('环境.地点', '灰岩哨站·北门');",
+        "_.sub('账本.主控.体力', 6);",
+        "_.add('账本.主控.声望', 45);",
+        "_.add('账本.资源.补给包', 1);",
+        "_.set('世界.地点', '灰岩哨站·北门');",
         "_.lore('艾琳', '在灰岩哨站北门击退哥布林斥候');",
         '</UpdateVariable>'
       ].join('\\n');
@@ -1197,11 +1197,11 @@ function buildSandboxShellScript(defaultModules) {
       }
       var targetFloor = activeHost.chat.length - 1;
       var altSwipe = [
-        '（Swipe 分支）你侧身避开流矢，毫发无伤地迫退哥布林斥候并缴获两瓶药水。',
+        '（Swipe 分支）你侧身避开流矢，毫发无伤地稳住北门并回收两份补给包。',
         '<UpdateVariable>',
-        "_.add('主角.经验值', 60);",
-        "_.add('道具.治疗药水', 2);",
-        "_.set('环境.地点', '灰岩哨站·瞭望塔');",
+        "_.add('账本.主控.声望', 60);",
+        "_.add('账本.资源.补给包', 2);",
+        "_.set('世界.地点', '灰岩哨站·瞭望塔');",
         '</UpdateVariable>'
       ].join('\\n');
 
@@ -1214,7 +1214,7 @@ function buildSandboxShellScript(defaultModules) {
       var tempFloor = await activeHost.pushMessage({
         is_user: false,
         name: '旁白GM',
-        message: '（临时幽灵楼层）即将被删楼回溯。<UpdateVariable>_.dmg(12);</UpdateVariable>'
+        message: "（临时幽灵楼层）即将被删楼回溯。<UpdateVariable>_.sub('账本.主控.体力', 12);</UpdateVariable>"
       }, { emit: true });
       await activeHost.deleteMessage(tempFloor, { emit: true });
 

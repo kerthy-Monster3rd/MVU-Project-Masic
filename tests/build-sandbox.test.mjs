@@ -155,8 +155,8 @@ test('sandbox-shell scenario fixtures conform to CONTRACTS fight, character, and
   assert.match(shellBody, /人物背景:/, 'character fixture must include 人物背景');
   assert.match(shellBody, /专长人脉:/, 'character fixture must include 专长人脉');
 
-  assert.ok(shellBody.includes('"生命值"') && shellBody.includes('"最大生命值"'), 'InitVar must use core HP keys');
-  assert.ok(shellBody.includes("_.add('主角.经验值'"), 'UpdateVariable must target 主角.经验值');
+  assert.ok(shellBody.includes('"世界"') && shellBody.includes('"账本"') && shellBody.includes('"档案"'), 'InitVar must use neutral multi-group ledger keys');
+  assert.ok(shellBody.includes("_.sub('账本.主控.体力'") && shellBody.includes("_.add('账本.主控.声望'"), 'UpdateVariable must target neutral 账本.主控 paths');
 });
 
 test('writeSandboxFile and CLI --out write standalone sandbox HTML to target path', () => {
@@ -201,34 +201,20 @@ test('sandbox-shell includes content:// localStorage fallback, worldbook InitVar
 
 test('E2E runtime: sandbox scenario 1 activates core ledger, triggers offline subapi generateRaw, and updates stat', async () => {
   const initVarObj = {
-    环境: {
+    世界: {
       时间: '第1日 08:00',
       地点: '灰岩哨站·广场',
-      当前目标: '守卫灰岩哨站北门',
+      当前目标: '巡查灰岩哨站北门',
       地点简记: '边境石墙哨站，晨雾未散'
     },
-    主角: {
-      姓名: '冒险者',
-      职业与等级: '1级 冒险者(PB+2)',
-      熟练加值: 2,
-      生命值: 24,
-      最大生命值: 24,
-      精力或法力: 10,
-      最大精力或法力: 10,
-      护甲等级AC: 14,
-      异常DC: 12,
-      金钱: 50,
-      经验值: 0,
-      当前武器: '铁剑(1d8斩击|力)',
-      当前防具: '皮甲(基础AC12+敏调)'
+    账本: {
+      主控: { 名称: '探险者', 体力: 24, 最大体力: 24, 声望: 0 },
+      资源: { 信用点: 50, 补给包: 1 }
     },
-    属性: { 力量STR: 14, 敏捷DEX: 12, 体质CON: 14, 智力INT: 10, 感知WIS: 10, 魅力CHA: 10 },
-    状态Buff: {},
-    战斗: {},
-    技能: {},
-    道具: { 铁剑: 1, 治疗药水: 1 },
-    任务: { 守卫北门: '进行中(0/1)' },
-    角色: {}
+    档案: {
+      任务: { 守卫北门: '进行中(0/1)' },
+      人物: {}
+    }
   };
   const initVarJson = JSON.stringify(initVarObj);
 
@@ -267,7 +253,7 @@ test('E2E runtime: sandbox scenario 1 activates core ledger, triggers offline su
 
   const host = await createNodeWindowHost({
     chatId: 'e2e-sandbox-chat-1',
-    name1: '冒险者',
+    name1: '探险者',
     name2: '旁白GM',
     initialStorage: {
       MVU_SUBAPI_V1_CONFIG: JSON.stringify(subApiCfg)
@@ -292,10 +278,10 @@ test('E2E runtime: sandbox scenario 1 activates core ledger, triggers offline su
     console: captureConsole,
     onGenerateRaw: async () => [
       '<UpdateVariable>',
-      '_.dmg(6);',
-      "_.add('主角.经验值', 45);",
-      "_.add('道具.治疗药水', 1);",
-      "_.set('环境.地点', '灰岩哨站·北门');",
+      "_.sub('账本.主控.体力', 6);",
+      "_.add('账本.主控.声望', 45);",
+      "_.add('账本.资源.补给包', 1);",
+      "_.set('世界.地点', '灰岩哨站·北门');",
       "_.lore('艾琳', '在灰岩哨站北门击退哥布林斥候');",
       '</UpdateVariable>'
     ].join('\n')
@@ -324,32 +310,32 @@ test('E2E runtime: sandbox scenario 1 activates core ledger, triggers offline su
     assert.ok(host.hostWin.__MVU_CORE__, '__MVU_CORE__ must be mounted');
     assert.ok(host.hostWin.__MVU_SUBAPI__, '__MVU_SUBAPI__ must be mounted');
 
-    const initMsg = `【灰岩哨站】晨雾渐散，冒险者整备行囊踏入边境哨站。\n[InitVar]\n${initVarJson}\n[/InitVar]`;
+    const initMsg = `【灰岩哨站】晨雾渐散，探险者整备行囊踏入边境哨站。\n[InitVar]\n${initVarJson}\n[/InitVar]`;
     const f0 = await host.pushMessage({ is_user: false, name: '旁白GM', message: initMsg }, { emit: false });
     assert.equal(f0, 0, 'InitVar greeting must land on floor #0');
     await host.eventEmit(TAVERN_EVENTS.MESSAGE_RECEIVED, f0);
 
     const vars0 = await waitForFloorStat(f0);
     assert.ok(vars0?.stat_data, 'floor #0 stat_data must be initialized by core');
-    assert.equal(vars0.stat_data['主角']['生命值'], 24, 'initial HP should be 24');
+    assert.equal(vars0.stat_data['账本']['主控']['体力'], 24, 'initial energy should be 24');
 
     const f1 = await host.pushMessage({
       is_user: true,
-      name: '冒险者',
-      message: '我拔出铁剑迎击北门的哥布林斥候，并救下同伴艾琳。'
+      name: '探险者',
+      message: '我前往北门巡查并接应同伴艾琳。'
     }, { emit: true });
     assert.equal(f1, 1, 'User turn must land on floor #1');
 
     const aiTurn = [
-      '剑锋斩断斥候的短矛，你虽被流矢擦伤手臂，却成功夺下补给袋并稳住北门防线。',
+      '你稳住北门防线并顺利回收补给包。',
       '<fight>',
       '类型: 战斗 | 回合: R01 | 先攻: 我方先攻(d20(16)+2=18)',
       '我方动作: 铁剑横斩[斩击] | 检定: d20(15)+4=19 vs AC13 | 结果: 命中 | 伤害: 12斩击',
       '敌方反击: 哥布林斥候·流矢[射击] | 检定: d20(14)+2=16 vs AC14 | 结果: 命中 | 伤害: 6穿刺',
-      '我方状态: 冒险者 HP 18/24 | 艾琳 HP 22/22',
+      '我方状态: 探险者 HP 18/24 | 艾琳 HP 22/22',
       '敌方状态: 哥布林斥候 HP 0/12 (倒地)',
-      '基线: 冒险者 1d8+2；艾琳 1d6+2；哥布林斥候 1d6+1',
-      '结算: 经验+45 | 掉落: 治疗药水+1',
+      '基线: 探险者 1d8+2；艾琳 1d6+2；哥布林斥候 1d6+1',
+      '结算: 声望+45 | 掉落: 补给包+1',
       '</fight>'
     ].join('\n');
     const f2 = await host.pushMessage({ is_user: false, name: '旁白GM', message: aiTurn }, { emit: true });
@@ -371,9 +357,10 @@ test('E2E runtime: sandbox scenario 1 activates core ledger, triggers offline su
     // Assertion 3: __MVU_CORE__.getStat() reflects real state transitions
     const stat = await host.hostWin.__MVU_CORE__.getStat();
     assert.ok(stat, '__MVU_CORE__.getStat() must return active stat object');
-    assert.equal(stat['主角']['生命值'], 18, 'HP must transition from 24 to 18');
-    assert.equal(stat['主角']['经验值'], 45, 'EXP must transition from 0 to 45');
-    assert.equal(stat['环境']['地点'], '灰岩哨站·北门', 'Location must update to 灰岩哨站·北门');
+    assert.equal(stat['账本']['主控']['体力'], 18, 'Energy must transition from 24 to 18');
+    assert.equal(stat['账本']['主控']['声望'], 45, 'Reputation must transition from 0 to 45');
+    assert.equal(stat['账本']['资源']['补给包'], 2, 'Supply pack must transition from 1 to 2');
+    assert.equal(stat['世界']['地点'], '灰岩哨站·北门', 'Location must update to 灰岩哨站·北门');
   } finally {
     clearInterval(keepAlive);
     host.dispose();
