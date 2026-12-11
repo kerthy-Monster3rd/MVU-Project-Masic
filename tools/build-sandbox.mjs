@@ -870,7 +870,81 @@ function buildSandboxShellScript(defaultModules) {
     };
   }
 
+  var SANDBOX_WORLDBOOK_NAME = 'MVU_Sandbox_Worldbook';
+  var SANDBOX_INIT_VAR_JSON = '{"环境":{"时间":"第1日 08:00","地点":"灰岩哨站·广场","当前目标":"守卫灰岩哨站北门","地点简记":"边境石墙哨站，晨雾未散"},"主角":{"姓名":"冒险者","职业与等级":"1级 冒险者(PB+2)","熟练加值":2,"生命值":24,"最大生命值":24,"精力或法力":10,"最大精力或法力":10,"护甲等级AC":14,"异常DC":12,"金钱":50,"经验值":0,"当前武器":"铁剑(1d8斩击|力)","当前防具":"皮甲(基础AC12+敏调)"},"属性":{"力量STR":14,"敏捷DEX":12,"体质CON":14,"智力INT":10,"感知WIS":10,"魅力CHA":10},"状态Buff":{},"战斗":{},"技能":{},"道具":{"铁剑":1,"治疗药水":1},"任务":{"守卫北门":"进行中(0/1)"},"角色":{}}';
+  var storageFallbackInstalled = false;
+
+  function ensureSafeLocalStorage() {
+    var usable = false;
+    try {
+      var probeKey = '__mvu_sbx_ls_probe__';
+      win.localStorage.setItem(probeKey, '1');
+      usable = win.localStorage.getItem(probeKey) === '1';
+      win.localStorage.removeItem(probeKey);
+    } catch (_) {
+      usable = false;
+    }
+    if (usable) return;
+    var memStore = hostLib.createMemoryStorage();
+    try {
+      Object.defineProperty(win, 'localStorage', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return memStore; }
+      });
+    } catch (_) {
+      try { win.localStorage = memStore; } catch (__) {}
+    }
+    if (!storageFallbackInstalled) {
+      storageFallbackInstalled = true;
+      pushEvent('storage', 'localStorage unavailable (e.g. content://), mounted createMemoryStorage fallback');
+    }
+  }
+
+  function buildSandboxWorldbooks() {
+    var books = {};
+    books[SANDBOX_WORLDBOOK_NAME] = [
+      {
+        uid: 1,
+        name: '[InitVar]',
+        enabled: false,
+        content: SANDBOX_INIT_VAR_JSON,
+        strategy: {
+          type: 'selective',
+          keys: ['[InitVar]'],
+          keys_secondary: { logic: 'and_any', keys: [] },
+          scan_depth: 'same_as_global'
+        }
+      }
+    ];
+    return books;
+  }
+
+  function waitForFloorSettled(floorId, predicate, timeoutMs) {
+    return new Promise(function (resolve) {
+      var deadline = Date.now() + (timeoutMs || 2500);
+      function tick() {
+        if (!activeHost) { resolve(false); return; }
+        Promise.resolve(activeHost.getVariables({ type: 'message', message_id: floorId }))
+          .then(function (v) {
+            if (v && v.stat_data && (!predicate || predicate(v))) {
+              resolve(true);
+              return;
+            }
+            if (Date.now() >= deadline) { resolve(false); return; }
+            setTimeout(tick, 30);
+          })
+          .catch(function () {
+            if (Date.now() >= deadline) { resolve(false); return; }
+            setTimeout(tick, 30);
+          });
+      }
+      tick();
+    });
+  }
+
   function configureOfflineSubApiStorage() {
+    ensureSafeLocalStorage();
     var cfg = {
       configVer: 810,
       enabled: true,
@@ -974,6 +1048,7 @@ function buildSandboxShellScript(defaultModules) {
 
   function reloadSandbox() {
     cleanupLoadedModules();
+    ensureSafeLocalStorage();
     configureOfflineSubApiStorage();
 
     activeHost = createMockStHost({
@@ -981,6 +1056,8 @@ function buildSandboxShellScript(defaultModules) {
       chatId: 'mock-st-chat-' + chatSeq,
       name1: '冒险者',
       name2: '旁白GM',
+      worldbooks: buildSandboxWorldbooks(),
+      charWorldbookNames: { primary: SANDBOX_WORLDBOOK_NAME, additional: [] },
       onGenerateRaw: buildOfflineGenerateRawHandler(),
       onEventEmit: function (evName, arg0) {
         pushEvent('ST:' + evName, arg0 !== undefined ? String(arg0) : '');
@@ -1024,15 +1101,34 @@ function buildSandboxShellScript(defaultModules) {
     if (!activeHost) reloadSandbox();
     try {
       setStatus('运行剧本 ①...');
+      // Ensure scenario 1 always starts from a clean empty session so InitVar=#0, User=#1, AI=#2
+      if (activeHost.chat.length > 0) {
+        chatSeq += 1;
+        var cleanChatId = 'mock-st-chat-' + chatSeq;
+        await activeHost.switchChat({
+          chatId: cleanChatId,
+          chat: [],
+          chatMetadata: { variables: {} },
+          emit: true
+        });
+        if (els.chatEl) els.chatEl.replaceChildren();
+        if (els.subtitle) {
+          els.subtitle.textContent = '已启用: ' + (loadedIds.join(', ') || '无') + ' | Chat: ' + activeHost.chatId;
+        }
+      }
+
       var initMsg = [
         '【灰岩哨站】晨雾渐散，冒险者整备行囊踏入边境哨站。',
         '[InitVar]',
-        '{"环境":{"时间":"第1日 08:00","地点":"灰岩哨站·广场","当前目标":"守卫灰岩哨站北门","地点简记":"边境石墙哨站，晨雾未散"},"主角":{"姓名":"冒险者","职业与等级":"1级 冒险者(PB+2)","熟练加值":2,"生命值":24,"最大生命值":24,"精力或法力":10,"最大精力或法力":10,"护甲等级AC":14,"异常DC":12,"金钱":50,"经验值":0,"当前武器":"铁剑(1d8斩击|力)","当前防具":"皮甲(基础AC12+敏调)"},"属性":{"力量STR":14,"敏捷DEX":12,"体质CON":14,"智力INT":10,"感知WIS":10,"魅力CHA":10},"状态Buff":{},"战斗":{},"技能":{},"道具":{"铁剑":1,"治疗药水":1},"任务":{"守卫北门":"进行中(0/1)"},"角色":{}}',
+        SANDBOX_INIT_VAR_JSON,
         '[/InitVar]'
       ].join('\\n');
 
       var f0 = await activeHost.pushMessage({ is_user: false, name: '旁白GM', message: initMsg }, { emit: false });
       await activeHost.eventEmit(TAVERN_EVENTS.MESSAGE_RECEIVED, f0);
+      if (win.__MVU_CORE__) {
+        await waitForFloorSettled(f0, null, 2000);
+      }
 
       await activeHost.pushMessage({ is_user: true, name: '冒险者', message: '我拔出铁剑迎击北门的哥布林斥候，并救下同伴艾琳。' }, { emit: true });
 
@@ -1064,11 +1160,20 @@ function buildSandboxShellScript(defaultModules) {
       var f2 = await activeHost.pushMessage({ is_user: false, name: '旁白GM', message: aiTurn }, { emit: true });
 
       if (win.__MVU_SUBAPI__ && typeof win.__MVU_SUBAPI__.compileFloor === 'function') {
-        await win.__MVU_SUBAPI__.compileFloor(f2, { force: true, silent: true });
+        var compRes = await win.__MVU_SUBAPI__.compileFloor(f2, { forceOverwrite: false, silentPill: true });
+        if (compRes && compRes.ok === false && compRes.reason) {
+          pushEvent('subapi:compileFloor', 'returned ok=false (' + compRes.reason + ')');
+        }
       } else {
         var fakeReply = await activeHost.generateRaw({ prompt: aiTurn });
         await activeHost.setChatMessages([{ message_id: f2, message: aiTurn + '\\n' + fakeReply }]);
         await activeHost.eventEmit(TAVERN_EVENTS.MESSAGE_EDITED, f2);
+      }
+
+      if (win.__MVU_CORE__) {
+        await waitForFloorSettled(f2, function (v) {
+          return Boolean(v && v.stat_data && v.__mvu_turn_delta);
+        }, 2500);
       }
 
       syncChatDomFromHost();
@@ -1161,24 +1266,47 @@ function buildSandboxShellScript(defaultModules) {
     }
   }
 
+  var inspectorRenderSeq = 0;
+
   function renderInspector() {
     if (!els.inspectorBody) return;
+    inspectorRenderSeq += 1;
+    var mySeq = inspectorRenderSeq;
     els.inspectorBody.replaceChildren();
 
     if (activeTab === 'stat') {
-      var coreStat = null;
-      if (win.__MVU_CORE__ && typeof win.__MVU_CORE__.getStat === 'function') {
-        try { coreStat = win.__MVU_CORE__.getStat(); } catch (err) { pushError('core.getStat', err); }
-      }
-      var snapshot = {
-        chatId: activeHost ? activeHost.chatId : null,
-        floors: activeHost ? activeHost.chat.length : 0,
-        generateRawCalls: activeHost ? activeHost.generateRawCalls.length : 0,
-        setChatMessagesCalls: activeHost ? activeHost.setChatMessagesCalls.length : 0,
-        coreStat: coreStat,
-        chatMetaVariables: activeHost ? activeHost.chatMeta.variables : null
+      var buildSnapshot = function (resolvedStat) {
+        return {
+          chatId: activeHost ? activeHost.chatId : null,
+          floors: activeHost ? activeHost.chat.length : 0,
+          generateRawCalls: activeHost ? activeHost.generateRawCalls.length : 0,
+          setChatMessagesCalls: activeHost ? activeHost.setChatMessagesCalls.length : 0,
+          coreStat: resolvedStat,
+          chatMetaVariables: activeHost ? activeHost.chatMeta.variables : null
+        };
       };
-      els.inspectorBody.textContent = safeStringify(snapshot);
+      if (win.__MVU_CORE__ && typeof win.__MVU_CORE__.getStat === 'function') {
+        try {
+          var statMaybe = win.__MVU_CORE__.getStat();
+          if (statMaybe && typeof statMaybe.then === 'function') {
+            els.inspectorBody.textContent = safeStringify(buildSnapshot('(loading...)'));
+            statMaybe.then(function (resolved) {
+              if (mySeq !== inspectorRenderSeq || activeTab !== 'stat' || !els.inspectorBody) return;
+              els.inspectorBody.textContent = safeStringify(buildSnapshot(resolved || null));
+            }, function (err) {
+              pushError('core.getStat', err);
+              if (mySeq !== inspectorRenderSeq || activeTab !== 'stat' || !els.inspectorBody) return;
+              els.inspectorBody.textContent = safeStringify(buildSnapshot(null));
+            });
+            return;
+          }
+          els.inspectorBody.textContent = safeStringify(buildSnapshot(statMaybe || null));
+          return;
+        } catch (err) {
+          pushError('core.getStat', err);
+        }
+      }
+      els.inspectorBody.textContent = safeStringify(buildSnapshot(null));
       return;
     }
 
