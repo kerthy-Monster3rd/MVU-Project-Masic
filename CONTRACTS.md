@@ -10,8 +10,11 @@
 | 隔离域 | 路径 | 职责说明 |
 | --- | --- | --- |
 | 酒馆助手脚本（成品） | `tavern-suite/scripts/dist/script-*.json` | 导入 SillyTavern 的转义 JSON 成品（禁止直接手改） |
-| 酒馆助手脚本（源码） | `tavern-suite/scripts/src/script-*.js` | 拆包后的可读 JS 源码（未拆分子模块脚本的唯一合法修改入口；其中 `script-MVU核心状态引擎-v7.8.44-core.js` 为 `src/core/` 回包生成的受管拼接产物，禁止直接手改） |
+| 酒馆助手脚本（源码） | `tavern-suite/scripts/src/script-*.js` | 4 套脚本（`core` / `render` / `atlas` / `subapi`）由各自 `src/<dir>/` 回包生成的受管拼接产物（全部禁止直接手改与删改 `MODULE` 标记） |
 | 核心引擎拆包源码 | `tavern-suite/scripts/src/core/` | `core` 核心状态引擎按 8 段 `MODULE` 拆包的可读源码（`01`~`08`）与 `_manifest.json`（`core` 唯一合法编辑入口） |
+| 渲染引擎拆包源码 | `tavern-suite/scripts/src/render/` | `render` 独立像素渲染引擎按 7 段 `MODULE` 拆包的可读源码（`01`~`07`）与 `_manifest.json`（`render` 唯一合法编辑入口） |
+| 地图角色志拆包源码 | `tavern-suite/scripts/src/atlas/` | `atlas` HD-2D 地图与角色志扩展按 3 段 `MODULE` 拆包的可读源码（`01`~`03`）与 `_manifest.json`（`atlas` 唯一合法编辑入口） |
+| 副 API 编译拆包源码 | `tavern-suite/scripts/src/subapi/` | `subapi` 独立副 API 变量编译扩展按 4 段 `MODULE` 拆包的可读源码（`01`~`04`）与 `_manifest.json`（`subapi` 唯一合法编辑入口） |
 | 酒馆助手脚本（元数据） | `tavern-suite/scripts/meta/script-*.meta.json` | 拆包保留的脚本元数据与原 `id` 锁 |
 | 世界书规则集 | `tavern-suite/worldbook/mvu-ruleset-v8.1.0-worldbook.json` | MVU v8.1.0 双模规则集（10 条目，UID 0~9） |
 | 正则合集 | `tavern-suite/regex/mvu-dramatron-regex-v8.0.3-allinone-13.json` | Dramatron v6.6.3 + MVU v8.0.1/v8.0.3 共 13 条正则 |
@@ -21,7 +24,7 @@
 | 绘画引擎拆包源码 | `theater-workshop/src/02-paint-engine/` | `02` 绘画引擎按 7 段 `MODULE` 拆包的可读源码与 `_manifest.json`（唯一合法修改入口） |
 | 非战剧场拆包源码 | `theater-workshop/src/03-noncombat-theater/` | `03` 非战剧场按 8 段 `MODULE` 拆包的可读源码与 `_manifest.json`（唯一合法修改入口） |
 | 工坊前端拆包源码 | `theater-workshop/src/04-paint-frontend/` | `04` 工坊前端按 3 段 `MODULE` 拆包的可读源码与 `_manifest.json`（唯一合法修改入口） |
-| 工程同步工具 | `tools/sync-scripts.mjs` | `unpack` / `pack` / `verify` 拆回包与语法/ID 校验工具 |
+| 工程同步工具 | `tools/sync-scripts.mjs` | 自动发现 `src/*/_manifest.json` 的 `unpack` / `pack` / `verify` 拆回包与语法/标记/ID 校验工具 |
 | 剧场包同步工具 | `tools/sync-theater.mjs` | 受管剧场包（`01` / `02` / `03` / `04`）`unpack` / `pack` / `verify` 拆回包与语法/标记/sha256 校验工具 |
 
 ### 酒馆助手 4 脚本不可变 ID 表（`pack` 强制锁定）
@@ -50,7 +53,7 @@
   - 内部事件总线：`on(evt, fn)`、`emit(evt, payload)`
 
 ### 1.2 `__MVU_RENDER__`（独立像素渲染引擎）
-- **提供方**：`tavern-suite/scripts/src/script-MVU独立像素渲染引擎-v7.8.40-render.js`（`version: '7.8.40-render'`，纯视觉只读层，零 iframe、全 Shadow DOM、严禁修改 `stat_data`）
+- **提供方**：`tavern-suite/scripts/src/render/`（7 片受管拆包源码 + `_manifest.json`，唯一合法编辑入口；受管拼接产物为 `tavern-suite/scripts/src/script-MVU独立像素渲染引擎-v7.8.40-render.js`，`version: '7.8.40-render'`，纯视觉只读层，零 iframe、全 Shadow DOM、严禁修改 `stat_data`）
 - **消费方**：`core`、`subapi` 及外部剧场/皮肤插件
 - **导出成员**：
   - 规则与皮肤扩展：`registerRule`、`registerCardSkin`、`syncCardSkins()`、`onShadowMounted`、`getActiveCardSkin()`
@@ -58,12 +61,12 @@
   - 主题与偏好：`getThemes()`、`getPrefs()`、`setPref(key, val)`、`refresh()`、`openConsole()`
 
 ### 1.3 `__MVU_MAP_ATLAS__`（HD-2D 地图与角色志扩展）
-- **提供方**：`tavern-suite/scripts/src/script-MVU-HD2D地图与面板扩展-v7.8.36-atlas.js`（`version: '7.8.36-atlas'`）
+- **提供方**：`tavern-suite/scripts/src/atlas/`（3 片受管拆包源码 + `_manifest.json`，唯一合法编辑入口；受管拼接产物为 `tavern-suite/scripts/src/script-MVU-HD2D地图与面板扩展-v7.8.36-atlas.js`，`version: '7.8.36-atlas'`）
 - **消费方**：`core`、`subapi`
 - **导出成员**：`version`、`recordStat`、`pruneGhost`、`shiftFloors`、`appendLore`、`syncWorldbook`、`clearCurrentScope`、`openModal`、`saveChar`、`getRosterNames`、`onFloorSettled()`
 
 ### 1.4 `__MVU_SUBAPI__`（独立副 API 变量编译扩展）
-- **提供方**：`tavern-suite/scripts/src/script-MVU副API变量编译扩展-v8.1.0-subapi.js`（`version: '8.1.0-subapi'`，纯独立第四脚本，源码回写 `<UpdateVariable>` 并复用原生 `MESSAGE_EDITED` 链路）
+- **提供方**：`tavern-suite/scripts/src/subapi/`（4 片受管拆包源码 + `_manifest.json`，唯一合法编辑入口；受管拼接产物为 `tavern-suite/scripts/src/script-MVU副API变量编译扩展-v8.1.0-subapi.js`，`version: '8.1.0-subapi'`，纯独立第四脚本，源码回写 `<UpdateVariable>` 并复用原生 `MESSAGE_EDITED` 链路）
 - **消费方**：`core`（终端整合与诊断）及外部调用
 - **导出成员**：`version`、`openModal`、`closeModal`、`scanWorldbooks()`、`scanRegexes()`、`compileFloor(floorId, opts?)`、`backfillMissing()`、`withdrawFloorVariables`、`stripBodyTagsAll`、`purgeChatMvuState`、`validateScript(rawText)`、`getConfig()`（隐藏 `apiKey`）
 

@@ -29,8 +29,8 @@
 ## 3. 【脚本修改红线】
 - **严禁直接手改** `tavern-suite/scripts/dist/script-*.json` 里的转义 JSON 字符串。
 - 所有酒馆助手脚本改动必须遵守标准工作流：
-  1. 编辑可读源码：未拆分子模块的脚本编辑 `tavern-suite/scripts/src/script-*.js`；已拆包受管的 `core` 脚本必须编辑 `tavern-suite/scripts/src/core/*.js` 与 `tavern-suite/scripts/src/core/_manifest.json`（如需调整名称/说明等非 `id` 元数据，编辑对应 `tavern-suite/scripts/meta/script-*.meta.json`）。
-  2. **已拆包受管脚本红线**：`tavern-suite/scripts/src/core/*.js` + `_manifest.json` 为 `core` 唯一合法修改入口；**严禁直接手改**其受管拼接产物 `tavern-suite/scripts/src/script-MVU核心状态引擎-v7.8.44-core.js` 与 `tavern-suite/scripts/dist/script-MVU核心状态引擎-v7.8.44-core.json`，**严禁**删改其中的 `/* ===== MODULE: ... ===== */` 标记。
+  1. 编辑可读源码：现有全部 4 套酒馆脚本（`core` / `render` / `atlas` / `subapi`）均为已拆包受管脚本，唯一合法源码修改入口为对应 `tavern-suite/scripts/src/<core|render|atlas|subapi>/*.js` 与 `_manifest.json`（若未来新增未拆分子模块脚本再编辑 `tavern-suite/scripts/src/script-*.js`；如需调整名称/说明等非 `id` 元数据，编辑对应 `tavern-suite/scripts/meta/script-*.meta.json`）。
+  2. **已拆包受管脚本红线**：`tavern-suite/scripts/src/<core|render|atlas|subapi>/*.js` + `_manifest.json` 分别为 4 套受管脚本唯一合法修改入口；**严禁直接手改**其全部 4 份受管拼接产物 `tavern-suite/scripts/src/script-*.js`（`core` / `render` / `atlas` / `subapi`）与 `tavern-suite/scripts/dist/script-*.json`，**严禁**删改其中的 `/* ===== MODULE: ... ===== */` 标记。
   3. 执行回包与语法校验：
      ```bash
      node tools/sync-scripts.mjs pack
