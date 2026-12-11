@@ -1,0 +1,13 @@
+{
+  "scriptBase": "script-MVU独立像素渲染引擎-v7.8.40-render",
+  "trailingNewline": false,
+  "modules": [
+    "01-bootstrap-config-bridge-and-parsers.js",
+    "02-shared-styles-and-shadow-host.js",
+    "03-theater-scene-and-sprites.js",
+    "04-theater-layers-and-stage-runtime.js",
+    "05-slot-card-renderers.js",
+    "06-rules-scanner-and-console-ui.js",
+    "07-lifecycle-and-host-bridge.js"
+  ]
+}

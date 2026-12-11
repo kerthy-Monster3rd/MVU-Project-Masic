@@ -1,3 +1,4 @@
+/* ===== MODULE: 01-bootstrap-config-bridge-and-parsers.js ===== */
 /**
  * MVU 独立像素渲染引擎 v7.8.40-render
  * 架构红线：纯视觉只读渲染层，零 iframe、全 Shadow DOM、不修改 stat_data。
@@ -449,6 +450,7 @@
     return out;
   }
 
+/* ===== MODULE: 02-shared-styles-and-shadow-host.js ===== */
   /* ==================== 4. 共享样式表 (adoptedStyleSheets 零冗余) ==================== */
   function getSharedCardCSS(themeKey = PREFS.theme) {
     const themeVars = (THEMES[themeKey] || THEMES.hd2d).vars;
@@ -781,6 +783,7 @@
     }
   }
 
+/* ===== MODULE: 03-theater-scene-and-sprites.js ===== */
   /* ==================== 5. 文本驱动可组合 HD-2D 立体像素剧场架构 ==================== */
   // 判别式意图提取（零穷举，支持任意题材动作文本动态组合）
   function classifyMoveIntent(text) {
@@ -1323,6 +1326,7 @@
     }
   }
 
+/* ===== MODULE: 04-theater-layers-and-stage-runtime.js ===== */
   // 分层可组合渲染管线（外部插件可通过 registerTheaterLayer 插入任意 zIndex 图层）
   const THEATER_LAYERS = new Map();
   const PixelTheaterHook = { hasCustom: false, version: 0, mount: null };
@@ -2177,6 +2181,7 @@
     return stage;
   }
 
+/* ===== MODULE: 05-slot-card-renderers.js ===== */
   /* ==================== 6. 3 大内置槽位渲染器（轻量Delta + 局部刷新HUD） ==================== */
   function renderFoldedBar(shadow, label, onExpand) {
     const bar = el('div', 'folded', null, [
@@ -2753,6 +2758,7 @@
     mountShadowContent(shadow, el('div', `frame${isEnemy ? ' war' : ''}`, null, [shell]));
   }
 
+/* ===== MODULE: 06-rules-scanner-and-console-ui.js ===== */
   /* ==================== 7. 插件注册表 + 可逆安全纯文本正则（带深度保护） ==================== */
   const RULE_REGISTRY = new Map();
   RULE_REGISTRY.set('builtin_hud', { id: 'builtin_hud', mode: 'slot', slotClass: 'mvu-tag-hud', render: renderHudCard });
@@ -3566,6 +3572,7 @@
     renderConsoleUI();
   }
 
+/* ===== MODULE: 07-lifecycle-and-host-bridge.js ===== */
   /* ==================== 10. 握手监听、插件出口与生命周期 ==================== */
   const unsubs = [];
   let globalStatVer = 0;
