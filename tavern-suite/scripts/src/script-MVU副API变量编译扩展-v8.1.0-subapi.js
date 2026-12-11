@@ -1,3 +1,4 @@
+/* ===== MODULE: 01-bootstrap-config-and-inspection.js ===== */
 /**
  * MVU 独立副 API 变量编译扩展 v8.1.0-subapi
  * 架构红线：
@@ -816,6 +817,7 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
     }
   }
 
+/* ===== MODULE: 02-compiler-transport-and-pipeline.js ===== */
   /* ==================== 4. 5 槽位语义提示词编排器 ==================== */
 
   async function buildCompilerMessages(floorId, opts = {}) {
@@ -2029,6 +2031,7 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
     }
   }
 
+/* ===== MODULE: 03-shadow-dom-ui.js ===== */
   /* ==================== 9. 移动端防越界 Shadow DOM UI ==================== */
 
   let extRoot = null, extShadow = null, extBackdrop = null, extFab = null, statusPill = null, pauseChip = null;
@@ -3272,6 +3275,7 @@ IDENTITY: 你是无情感、零叙事、确定性的状态差分编译器。你�
     }
   }
 
+/* ===== MODULE: 04-events-and-lifecycle.js ===== */
   /* ==================== 10. 零冲突事件握手与生命周期 ==================== */
 
   const unsubs = [];

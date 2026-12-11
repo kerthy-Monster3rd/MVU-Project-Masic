@@ -1,0 +1,10 @@
+{
+  "scriptBase": "script-MVU副API变量编译扩展-v8.1.0-subapi",
+  "trailingNewline": true,
+  "modules": [
+    "01-bootstrap-config-and-inspection.js",
+    "02-compiler-transport-and-pipeline.js",
+    "03-shadow-dom-ui.js",
+    "04-events-and-lifecycle.js"
+  ]
+}
